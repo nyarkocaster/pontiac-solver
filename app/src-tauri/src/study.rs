@@ -57,11 +57,6 @@ pub fn study_pick_sizes(prog: tauri::State<Arc<StudyProgress>>, state: tauri::St
 }
 
 #[tauri::command]
-pub fn study_summary(state: tauri::State<Mutex<StudyState>>) -> Option<StudySummary> {
-    state.lock().unwrap().summary.clone()
-}
-
-#[tauri::command]
 pub fn study_node(
     state: tauri::State<Mutex<StudyState>>,
     which: String,

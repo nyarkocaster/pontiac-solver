@@ -560,7 +560,7 @@ dependencies = [
 
 [[package]]
 name = "desktop-postflop"
-version = "0.13.9"
+version = "0.13.19"
 dependencies = [
  "indexmap 1.9.3",
  "multiway",
