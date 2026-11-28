@@ -96,10 +96,7 @@ pub fn study_range_grid(range: String) -> Result<Vec<f32>, String> {
 #[tauri::command(async)]
 pub fn study_relock(state: tauri::State<Mutex<StudyState>>, prog: tauri::State<Arc<StudyProgress>>, spec: StudySpec, locks: Vec<ManualLock>) -> Result<StudySummary, String> {
     let prog: Arc<StudyProgress> = prog.inner().clone();
-    let (base, summary) = state.lock().unwrap().begin_relock()?;
-    let (base, out) = relock(base, &spec, &locks, &prog, summary);
-    prog.phase.store(if out.is_ok() { 4 } else { 5 }, Ordering::Relaxed);
-    Ok(state.lock().unwrap().finish_relock(base, out))
+    relock_any(state.inner(), &spec, &locks, &prog)
 }
 
 #[tauri::command]

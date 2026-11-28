@@ -1,4 +1,9 @@
-# Pontiac Solver 0.13.18
+# Pontiac Solver 0.13.19
+
+**New in 0.13.19, node locks on library files:** a library file (the small kind that stores the flop and solves each turn when you pick its card) can now take node locks on the turn and river. Pick a turn card, open "Change how … plays here (node lock)" at any decision on that turn or its rivers, and solve again: that turn and its rivers are solved again with the lock, in about the time the turn took the first time. "With your locks" and "Normal strategy" switch between the two, and the note at the top gives your value when that turn comes, with and without the locks. Limits: the flop is stored, not solved, so it cannot be locked and does not change (to lock the flop, solve the spot yourself in Study a spot); all locks have to sit on the same turn card; the locked turn is not kept when the file is closed.
+
+**Headless:** `pontiac query` marks lines that are taken under 0.5% of the time with `"rare_line": true` and a warning, and leaves out the comparison with the stored solve there, which means nothing on such lines.
+
 
 **New in 0.13.18, on the Result page:**
 

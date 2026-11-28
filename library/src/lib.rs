@@ -577,7 +577,16 @@ pub struct ResolveInfo {
 }
 
 /// A turn (with its river) solved from a library file's flop line.
-pub struct Sub { pub node: usize, pub card: u8, pub game: PostFlopGame, pub info: ResolveInfo, used: u64 }
+pub struct Sub {
+    pub node: usize, pub card: u8, pub game: PostFlopGame, pub info: ResolveInfo, used: u64,
+    /// The same turn solved again with some decisions fixed (node locks), and how that solve went.
+    pub locked: Option<Box<(PostFlopGame, ResolveInfo)>>,
+}
+
+/// One fixed decision on a solved turn: the actions from the turn card to the decision, and the
+/// strategy to hold there (actions x hands, in the turn game's hand order; a hand whose column is
+/// all zero is left free).
+pub struct TurnLock { pub history: Vec<usize>, pub strategy: Vec<f32> }
 
 /// Called every ten steps with (steps done, how close in percent of the pot, seconds); return false to stop.
 pub type Progress<'a> = &'a (dyn Fn(u32, f32, f64) -> bool + Sync);
@@ -586,6 +595,8 @@ pub type Progress<'a> = &'a (dyn Fn(u32, f32, f64) -> bool + Sync);
 /// first played (or beforehand with [`LibGame::solve_turn`]) and kept for as long as memory allows.
 pub struct LibGame {
     pub file: LibFile,
+    /// Read solved turns from their locked re-solve where there is one (the screen's "with the lock" view).
+    pub show_locked: bool,
     pub opts: ResolveOpts,
     /// how many solved turns to keep before the least recently used is dropped
     pub keep: usize,
@@ -606,7 +617,7 @@ impl LibGame {
         let mut same: [Vec<u16>; 2] = [vec![], vec![]];
         for p in 0..2 { same[p] = file.hands[p].iter().map(|h| file.hands[1 - p].binary_search(h).map_or(u16::MAX, |i| i as u16)).collect(); }
         let reach = file.initial.clone();
-        LibGame { file, opts: ResolveOpts::default(), keep: 4, same, node: 0, reach, hist: vec![], sub: None, subs: vec![], clock: 0, norm: None, eq_cache: Default::default() }
+        LibGame { file, show_locked: false, opts: ResolveOpts::default(), keep: 4, same, node: 0, reach, hist: vec![], sub: None, subs: vec![], clock: 0, norm: None, eq_cache: Default::default() }
     }
 
     pub fn open(path: &str) -> Result<LibGame, String> { Ok(LibGame::new(LibFile::load(path)?)) }
@@ -620,8 +631,51 @@ impl LibGame {
     /// The solved turn under the current node, as an ordinary game positioned at the current node.
     pub fn turn_game(&self) -> Option<&PostFlopGame> { self.sub.map(|i| &self.subs[i].game) }
 
+    fn sg(&self, i: usize) -> &PostFlopGame { match (&self.subs[i].locked, self.show_locked) { (Some(l), true) => &l.0, _ => &self.subs[i].game } }
+    fn sg_mut(&mut self, i: usize) -> &mut PostFlopGame {
+        if self.show_locked && self.subs[i].locked.is_some() { &mut self.subs[i].locked.as_mut().unwrap().0 } else { &mut self.subs[i].game }
+    }
+
+    /// How the locked re-solve of the turn under the current node went (None without one).
+    pub fn locked_info(&self) -> Option<&ResolveInfo> { self.sub.and_then(|i| self.subs[i].locked.as_ref().map(|l| &l.1)) }
+
+    /// The turn (flop line and card) that holds a locked re-solve, if any.
+    pub fn locked_turn(&self) -> Option<(usize, u8)> { self.subs.iter().find(|s| s.locked.is_some()).map(|s| (s.node, s.card)) }
+
+    /// Solves the turn `card` after `flop_history` again with `locks` held, and keeps the result
+    /// beside the ordinary solve of that turn (which is made first if it is not held yet).
+    /// With no locks, drops any locked re-solve of that turn.
+    pub fn lock_turn(&mut self, flop_history: &[usize], card: u8, locks: &[TurnLock], opts: &ResolveOpts, progress: Option<Progress>) -> Result<Option<ResolveInfo>, String> {
+        self.solve_turn(flop_history, card, opts, progress)?;
+        let (node, reach) = self.follow(flop_history)?;
+        self.back_to_root();
+        for s in self.subs.iter_mut() { s.locked = None; } // one locked turn at a time: it is a whole game in memory
+        if locks.is_empty() { return Ok(None); }
+        let mut apply = |game: &mut PostFlopGame| -> Result<(), String> {
+            for l in locks {
+                PostFlopGame::apply_history(game, &l.history);
+                if PostFlopGame::is_terminal_node(game) || PostFlopGame::is_chance_node(game) { return Err("A lock points at a place where nobody acts.".into()); }
+                let n = PostFlopGame::private_cards(game, PostFlopGame::current_player(game)).len();
+                if l.strategy.len() != PostFlopGame::available_actions(game).len() * n { return Err("A lock does not fit its decision.".into()); }
+                let mut strat = l.strategy.clone();
+                if let Some(prev) = game.current_locking_strategy() {
+                    let na = strat.len() / n;
+                    for h in 0..n { if (0..na).all(|a| strat[a * n + h] == 0.0) { for a in 0..na { strat[a * n + h] = prev[a * n + h]; } } }
+                }
+                game.lock_current_strategy(&strat);
+            }
+            PostFlopGame::back_to_root(game);
+            Ok(())
+        };
+        let sub = resolve_with(&self.file, node, &reach, card, opts, progress, Some(&mut apply))?;
+        let info = sub.info.clone();
+        let i = self.subs.iter().position(|s| s.node == node && s.card == card).ok_or("the turn was dropped from memory; try again")?;
+        self.subs[i].locked = Some(Box::new((sub.game, sub.info)));
+        Ok(Some(info))
+    }
+
     /// Memory held by the solved turns.
-    pub fn held_bytes(&self) -> u64 { self.subs.iter().map(|s| s.game.memory_usage().0).sum() }
+    pub fn held_bytes(&self) -> u64 { self.subs.iter().map(|s| s.game.memory_usage().0 + s.locked.as_ref().map_or(0, |l| l.0.memory_usage().0)).sum() }
 
     /// Drops every solved turn.
     pub fn forget_turns(&mut self) { self.back_to_root(); self.subs.clear(); }
@@ -654,6 +708,24 @@ impl LibGame {
         Ok(None)
     }
 
+    /// Splits a history (from the start of the spot) at its turn card: the flop line, the card and
+    /// the actions after it. None when the history stays on the flop.
+    pub fn split_turn(&self, history: &[usize]) -> Result<Option<(Vec<usize>, u8, Vec<usize>)>, String> {
+        let mut node = 0usize;
+        for (i, &a) in history.iter().enumerate() {
+            let nd = &self.file.nodes[node];
+            match nd.kind {
+                Kind::End => return Err("that line is not in this library file".into()),
+                Kind::Deal => return Ok(Some((history[..i].to_vec(), a as u8, history[i + 1..].to_vec()))),
+                Kind::Decision => { if a >= nd.children.len() { return Err("that line is not in this library file".into()); } node = nd.children[a]; }
+            }
+        }
+        Ok(None)
+    }
+
+    /// Drops any locked re-solve.
+    pub fn clear_locks(&mut self) { self.back_to_root(); for s in self.subs.iter_mut() { s.locked = None; } }
+
     /// Solves the turn `card` after the flop line `flop_history` and keeps it. Does nothing when it
     /// is already held. Returns how the solve went.
     pub fn solve_turn(&mut self, flop_history: &[usize], card: u8, opts: &ResolveOpts, progress: Option<Progress>) -> Result<ResolveInfo, String> {
@@ -663,7 +735,8 @@ impl LibGame {
         let info = sub.info.clone();
         self.back_to_root();
         while self.subs.len() >= self.keep.max(1) {
-            let oldest = (0..self.subs.len()).min_by_key(|&i| self.subs[i].used).unwrap();
+            // the turn that carries a lock goes last: dropping it would drop the lock's solve too
+            let oldest = (0..self.subs.len()).min_by_key(|&i| (self.subs[i].locked.is_some(), self.subs[i].used)).unwrap();
             self.subs.remove(oldest);
         }
         self.subs.push(sub);
@@ -706,6 +779,11 @@ impl LibGame {
 
 /// Builds and solves the turn `card` reached at deal node `node` of `file`, with the ranges `reach`.
 pub fn resolve(file: &LibFile, node: usize, reach: &[Vec<f32>; 2], card: u8, opts: &ResolveOpts, progress: Option<Progress>) -> Result<Sub, String> {
+    resolve_with(file, node, reach, card, opts, progress, None)
+}
+
+/// As [`resolve`], with a chance to fix decisions (node locks) on the built game before it is solved.
+pub fn resolve_with(file: &LibFile, node: usize, reach: &[Vec<f32>; 2], card: u8, opts: &ResolveOpts, progress: Option<Progress>, lock: Option<&mut dyn FnMut(&mut PostFlopGame) -> Result<(), String>>) -> Result<Sub, String> {
     let nd = file.nodes.get(node).filter(|n| n.kind == Kind::Deal).ok_or("no card is dealt at that point of the hand")?;
     let stored = nd.cards.iter().find(|c| c.card == card).ok_or("that card cannot come here")?;
     if nd.bets[0] != nd.bets[1] { return Err("the library file is damaged".into()); }
@@ -724,6 +802,7 @@ pub fn resolve(file: &LibFile, node: usize, reach: &[Vec<f32>; 2], card: u8, opt
     let (full, small) = game.memory_usage();
     let compress = full > 1500 << 20;
     game.allocate_memory(compress);
+    if let Some(f) = lock { f(&mut game)?; }
     let t0 = Instant::now();
     let target = pot as f32 * opts.accuracy_pct / 100.0;
     let (mut expl, mut it, mut stopped) = (f32::MAX, 0u32, "max_iterations");
@@ -753,7 +832,7 @@ pub fn resolve(file: &LibFile, node: usize, reach: &[Vec<f32>; 2], card: u8, opt
         for h in 0..n { t += w[h] as f64; for (a, act) in acts.iter().enumerate() { if matches!(act, Action::Bet(_) | Action::Raise(_) | Action::AllIn(_)) { b += w[h] as f64 * st[a * n + h] as f64; } } }
         info.bet = if t > 0.0 { b / t } else { 0.0 };
     }
-    Ok(Sub { node, card, game, info, used: 0 })
+    Ok(Sub { node, card, game, info, used: 0, locked: None })
 }
 
 impl Solved for LibGame {
@@ -766,7 +845,7 @@ impl Solved for LibGame {
     /// here with `self.opts`, which can take a while; a failure to solve panics, so callers that
     /// want an error instead should use `solve_turn` first.
     fn play(&mut self, action: usize) {
-        if let Some(i) = self.sub { PostFlopGame::play(&mut self.subs[i].game, action); self.hist.push(action); return; }
+        if let Some(i) = self.sub { PostFlopGame::play(self.sg_mut(i), action); self.hist.push(action); return; }
         let kind = self.file.nodes[self.node].kind;
         match kind {
             Kind::End => panic!("the hand is over"),
@@ -786,6 +865,7 @@ impl Solved for LibGame {
                 let i = self.subs.iter().position(|s| s.node == node && s.card == card).unwrap();
                 self.clock += 1; self.subs[i].used = self.clock;
                 PostFlopGame::back_to_root(&mut self.subs[i].game);
+                if let Some(l) = self.subs[i].locked.as_mut() { PostFlopGame::back_to_root(&mut l.0); }
                 self.sub = Some(i);
             }
         }
@@ -793,54 +873,54 @@ impl Solved for LibGame {
         self.hist.push(action);
     }
 
-    fn is_terminal_node(&self) -> bool { match self.sub { Some(i) => PostFlopGame::is_terminal_node(&self.subs[i].game), None => self.flop_node().kind == Kind::End } }
-    fn is_chance_node(&self) -> bool { match self.sub { Some(i) => PostFlopGame::is_chance_node(&self.subs[i].game), None => self.flop_node().kind == Kind::Deal } }
-    fn current_player(&self) -> usize { match self.sub { Some(i) => PostFlopGame::current_player(&self.subs[i].game), None => self.flop_node().player } }
+    fn is_terminal_node(&self) -> bool { match self.sub { Some(i) => PostFlopGame::is_terminal_node(self.sg(i)), None => self.flop_node().kind == Kind::End } }
+    fn is_chance_node(&self) -> bool { match self.sub { Some(i) => PostFlopGame::is_chance_node(self.sg(i)), None => self.flop_node().kind == Kind::Deal } }
+    fn current_player(&self) -> usize { match self.sub { Some(i) => PostFlopGame::current_player(self.sg(i)), None => self.flop_node().player } }
     fn available_actions(&self) -> Vec<Action> {
         match self.sub {
-            Some(i) => PostFlopGame::available_actions(&self.subs[i].game),
+            Some(i) => PostFlopGame::available_actions(self.sg(i)),
             None => { let nd = self.flop_node(); if nd.kind == Kind::Deal { nd.cards.iter().map(|c| Action::Chance(c.card)).collect() } else { nd.actions.clone() } }
         }
     }
     fn possible_cards(&self) -> u64 {
         match self.sub {
-            Some(i) => PostFlopGame::possible_cards(&self.subs[i].game),
+            Some(i) => PostFlopGame::possible_cards(self.sg(i)),
             None => { let nd = self.flop_node(); if nd.kind == Kind::Deal { nd.cards.iter().fold(0u64, |m, c| m | (1u64 << c.card)) } else { 0 } }
         }
     }
-    fn current_board(&self) -> Vec<u8> { match self.sub { Some(i) => PostFlopGame::current_board(&self.subs[i].game), None => self.file.flop.to_vec() } }
+    fn current_board(&self) -> Vec<u8> { match self.sub { Some(i) => PostFlopGame::current_board(self.sg(i)), None => self.file.flop.to_vec() } }
     fn total_bet_amount(&self) -> [i32; 2] {
         match self.sub {
-            Some(i) => { let (t, b) = (PostFlopGame::total_bet_amount(&self.subs[i].game), self.file.nodes[self.subs[i].node].bets); [t[0] + b[0], t[1] + b[1]] }
+            Some(i) => { let (t, b) = (PostFlopGame::total_bet_amount(self.sg(i)), self.file.nodes[self.subs[i].node].bets); [t[0] + b[0], t[1] + b[1]] }
             None => self.flop_node().bets,
         }
     }
     fn starting_pot(&self) -> i32 { self.file.tree.starting_pot }
     fn effective_stack(&self) -> i32 { self.file.tree.effective_stack }
-    fn private_cards(&self, player: usize) -> Vec<(u8, u8)> { match self.sub { Some(i) => PostFlopGame::private_cards(&self.subs[i].game, player).to_vec(), None => self.file.hands[player].clone() } }
+    fn private_cards(&self, player: usize) -> Vec<(u8, u8)> { match self.sub { Some(i) => PostFlopGame::private_cards(self.sg(i), player).to_vec(), None => self.file.hands[player].clone() } }
     fn cache_normalized_weights(&mut self) {
         match self.sub {
-            Some(i) => PostFlopGame::cache_normalized_weights(&mut self.subs[i].game),
+            Some(i) => PostFlopGame::cache_normalized_weights(self.sg_mut(i)),
             None => { if self.norm.is_none() { self.norm = Some(self.flop_normalized()); } }
         }
     }
-    fn weights(&self, player: usize) -> Vec<f32> { match self.sub { Some(i) => PostFlopGame::weights(&self.subs[i].game, player).to_vec(), None => self.reach[player].clone() } }
+    fn weights(&self, player: usize) -> Vec<f32> { match self.sub { Some(i) => PostFlopGame::weights(self.sg(i), player).to_vec(), None => self.reach[player].clone() } }
     fn normalized_weights(&self, player: usize) -> Vec<f32> {
         match self.sub {
-            Some(i) => PostFlopGame::normalized_weights(&self.subs[i].game, player).to_vec(),
+            Some(i) => PostFlopGame::normalized_weights(self.sg(i), player).to_vec(),
             None => match &self.norm { Some(n) => n[player].clone(), None => self.flop_normalized()[player].clone() },
         }
     }
     fn equity(&self, player: usize) -> Vec<f32> {
         match self.sub {
-            Some(i) => PostFlopGame::equity(&self.subs[i].game, player),
+            Some(i) => PostFlopGame::equity(self.sg(i), player),
             None => self.flop_equities()[player].clone(),
         }
     }
-    fn expected_values(&self, player: usize) -> Vec<f32> { match self.sub { Some(i) => PostFlopGame::expected_values(&self.subs[i].game, player), None => self.flop_values(player) } }
+    fn expected_values(&self, player: usize) -> Vec<f32> { match self.sub { Some(i) => PostFlopGame::expected_values(self.sg(i), player), None => self.flop_values(player) } }
     fn expected_values_detail(&self, player: usize) -> Vec<f32> {
         match self.sub {
-            Some(i) => PostFlopGame::expected_values_detail(&self.subs[i].game, player),
+            Some(i) => PostFlopGame::expected_values_detail(self.sg(i), player),
             None => {
                 let nd = self.flop_node();
                 if nd.kind == Kind::Decision && nd.player == player {
@@ -850,8 +930,8 @@ impl Solved for LibGame {
             }
         }
     }
-    fn strategy(&self) -> Vec<f32> { match self.sub { Some(i) => PostFlopGame::strategy(&self.subs[i].game), None => self.flop_node().strategy.clone() } }
-    fn is_locked(&self) -> bool { false }
+    fn strategy(&self) -> Vec<f32> { match self.sub { Some(i) => PostFlopGame::strategy(self.sg(i)), None => self.flop_node().strategy.clone() } }
+    fn is_locked(&self) -> bool { match self.sub { Some(i) if self.show_locked && self.subs[i].locked.is_some() => Solved::is_locked(self.sg(i)), _ => false } }
     fn prepare_card(&mut self, card: usize) -> Result<(), String> {
         if self.sub.is_some() || self.flop_node().kind != Kind::Deal { return Ok(()); }
         let (node, card) = (self.node, card as u8);

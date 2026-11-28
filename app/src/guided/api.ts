@@ -38,6 +38,8 @@ export interface StudySummary {
   locked_nodes: number; memory_mb: number; swap_mode: boolean; error: string | null;
   /** set when the solve played for prize money: shares of the prize pool in percent, [out of position, in position] */
   icm?: { base_share: [number, number]; locked_share: [number, number]; split: [number, number]; give_up: [number, number] } | null;
+  /** set when the locks sit on one turn of a library file: that turn's values (file chips, at the start of the turn) normally and with the locks */
+  turn_lock?: { flop: number[]; card: string; pot: number; base_ev: [number, number]; locked_ev: [number, number]; secs: number; expl_pct: number; base_expl_pct: number } | null;
 }
 export interface Cell { full?: number; reach?: number; weight: number; freqs: number[]; equity: number; ev: number }
 export interface Bucket { name: string; share: number; freqs: number[] }

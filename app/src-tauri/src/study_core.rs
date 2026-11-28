@@ -145,7 +145,10 @@ impl StudyState {
         }
         if let Some(lib) = self.lib.as_mut() {
             if lib.needs_turn(history)?.is_some() { return Err(TURN_NOT_SOLVED.into()); }
-            let v = node_view(lib, history)?;
+            lib.show_locked = locked;
+            let v = node_view(lib, history);
+            lib.show_locked = false;
+            let v = v?;
             self.cache.insert(key, v.clone());
             return Ok(v);
         }
@@ -279,6 +282,24 @@ pub struct StudySummary {
     pub payoffs: Vec<(i32, [[f64; 3]; 2])>,
     #[serde(default)]
     pub icm: Option<IcmView>,
+    /// set when the locks sit on one turn of a library file: that turn solved normally and with the locks
+    #[serde(default)]
+    pub turn_lock: Option<TurnLockNote>,
+}
+
+/// A turn of a library file solved again with locks. Values are each player's average over their
+/// range at the start of that turn, in the file's chips.
+#[derive(Serialize, Deserialize, Default, Clone, Debug)]
+pub struct TurnLockNote {
+    pub flop: Vec<usize>,
+    pub card: String,
+    pub pot: i32,
+    pub base_ev: [f64; 2],
+    pub locked_ev: [f64; 2],
+    pub secs: f64,
+    pub expl_pct: f64,
+    /// how accurate the normal solve of that turn is, in percent of its pot
+    pub base_expl_pct: f64,
 }
 
 #[derive(Serialize, Default, Clone)]
@@ -1302,7 +1323,10 @@ impl StudyState {
     pub fn hand(&mut self, locked: bool, history: &[usize], player: usize, hand: &str) -> Result<HandView, String> {
         if let Some(lib) = self.lib.as_mut() {
             if lib.needs_turn(history)?.is_some() { return Err(TURN_NOT_SOLVED.into()); }
-            return hand_view(lib, history, player, hand);
+            lib.show_locked = locked;
+            let v = hand_view(lib, history, player, hand);
+            lib.show_locked = false;
+            return v;
         }
         hand_view(self.game(locked)?, history, player, hand)
     }
@@ -1414,6 +1438,103 @@ impl StudyState {
             }
         }
     }
+}
+
+/// Solves one turn of the library file on screen again with hand-made locks. Every lock has to sit
+/// after the same turn card; the flop itself is stored, not solved, so it cannot take a lock.
+pub fn relock_lib(mut lib: plib::LibGame, spec: &StudySpec, locks: &[ManualLock], prog: &StudyProgress, mut summary: StudySummary) -> (plib::LibGame, Result<StudySummary, String>) {
+    let out = (|| -> Result<StudySummary, String> {
+        lib.show_locked = false;
+        if locks.is_empty() { return Err("Set a lock first.".into()); }
+        let mut at: Option<(Vec<usize>, u8)> = None;
+        let mut rest = vec![];
+        for l in locks {
+            let Some((flop, card, after)) = lib.split_turn(&l.history)? else {
+                return Err("A library file stores the flop instead of solving it, so a lock has to sit on the turn or river. Pick a turn card first, or solve the spot yourself from Study a spot to lock the flop.".into());
+            };
+            match &at {
+                Some((f, c)) if *f != flop || *c != card => return Err("With a library file, every lock has to sit after the same flop line and the same turn card. Remove the locks from the other turn first.".into()),
+                _ => at = Some((flop, card)),
+            }
+            rest.push(after);
+        }
+        let (flop, card) = at.unwrap();
+        prog.cancel.store(false, Ordering::Relaxed);
+        prog.iter.store(0, Ordering::Relaxed);
+        prog.max_iter.store(1000, Ordering::Relaxed);
+        prog.expl_milli_pct.store(u32::MAX, Ordering::Relaxed);
+        prog.phase.store(3, Ordering::Relaxed);
+        let opts = plib::ResolveOpts { accuracy_pct: 0.1, max_seconds: 120.0, max_iterations: 1000 };
+        let report = |it: u32, pct: f32, _secs: f64| -> bool {
+            prog.iter.store(it, Ordering::Relaxed);
+            prog.expl_milli_pct.store((pct * 1000.0).max(0.0) as u32, Ordering::Relaxed);
+            !prog.cancel.load(Ordering::Relaxed)
+        };
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(spec.threads.max(1)).build().map_err(|e| e.to_string())?;
+        pool.install(|| -> Result<StudySummary, String> {
+            let base = lib.solve_turn(&flop, card, &opts, Some(&report))?;
+            let mut turn_locks = vec![];
+            for (l, after) in locks.iter().zip(&rest) {
+                lib.apply_history(&l.history);
+                if lib.is_terminal_node() || lib.is_chance_node() { return Err("A lock points at a place where nobody acts.".into()); }
+                let hands = lib.private_cards(lib.current_player());
+                let na = lib.available_actions().len();
+                if l.freqs.len() != na { return Err("A lock has the wrong number of actions for its decision.".into()); }
+                let total: f32 = l.freqs.iter().sum();
+                if l.freqs.iter().any(|f| !(0.0..=1.0001).contains(f)) || (total - 1.0).abs() > 0.02 { return Err("The percentages in a lock must add up to 100.".into()); }
+                let mut strat = vec![0.0f32; na * hands.len()];
+                for (h, &cards) in hands.iter().enumerate() {
+                    if l.cells.is_empty() || l.cells.contains(&grid_index(cards)) {
+                        for a in 0..na { strat[a * hands.len() + h] = l.freqs[a] / total; }
+                    }
+                }
+                turn_locks.push(plib::TurnLock { history: after.clone(), strategy: strat });
+            }
+            prog.iter.store(0, Ordering::Relaxed);
+            let t = Instant::now();
+            let info = lib.lock_turn(&flop, card, &turn_locks, &opts, Some(&report))?.ok_or("No lock was set.")?;
+            if prog.cancel.load(Ordering::Relaxed) { lib.clear_locks(); return Err("Solve cancelled".into()); }
+            summary.locked = true;
+            summary.locked_nodes = locks.len();
+            summary.locked_secs = t.elapsed().as_secs_f64();
+            summary.locked_expl_pct = info.accuracy_pct;
+            summary.locked_ev = summary.base_ev; // the stored flop does not move; the turn's own values are in turn_lock
+            summary.swap_mode = false;
+            summary.turn_lock = Some(TurnLockNote { flop: flop.clone(), card: card_to_string(card).unwrap_or_default(), pot: info.pot, base_ev: base.ev, locked_ev: info.ev, secs: info.seconds, expl_pct: info.accuracy_pct, base_expl_pct: base.accuracy_pct });
+            Ok(summary)
+        })
+    })();
+    lib.back_to_root();
+    (lib, out)
+}
+
+/// Solve again with hand-made locks, whichever kind of solve is on screen: a whole solve is solved
+/// again from the flop; a library file has the locks' turn solved again.
+pub fn relock_any(state: &Mutex<StudyState>, spec: &StudySpec, locks: &[ManualLock], prog: &StudyProgress) -> Result<StudySummary, String> {
+    let lib = state.lock().unwrap().lib.take();
+    if let Some(lib) = lib {
+        let summary = state.lock().unwrap().summary.clone().unwrap_or_default();
+        let (lib, out) = relock_lib(lib, spec, locks, prog, summary);
+        prog.phase.store(if out.is_ok() { 4 } else { 5 }, Ordering::Relaxed);
+        let mut st = state.lock().unwrap();
+        st.lib = Some(lib);
+        st.cache.clear();
+        return Ok(match out {
+            Ok(s) => { st.summary = Some(s.clone()); s }
+            Err(e) => {
+                if let Some(l) = st.lib.as_mut() { l.clear_locks(); }
+                let mut s = st.summary.clone().unwrap_or_default();
+                s.locked = false; s.locked_nodes = 0; s.turn_lock = None;
+                st.summary = Some(s.clone());
+                s.error = Some(e);
+                s
+            }
+        });
+    }
+    let (base, summary) = state.lock().unwrap().begin_relock()?;
+    let (base, out) = relock(base, spec, locks, prog, summary);
+    prog.phase.store(if out.is_ok() { 4 } else { 5 }, Ordering::Relaxed);
+    Ok(state.lock().unwrap().finish_relock(base, out))
 }
 
 // ---------- saved solves ----------

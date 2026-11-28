@@ -93,7 +93,14 @@
             </label>
             <span v-if="busy" class="text-sm text-felt font-bold" role="status">Loading…</span>
           </div>
-          <p class="text-sm mt-2.5">
+          <p v-if="summary.turn_lock" class="text-sm mt-2.5">
+            The locks sit on the {{ cardName(summary.turn_lock.card) }} turn, which was solved again with them in {{ summary.turn_lock.secs < 10 ? summary.turn_lock.secs.toFixed(1) : Math.round(summary.turn_lock.secs) }}s. When that turn comes, with {{ fmt(summary.turn_lock.pot) }} in the pot,
+            you win on average <b>{{ fmt(r1(summary.turn_lock.base_ev[heroIdx])) }}</b> normally and <b>{{ fmt(r1(summary.turn_lock.locked_ev[heroIdx])) }}</b> with the locks in place —
+            <b :class="evGain >= 0 ? 'text-felt' : 'text-danger'">{{ evGain >= 0 ? '+' : '' }}{{ fmt(r1(evGain)) }}</b> each time, if they really play the way you locked.
+            <template v-if="Math.abs(evGain) < turnLockNoise"> That is inside what the two solves can tell apart (about {{ fmt(r1(turnLockNoise)) }}), so read it as no real change in value.</template>
+            The flop comes from the file and stays as it was, so this shows how to answer the lock from the turn on, not how the flop would change.
+          </p>
+          <p v-else class="text-sm mt-2.5">
             You win on average <b>{{ fmt(summary.base_ev[heroIdx]) }}</b> of this {{ fmt(built.pot) }} pot normally, and
             <b>{{ fmt(summary.locked_ev[heroIdx]) }}</b> {{ manualLocks.length ? "with the locks in place" : "against this player" }} —
             <b :class="evGain >= 0 ? 'text-felt' : 'text-danger'">{{ evGain >= 0 ? '+' : '' }}{{ fmt(evGain) }}</b> a hand,
@@ -196,14 +203,16 @@
                 </div>
 
                 <p class="hint mt-2">Keyboard: press a number to take that action, or use the up and down arrows and Enter. The left arrow or Backspace goes back one step; Home goes to the start.</p>
+                <p v-if="fromFile && node.board.length === 3" class="hint mt-3">Node locks open once a turn card is picked: a library file stores the flop instead of solving it.</p>
                 <p v-if="turnNote" class="hint mt-3">
                   The {{ turnNote.card[0] === "T" ? "10" : turnNote.card[0] }}{{ SUIT_SYMBOL[turnNote.card[1]] }} turn was solved on this computer in {{ turnNote.secs < 10 ? turnNote.secs.toFixed(1) : Math.round(turnNote.secs) }}s, to within {{ turnNote.expl_pct.toFixed(2) }}% of the pot.
                   The stored flop solve valued this card at {{ fmt(Math.round(turnNote.stored_ev[heroIdx] * 10) / 10) }} for {{ heroIdx === 0 ? built.oopName : built.ipName }}; this solve says {{ fmt(Math.round(turnNote.ev[heroIdx] * 10) / 10) }}.
                 </p>
-                <details v-if="!fromFile" class="mt-3 rounded-lg border border-rule px-3 py-2" :open="lockOpen" @toggle="lockOpen = ($event.target as HTMLDetailsElement).open">
+                <details v-if="!fromFile || node.board.length > 3" class="mt-3 rounded-lg border border-rule px-3 py-2" :open="lockOpen" @toggle="lockOpen = ($event.target as HTMLDetailsElement).open">
                   <summary class="cursor-pointer text-sm font-bold">Change how {{ actorName }} plays here (node lock){{ manualLocks.length ? ` · ${manualLocks.length} set` : "" }}</summary>
                   <div v-if="lockOpen" class="mt-2 text-sm">
                     <p class="hint">Fix what this player does at this exact point, then solve again to see how everyone should adjust. Use it for reads like "this player never raises here".</p>
+                    <p v-if="fromFile" class="hint mt-1">In a library file the lock works from the turn on: this turn and its rivers are solved again with it, and the stored flop stays as it is. All locks have to sit on the same turn card.</p>
                     <div class="seg mt-2" role="group" aria-label="Which hands the lock covers">
                       <button :class="lockScope === 'all' ? 'seg-on' : ''" @click="lockScope = 'all'">Every hand</button>
                       <button :class="lockScope === 'cell' ? 'seg-on' : ''" :disabled="selectedCell === null" :title="selectedCell === null ? 'Click a square in the chart first' : ''" @click="lockScope = 'cell'">Only {{ selectedCell !== null ? cellName(selectedCell) : "the square I click" }}</button>
@@ -670,7 +679,7 @@ function keepRun() {
   const c = compareNode.value;
   const acts = v && v.kind === "player" ? v.actions.map((_a, i) => ({ name: shortAction(i), f: v.action_freqs[i] ?? 0, base: c && c.kind === "player" ? c.action_freqs[i] ?? 0 : 0 })) : [];
   const key = JSON.stringify(manualLocks.value.map((l) => [l.history, l.cells, l.freqs]));
-  const run: LockRun = { locks: manualLocks.value.map((l) => ({ ...l })), ev: s.locked_ev[heroIdx.value], baseEv: s.base_ev[heroIdx.value], where: crumbs.value.length ? crumbs.value.join(" › ") : "First decision", who: v && v.kind === "player" ? (v.player === 0 ? built.value.oopName : built.value.ipName) : "", acts };
+  const run: LockRun = { locks: manualLocks.value.map((l) => ({ ...l })), ev: s.turn_lock ? r1(s.turn_lock.locked_ev[heroIdx.value]) : s.locked_ev[heroIdx.value], baseEv: s.turn_lock ? r1(s.turn_lock.base_ev[heroIdx.value]) : s.base_ev[heroIdx.value], where: crumbs.value.length ? crumbs.value.join(" › ") : "First decision", who: v && v.kind === "player" ? (v.player === 0 ? built.value.oopName : built.value.ipName) : "", acts };
   lockRuns.value = [...lockRuns.value.filter((r) => JSON.stringify(r.locks.map((l) => [l.history, l.cells, l.freqs])) !== key), run].slice(-8);
 }
 const useRun = (i: number) => { manualLocks.value = lockRuns.value[i].locks.map((l) => ({ ...l })); lockStale.value = true; };
@@ -1001,7 +1010,11 @@ const compareNotes = computed(() => {
   if (!node.value || !compareNode.value || view.value !== "locked") return [];
   return compareNodes(compareNode.value, node.value, actorName.value, node.value.player === heroIdx.value, fmt);
 });
-const evGain = computed(() => (summary.value ? summary.value.locked_ev[heroIdx.value] - summary.value.base_ev[heroIdx.value] : 0));
+const evGain = computed(() => { const s = summary.value; if (!s) return 0; const t = s.turn_lock; return t ? t.locked_ev[heroIdx.value] - t.base_ev[heroIdx.value] : s.locked_ev[heroIdx.value] - s.base_ev[heroIdx.value]; });
+const r1 = (x: number) => Math.round(x * 10) / 10;
+/** the two turn solves are each only accurate to a share of the pot; a smaller difference between them is noise */
+const turnLockNoise = computed(() => { const t = summary.value?.turn_lock; return t ? ((t.expl_pct + t.base_expl_pct) / 100) * t.pot : 0; });
+const cardName = (c: string) => (c[0] === "T" ? "10" : c[0]) + SUIT_SYMBOL[c[1]];
 const dealable = computed(() => new Set((node.value?.cards ?? []).map((c) => c[1])));
 const terminalText = computed(() => {
   const last = crumbs.value[crumbs.value.length - 1] ?? "";
