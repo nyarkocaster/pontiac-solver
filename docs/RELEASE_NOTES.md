@@ -1,4 +1,9 @@
-# Pontiac Solver 0.13.17
+# Pontiac Solver 0.13.18
+
+**New in 0.13.18, on the Result page:**
+
+- A strip above the actions shows at a glance how the player to act splits the whole range, one coloured segment per action.
+- Keyboard movement through the line: press 1 to 9 to take that action, or the up and down arrows and Enter; the left arrow or Backspace goes back one step and Home goes to the start. Keys are ignored while you are typing in a field.
 
 **New in 0.13.17, session statistics:** load a whole session in Study a spot ("Paste a hand history") and open "How each player played in this session". For you and every other player it counts, out of the chances each had: played the hand (VPIP), raised before the flop (PFR), re-raised a raise (3-bet), folded to a re-raise, saw the flop, bet the flop after raising (c-bet), folded to that bet, went to showdown, and bets and raises per call after the flop. It counts every hand in the file, including those that ended before the flop, and reads every site layout the hand loader reads. Winnings are not counted.
 

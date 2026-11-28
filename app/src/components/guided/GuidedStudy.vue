@@ -164,13 +164,25 @@
                   <template v-else>Click an action to see what happens next.</template>
                   <template v-if="lineProb < 0.03"> That's rare, so the solver spent little effort here — treat these numbers as rough.</template>
                 </p>
-                <div class="mt-4 space-y-1.5">
+                <div class="mt-4 flex h-7 rounded-lg overflow-hidden border border-rule" role="img" :aria-label="`How ${actorName} splits the whole range here: ${node.actions.map((_a, i) => actionLabel(i) + ' ' + pct(node!.action_freqs[i])).join(', ')}`">
+                  <span
+                    v-for="(a, i) in node.actions"
+                    v-show="node.action_freqs[i] >= 0.002"
+                    :key="i"
+                    class="h-full flex items-center justify-center overflow-hidden text-[11px] font-bold text-[#1B1417] whitespace-nowrap"
+                    :style="{ width: node.action_freqs[i] * 100 + '%', background: colors[i] }"
+                    :title="`${actionLabel(i)} ${pct(node.action_freqs[i])}`"
+                  >{{ node.action_freqs[i] >= 0.14 ? shortAction(i) + " " + pct(node.action_freqs[i]) : node.action_freqs[i] >= 0.06 ? pct(node.action_freqs[i]) : "" }}</span>
+                </div>
+                <div class="mt-2 space-y-1.5">
                   <button
                     v-for="(a, i) in node.actions"
                     :key="i"
                     class="action-row"
+                    :class="kbd === i ? 'action-row-kbd' : ''"
                     @click="play(i, actionLabel(i))"
                   >
+                    <kbd v-if="i < 9" class="w-5 text-center text-[11px] text-muted border border-rule rounded" aria-hidden="true">{{ i + 1 }}</kbd>
                     <span class="w-3.5 h-3.5 rounded-sm shrink-0" :style="{ background: colors[i] }"></span>
                     <span class="w-44 font-bold text-left">{{ actionLabel(i) }}</span>
                     <span class="flex-1 h-2.5 bg-paper rounded-full overflow-hidden">
@@ -183,6 +195,7 @@
                   </button>
                 </div>
 
+                <p class="hint mt-2">Keyboard: press a number to take that action, or use the up and down arrows and Enter. The left arrow or Backspace goes back one step; Home goes to the start.</p>
                 <p v-if="turnNote" class="hint mt-3">
                   The {{ turnNote.card[0] === "T" ? "10" : turnNote.card[0] }}{{ SUIT_SYMBOL[turnNote.card[1]] }} turn was solved on this computer in {{ turnNote.secs < 10 ? turnNote.secs.toFixed(1) : Math.round(turnNote.secs) }}s, to within {{ turnNote.expl_pct.toFixed(2) }}% of the pot.
                   The stored flop solve valued this card at {{ fmt(Math.round(turnNote.stored_ev[heroIdx] * 10) / 10) }} for {{ heroIdx === 0 ? built.oopName : built.ipName }}; this solve says {{ fmt(Math.round(turnNote.ev[heroIdx] * 10) / 10) }}.
@@ -444,7 +457,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, reactive, ref, watch, onMounted } from "vue";
+import { computed, nextTick, reactive, ref, watch, onMounted, onBeforeUnmount } from "vue";
 import HandGrid from "./HandGrid.vue";
 import RangeSlider from "./RangeSlider.vue";
 import ActionBar, { type Step } from "./ActionBar.vue";
@@ -934,6 +947,29 @@ const goTo = async (n: number) => {
   selectedCell.value = null;
   await load();
 };
+// keyboard movement through the line (results page only, and never while typing in a field)
+const kbd = ref(-1);
+watch(node, () => { kbd.value = -1; });
+function onKey(ev: KeyboardEvent) {
+  if (step.value !== "results" || busy.value || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+  const t = ev.target as HTMLElement | null;
+  if (t && (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName))) return;
+  const v = node.value; if (!v) return;
+  const n = v.kind === "player" ? v.actions.length : 0;
+  const k = ev.key;
+  if (k === "ArrowLeft" || k === "Backspace") { if (history.value.length) { ev.preventDefault(); void goTo(history.value.length - 1); } return; }
+  if (k === "Home") { if (history.value.length) { ev.preventDefault(); void goTo(0); } return; }
+  if (!n) return;
+  if (k === "ArrowDown") { ev.preventDefault(); kbd.value = (kbd.value + 1) % n; return; }
+  if (k === "ArrowUp") { ev.preventDefault(); kbd.value = (kbd.value + n - 1 + (kbd.value < 0 ? 1 : 0)) % n; return; }
+  if ((k === "Enter" || k === "ArrowRight") && kbd.value >= 0 && kbd.value < n) {
+    if (t && t.tagName === "BUTTON" && k === "Enter") return; // let a focused button act as itself
+    ev.preventDefault(); void play(kbd.value, actionLabel(kbd.value)); return;
+  }
+  if (/^[1-9]$/.test(k) && Number(k) <= n) { ev.preventDefault(); void play(Number(k) - 1, actionLabel(Number(k) - 1)); }
+}
+onMounted(() => window.addEventListener("keydown", onKey));
+onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
 const lineProb = computed(() => probs.value[probs.value.length - 1] ?? 1);
 const probText = (p: number) => (p >= 0.1 ? pct(p) : p >= 0.01 ? `${(p * 100).toFixed(1)}%` : "under 1%");
 
@@ -1198,6 +1234,7 @@ const downloadNotebook = () => {
 .crumb { @apply px-2.5 py-1 rounded-md bg-surface border border-rule hover:border-felt; }
 .panel { @apply bg-surface rounded-xl border border-rule p-4; }
 .action-row { @apply w-full flex items-center gap-3 rounded-lg border border-rule px-3 py-2 hover:border-felt hover:bg-felt-light/40 transition-colors; }
+.action-row.action-row-kbd { @apply border-felt ring-2 ring-felt/40; }
 .seg { @apply inline-flex rounded-lg border border-ink overflow-hidden; }
 .seg button { @apply px-3 py-1.5 text-sm font-bold bg-surface; }
 .seg .seg-on { @apply bg-felt text-white; }
