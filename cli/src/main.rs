@@ -343,8 +343,15 @@ fn report<G: Solved>(game: &mut G, names: &[String; 2], cur: &Cursor, path: &str
     if !combos.is_empty() { o.insert("by_combo".into(), Value::Object(combos)); }
     let lf = line_frequency(game, &cur.history);
     o.insert("line_frequency".into(), json!(round(lf, 5)));
+    if lf < RARE_LINE {
+        o.insert("rare_line".into(), json!(true));
+        o.insert("warning".into(), json!(format!("Play reaches this point {} of the time. A solver puts almost no effort into a line that is hardly ever taken, and the ranges arriving here are tiny, so the strategy and values at this point are not reliable.", if lf < 0.0001 { "less than 0.01%".to_string() } else { format!("about {:.2}%", lf * 100.0) })));
+    }
     Value::Object(o)
 }
+
+/// Below this share of play a line counts as hardly ever taken.
+const RARE_LINE: f64 = 0.005;
 
 /// How often play reaches the node: the product of the range-wide frequency of each action taken.
 fn line_frequency<G: Solved>(game: &mut G, history: &[usize]) -> f64 {
@@ -823,7 +830,15 @@ fn query_library(path: &str, node: &str, only: Option<&str>, detail: &str, opts:
     g.apply_history(&cur.history);
     if let Some(info) = g.turn_info() {
         eprintln!("turn {} solved here in {:.1}s ({} steps, within {:.2}% of the pot)", plib_card(info.card), info.seconds, info.iterations, info.accuracy_pct);
-        r["turn_solve"] = info.to_json(&names, CHIPS);
+        let mut t = info.to_json(&names, CHIPS);
+        if r["rare_line"] == json!(true) {
+            // the stored figures for a line that is almost never taken are not a standard to compare against
+            if let Some(m) = t.as_object_mut() {
+                for k in ["whole_solve_ev_bb", "ev_difference_pct_of_pot", "whole_solve_first_bet_frequency"] { m.remove(k); }
+                m.insert("note".into(), json!("This turn was solved here from the ranges the stored flop strategy leaves each player. The line is taken so rarely that the original solve's figures for this card are left out: neither they nor this solve mean much here."));
+            }
+        }
+        r["turn_solve"] = t;
     } else if g.is_chance_node() {
         // what the whole solve said about every card, without solving any of them
         let cards: Map<String, Value> = g.card_infos().iter().map(|c| (plib_card(c.card), json!({

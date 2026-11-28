@@ -120,7 +120,7 @@ Top level:
 | `nodes` | Map from node path to node report: every decision on the starting street, plus `report_nodes`. |
 | `spot` | The input, echoed. |
 
-Node report:
+Node report (when play reaches the point less than 0.5% of the time, it also carries `"rare_line": true` and a `warning`, and a library file's `turn_solve` leaves out the comparison with the stored figures; nothing at such a point is reliable in any solver):
 
 ```json
 {
