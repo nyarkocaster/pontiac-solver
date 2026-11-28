@@ -16,8 +16,8 @@ from pathlib import Path
 
 from ._binary import binary
 
-__version__ = "0.13.19"
-__all__ = ["solve", "query", "pack", "info", "estimate", "pushfold", "pushfold3", "preflop", "icm", "version", "SolverError", "binary",
+__version__ = "0.13.20"
+__all__ = ["solve", "sweep", "sweep_flops", "query", "pack", "info", "estimate", "pushfold", "pushfold3", "preflop", "icm", "version", "SolverError", "binary",
            "example", "examples", "guide", "selftest"]
 
 
@@ -96,6 +96,40 @@ def query(saved, node, hand=None, detail="class", normal=False, accuracy=None, m
     if normal:
         args += ["--normal"]
     return _run(args)
+
+
+def sweep(spot, flops=25, out_dir="sweep", seed=1, fresh=False, timeout=None, progress=False):
+    """Solves one two-player flop spot over many flops. Each flop is kept as a library file in
+    `out_dir` (for `query`), with `summary.json`, `summary.csv` and one row per flop.
+    `flops`: "all" (every different flop, 1,755), a number (that many, spread over all flops in
+    proportion to how often each comes), a list of flops, or a file holding a list. The spot's
+    own `board` is ignored; its `max_seconds` and target apply to each flop.
+    A sweep that was stopped carries on from the flops already in `out_dir`; `fresh=True`
+    starts over. Returns the summary, with every row under "rows"."""
+    path, temp = _spot_file(spot)
+    try:
+        if not isinstance(flops, (str, int, os.PathLike)):
+            flops = ",".join(flops)
+        args = ["sweep", path, "--flops", str(flops), "--out-dir", str(out_dir), "--seed", str(seed), "--rows"]
+        if fresh:
+            args.append("--fresh")
+        return _run(args, timeout=timeout, progress=progress)
+    finally:
+        if temp:
+            os.unlink(path)
+
+
+def sweep_flops(flops=25, seed=1):
+    """The flops `sweep` would solve for this choice, with what kind of flop each is. Solves nothing."""
+    if not isinstance(flops, (str, int, os.PathLike)):
+        flops = ",".join(flops)
+    f = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False)
+    json.dump({"players": ["A", "B"]}, f)
+    f.close()
+    try:
+        return _run(["sweep", f.name, "--flops", str(flops), "--seed", str(seed), "--list"])
+    finally:
+        os.unlink(f.name)
 
 
 def pack(saved, library):

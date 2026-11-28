@@ -1,4 +1,10 @@
-# Pontiac Solver 0.13.19
+# Pontiac Solver 0.13.20
+
+**New in 0.13.20, studies across many flops and use by an AI assistant (headless program and Python package; nothing new on screen):**
+
+- `pontiac sweep` solves one two-player flop spot over a list of flops: every different flop (1,755), a number spread over all flops in proportion to how often each comes, or your own list. Each flop is kept as a small library file, and a summary gives one row per flop (who is ahead, how much of each range is far ahead, how often each player bets first) with averages by kind of flop, as JSON and as a spreadsheet file. A stopped sweep carries on where it was.
+- `python -m pontiac mcp` offers the solver to an AI assistant such as Claude over the Model Context Protocol: it can build spots, run sweeps in the background, read the tables, look into single flops and hands, and write up a study. Four ready-made study plans come with it. Setup is in the headless guide, section 7.
+
 
 **New in 0.13.19, node locks on library files:** a library file (the small kind that stores the flop and solves each turn when you pick its card) can now take node locks on the turn and river. Pick a turn card, open "Change how … plays here (node lock)" at any decision on that turn or its rivers, and solve again: that turn and its rivers are solved again with the lock, in about the time the turn took the first time. "With your locks" and "Normal strategy" switch between the two, and the note at the top gives your value when that turn comes, with and without the locks. Limits: the flop is stored, not solved, so it cannot be locked and does not change (to lock the flop, solve the spot yourself in Study a spot); all locks have to sit on the same turn card; the locked turn is not kept when the file is closed.
 

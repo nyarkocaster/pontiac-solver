@@ -8,7 +8,7 @@
   },
   "package": {
     "productName": "Pontiac Solver",
-    "version": "0.13.19"
+    "version": "0.13.20"
   },
   "tauri": {
     "allowlist": {

@@ -4,6 +4,7 @@
 #[path = "../../app/src-tauri/src/study_core.rs"]
 mod study_core;
 mod three;
+mod sweep;
 
 use postflop_solver::*;
 use serde_json::{json, Map, Value};
@@ -34,7 +35,7 @@ fn parse_card(s: &str) -> Option<u8> {
     let r = RANKS.find(b[0].to_ascii_uppercase())?; let su = SUITS.find(b[1].to_ascii_lowercase())?;
     Some((r * 4 + su) as u8)
 }
-pub fn round(x: f64, d: i32) -> f64 { if !x.is_finite() { return f64::NAN; } let m = 10f64.powi(d); (x * m).round() / m }
+pub fn round(x: f64, d: i32) -> f64 { if !x.is_finite() { return f64::NAN; } let m = 10f64.powi(d); let r = (x * m).round() / m; if r == 0.0 { 0.0 } else { r } }
 
 // ------------------------------------------------------------------ spot file
 
@@ -875,7 +876,7 @@ fn query(save: &str, node: &str, only: Option<&str>, detail: &str, normal: bool,
 }
 
 fn usage() -> String {
-    format!("{}\n\nusage:\n  pontiac solve <spot.json> [-o result.json] [--save solved.pontiac] [--library spot.plib]\n  pontiac query <solved.pontiac | spot.plib> --node <path> [--hand AhKd | --hand AKs] [--detail class|combo] [--normal]\n      on a library file: [--accuracy 0.1] [--max-seconds 60] [--save-turn turn.pontiac]\n  pontiac pack <solved.pontiac> -o spot.plib\n  pontiac info <spot.plib>\n  pontiac estimate <spot.json>\n  pontiac pushfold --stack 10 [--sb 0.5] [--ante 0]\n  pontiac pushfold --stacks 12,8,15 [--payouts 50,30,20] [--others 6] [--sb 0.5] [--ante 0] [--bb-ante 1]\n  pontiac icm --stacks 5000,3000,2000 --payouts 50,30,20\n  pontiac version\n\nNode paths look like: flop/BB_check/SB_bet0.33/BB_call/turn=7h/BB_check", version_string())
+    format!("{}\n\nusage:\n  pontiac solve <spot.json> [-o result.json] [--save solved.pontiac] [--library spot.plib]\n  pontiac query <solved.pontiac | spot.plib> --node <path> [--hand AhKd | --hand AKs] [--detail class|combo] [--normal]\n      on a library file: [--accuracy 0.1] [--max-seconds 60] [--save-turn turn.pontiac]\n  pontiac sweep <spot.json> --flops <all | number | list | file> --out-dir <folder> [--seed 1] [--fresh] [--rows] [--list]\n  pontiac pack <solved.pontiac> -o spot.plib\n  pontiac info <spot.plib>\n  pontiac estimate <spot.json>\n  pontiac pushfold --stack 10 [--sb 0.5] [--ante 0]\n  pontiac pushfold --stacks 12,8,15 [--payouts 50,30,20] [--others 6] [--sb 0.5] [--ante 0] [--bb-ante 1]\n  pontiac icm --stacks 5000,3000,2000 --payouts 50,30,20\n  pontiac version\n\nNode paths look like: flop/BB_check/SB_bet0.33/BB_call/turn=7h/BB_check", version_string())
 }
 
 fn main() {
@@ -892,6 +893,12 @@ fn main() {
         Some("version") | Some("--version") | Some("-V") => { println!("{}", version_string()); return; }
         Some("solve") if args.len() >= 2 => bits().and_then(|b| solve(&args[1], flag("-o").or(flag("--out")), flag("--save"), flag("--library"), b)).map(|v| if flag("-o").or(flag("--out")).is_some() {
             json!({"ok": true, "written": flag("-o").or(flag("--out")), "exploitability_pct": v["exploitability_pct"], "runtime_seconds": v["total_seconds"], "saved_to": v.get("saved_to"), "library": v.get("library")}) } else { v }),
+        Some("sweep") if args.len() >= 2 => bits().and_then(|b| {
+            let list = args.iter().any(|a| a == "--list");
+            let dir = if list { "" } else { flag("--out-dir").or(flag("-o")).ok_or("say where the files go: pontiac sweep spot.json --flops 25 --out-dir study1")? };
+            let seed = match flag("--seed") { None => 1, Some(x) => x.parse::<u64>().map_err(|_| "--seed takes a whole number".to_string())? };
+            sweep::sweep(&args[1], flag("--flops").unwrap_or("25"), dir, seed, b, args.iter().any(|a| a == "--fresh"), list)
+        }).map(|mut v| { if !args.iter().any(|a| a == "--rows" || a == "--list") { if let Some(m) = v.as_object_mut() { m.remove("rows"); m.remove("spot"); m.insert("written".into(), json!("summary.json (with every row), summary.csv and one .plib per flop, in the out folder")); } } v }),
         Some("pack") if args.len() >= 2 => bits().and_then(|b| pack_saved(&args[1], flag("-o").or(flag("--out")).ok_or("say where to write it: pontiac pack solved.pontiac -o spot.plib")?, b)),
         Some("info") if args.len() >= 2 => std::fs::File::open(&args[1]).map_err(|e| format!("could not open {}: {e}", args[1])).and_then(plib::LibFile::read_header),
         Some("query") if args.len() >= 2 => query(&args[1], flag("--node").unwrap_or(""), flag("--hand").or(flag("--combo")), flag("--detail").unwrap_or("class"), args.iter().any(|a| a == "--normal"), match library_opts(flag("--accuracy"), flag("--max-seconds")) { Ok(o) => o, Err(e) => { println!("{}", json!({"ok": false, "error": e})); std::process::exit(1); } }, flag("--save-turn")),

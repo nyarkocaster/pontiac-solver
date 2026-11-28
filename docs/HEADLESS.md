@@ -14,7 +14,7 @@ For running the solver with nobody at the keyboard: a JSON spot file goes in, a 
 
   `selftest` solves a river spot and compares it with a stored answer, saves and queries it, and checks push/fold and prize-money values. It prints JSON with `"ok": true` when the solver is working on this machine. From Python: `pontiac.selftest()`.
 - **What gets installed:** a small Python package, `pontiac`, with a prebuilt solver program for Linux x86-64 (3 MB, no dependencies beyond glibc), the sample spots (`pontiac.examples()`, `pontiac.example("hu_sng_flop_20bb")` returns one as a dict to edit) and this guide (`pontiac.guide()`). On Windows or a Mac, download the command-line program for your machine from the project's Releases page and set the environment variable `PONTIAC_BIN` to its path; with Rust installed and a clone of the repository, the package builds it instead.
-- **Working on the code:** clone the repository, then `pip install -e ".[test]" && pytest` (26 tests, about two minutes).
+- **Working on the code:** clone the repository, then `pip install -e ".[test]" && pytest` (29 tests, about two minutes).
 - **Where the code lives:** `github.com/nyarkocaster/pontiac-solver` (public). Saved solves (`*.pontiac`) are large and are git-ignored.
 - **How far to trust it** (details in the project notes for 2026-11-20): on a heads-up flop spot, range EVs matched GTO Wizard to the third decimal and responses to a bet within one or two points, with and without a node lock and with prize money; three-handed all-in-or-fold with prize money matched within about one point on all six decisions. Three players after the flop has only internal checks (a full count of showdowns, and agreement between the two engines when one player has folded). Preflop beyond all-in-or-fold is an estimate, not a solution.
 
@@ -52,6 +52,7 @@ pontiac solve spot.json [-o result.json] [--save solved.pontiac] [--library spot
 pontiac query solved.pontiac --node <path> [--hand AhKd | --hand AKs] [--detail class|combo] [--normal]
 pontiac query spot.plib --node <path> [--accuracy 0.1] [--max-seconds 60] [--save-turn turn.pontiac]
 pontiac pack solved.pontiac -o spot.plib
+pontiac sweep spot.json --flops 50 --out-dir folder [--seed 1] [--fresh] [--rows] [--list]
 pontiac info spot.plib
 pontiac estimate spot.json
 pontiac pushfold --stack 10 [--sb 0.5] [--ante 0]
@@ -341,7 +342,48 @@ Add an `icm` block to a two-player spot file and every result of the hand is val
 - In the app: Study a spot, Tournament, a two-player or three-player pot, then tick "Play for prize money, not chips" beside the Solve button. The stacks of the players who folded are taken from the table you set up.
 - Limits for now: no rake, no `--save` from the command line (the app's library does keep prize-money solves), and node locks and habits work but their reports are in the same prize-money units.
 
-## 7. Extras
+## 7. Studies across many flops, and use by an AI assistant
+
+### Sweep: one spot over a list of flops
+
+```python
+s = pontiac.sweep(spot, flops=50, out_dir="btn_vs_bb")      # or flops="all", or ["Qh8c3h", "Ts7s2d"]
+s["all_flops"]                       # averages over the flops, weighted by how often each comes
+s["by_kind_of_flop"]["suits"]        # the same, split by rainbow / two-tone / one suit (also height, pairing, connected)
+s["rows"][0]                         # one flop: see below
+pontiac.query("btn_vs_bb/Qh8c3h.plib", "flop/BB_check", hand="AKs")   # every flop is a library file
+pontiac.sweep_flops(50)              # which flops a choice means, without solving
+```
+
+Command line: `pontiac sweep spot.json --flops 50 --out-dir btn_vs_bb [--seed 1] [--fresh] [--rows] [--list]`.
+
+- **Which flops.** `"all"` is every flop that differs once suits are renamed: 1,755, each with a `weight` saying how many of the 22,100 real flops it stands for. A number takes that many, spread over all flops in proportion to how often each comes (17% paired, 55% two-tone and so on), so every row has weight 1 and plain averages stand for all flops; `seed` shifts the pick. A list or a file of flops is solved as given.
+- **Each row:** `flop`, `texture` (`high_card`, `height`, `pairing`, `suits`, `connected`, `straights_possible`: how many straights two hole cards can already make), and per player `equity`, `ev_bb`, `share_at_75_equity_or_more` (the "nut advantage" figure: how much of the range is far ahead), `share_at_50_to_75`, `share_under_33`. `first_to_act` gives the first player's action mix and `bets` (1 minus checks); `after_a_check` gives the other player's. Then `exploitability_pct`, `seconds`, `stopped_because` and the file name.
+- **Files in the folder:** one `.plib` per flop, `summary.json` (everything above), `summary.csv` (one line per flop, for a spreadsheet), `rows.jsonl` (written as each flop finishes).
+- **Stopping and carrying on.** A sweep that is stopped keeps its finished flops. Running it again with the same spot and folder solves only what is missing; asking for more flops adds to it. A different spot in the same folder is refused; `fresh=True` starts over.
+- **Time** is the number of flops times one solve. The spot's `max_seconds` and target apply to each flop, and `stopped_before_target` lists flops that ran out of time. Three-bet pots with narrow ranges take seconds a flop; wide single-raised pots take minutes and gigabytes, so try three flops first.
+- **Limits:** two players, a flop spot, a normal solve (no locks, habits or prize money).
+
+### MCP server: the solver as tools for an AI assistant
+
+`python -m pontiac mcp` serves the solver over the Model Context Protocol on stdin and stdout, so an assistant such as Claude can run studies on this computer: build a spot, sweep it over flops, read the table, look into single flops, and write up what it finds. No extra packages are needed.
+
+Claude Desktop, in `claude_desktop_config.json`:
+
+```json
+{"mcpServers": {"pontiac": {"command": "python", "args": ["-m", "pontiac", "mcp"], "env": {"PONTIAC_WORK": "C:\\Users\\you\\pontiac-studies"}}}}
+```
+
+Claude Code: `claude mcp add pontiac -- python -m pontiac mcp`.
+
+- **Tools:** `guide`, `example_spot`, `estimate`, `solve_start`, `sweep_flops`, `sweep_start`, `job_status`, `job_stop`, `sweep_summary`, `query`, `list_files`, `pushfold`, `icm`, `study_prompts`, `version`.
+- **Long jobs run in the background.** `solve_start` and `sweep_start` answer at once with a job id; `job_status` reports progress (flops finished, the solver's last lines) and the result when done, and can wait up to 50 seconds per call. Jobs stop when the assistant's program closes the server; a sweep carries on from its finished flops next time.
+- **Work folder.** Everything is read and written under one folder: `PONTIAC_WORK`, or `pontiac-studies` in the home folder. File names from the assistant cannot point outside it.
+- **Study plans.** `study_prompts` (also offered as MCP prompts) holds four ready-made plans: continuation betting by flop, one flop in depth, adjusting to a habit, and testing a change of range across flops.
+- **Protocol.** JSON-RPC 2.0, one message per line; the handshake revisions of the protocol from 2024-11-05 to 2025-11-25. Tools and prompts only.
+- On Windows or a Mac the package needs the solver program from the Releases page and `PONTIAC_BIN` set to it (section 1).
+
+## 8. Extras
 
 - **Samples** (in `examples/` and inside the package, see `pontiac.examples()`): `river_quick` (solves in milliseconds; expected output in `examples/expected/`), `hu_sng_flop_20bb`, `three_way_river`, `speed_three_way_flop`, `icm_bubble_river`.
 - **Self-test:** `python -m pontiac selftest [--full]` or `pontiac.selftest(full=False)`.

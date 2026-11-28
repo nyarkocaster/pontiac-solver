@@ -413,3 +413,99 @@ def test_library_file_errors_are_readable(tmp_path):
     bad.write_bytes(lib.read_bytes()[:-200])
     with pytest.raises(pontiac.SolverError, match="cut short or damaged"):
         pontiac.query(bad, "flop")
+
+
+SWEEP_SPOT = {"players": ["BTN", "BB"], "effective_stack_bb": 20, "pot_bb": 6, "board": "Qh8c3h",
+              "ranges": {"BTN": "TT+,AQs+,AKo,KQs", "BB": "99-66,AJs-ATs,KJs,QJs,JTs"},
+              "bet_tree": {"flop": {"bet": [0.5], "raise": []}, "turn": {"bet": [0.75], "raise": []}, "river": {"bet": [0.75], "raise": []}, "allin_threshold": 0.67},
+              "rake": 0, "target_exploitability_pct": 1.0, "max_seconds": 30}
+
+
+def test_sweep_flop_lists():
+    every = pontiac.sweep_flops("all")
+    assert every["flops"] == 1755 and sum(x["weight"] for x in every["list"]) == 22100
+    some = pontiac.sweep_flops(50)
+    assert some["flops"] == 50 and len({x["flop"] for x in some["list"]}) == 50
+    paired = sum(1 for x in some["list"] if x["texture"]["pairing"] == "paired") / 50
+    assert 0.12 <= paired <= 0.22  # 17% of all flops are paired
+    with pytest.raises(pontiac.SolverError):
+        pontiac.sweep_flops("Qh8c")
+
+
+def test_sweep_solves_keeps_files_and_resumes(tmp_path):
+    out = tmp_path / "study"
+    r = pontiac.sweep(SWEEP_SPOT, flops=["KcTd2h", "8c7c5d"], out_dir=out)
+    assert r["flops"] == 2 and r["solved_now"] == 2 and r["stopped_before_target"] == []
+    rows = {x["flop"]: x for x in r["rows"]}
+    assert rows["8c7c5d"]["texture"]["straights_possible"] == 2 and rows["KcTd2h"]["texture"]["suits"] == "rainbow"
+    for x in rows.values():
+        assert abs(sum(p["ev_bb"] for p in x["players"].values()) - 6) < 0.05
+        assert abs(sum(p["equity"] for p in x["players"].values()) - 1) < 0.01
+        assert abs(sum(x["first_to_act"]["actions"].values()) - 1) < 1e-3
+    # the button holds the big pairs: far more of its range is far ahead on a dry king-high flop
+    k = rows["KcTd2h"]["players"]
+    assert k["BTN"]["share_at_75_equity_or_more"] > 0.5 > k["BB"]["share_at_75_equity_or_more"]
+    assert r["all_flops"]["flops"] == 2 and (out / "summary.csv").read_text().count("\n") == 3
+    # each flop is a library file that answers questions, and its numbers match the row
+    q = pontiac.query(out / "KcTd2h.plib", "flop/BB_check")
+    assert abs(1 - freqs(q)["check"] - rows["KcTd2h"]["after_a_check"]["bets"]) < 0.01
+    # asking again solves only what is missing
+    again = pontiac.sweep(SWEEP_SPOT, flops=["KcTd2h", "8c7c5d", "Qc5c4c"], out_dir=out)
+    assert again["solved_now"] == 1 and again["kept_from_before"] == 2
+    # a different spot must not be mixed into the same folder
+    other = dict(SWEEP_SPOT, pot_bb=8)
+    with pytest.raises(pontiac.SolverError):
+        pontiac.sweep(other, flops=["KcTd2h"], out_dir=out)
+
+
+def test_mcp_server_runs_a_small_study(tmp_path):
+    """Drives `python -m pontiac mcp` the way an assistant's client does: one JSON message per line."""
+    import os
+    import subprocess
+    import sys
+    env = dict(os.environ, PONTIAC_WORK=str(tmp_path))
+    p = subprocess.Popen([sys.executable, "-m", "pontiac", "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=env, cwd=Path(__file__).parent.parent)
+    n = [0]
+
+    def rpc(method, params=None):
+        n[0] += 1
+        p.stdin.write(json.dumps({"jsonrpc": "2.0", "id": n[0], "method": method, "params": params or {}}) + "\n")
+        p.stdin.flush()
+        r = json.loads(p.stdout.readline())
+        assert r["id"] == n[0] and "error" not in r, r
+        return r["result"]
+
+    def tool(name, **args):
+        r = rpc("tools/call", {"name": name, "arguments": args})
+        text = r["content"][0]["text"]
+        return r["isError"], (json.loads(text) if text[:1] in "{[" else text)
+
+    try:
+        init = rpc("initialize", {"protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": {"name": "test", "version": "0"}})
+        assert init["protocolVersion"] == "2025-03-26" and init["serverInfo"]["name"] == "pontiac-solver"
+        p.stdin.write(json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}) + "\n")  # no answer expected
+        names = {t["name"] for t in rpc("tools/list")["tools"]}
+        assert {"guide", "solve_start", "sweep_start", "job_status", "sweep_summary", "query"} <= names
+        assert len(rpc("prompts/list")["prompts"]) >= 3
+        err, guide = tool("guide")
+        assert not err and "Spot file" in guide
+        err, started = tool("sweep_start", spot=SWEEP_SPOT, flops=["KcTd2h", "8c7c5d"], folder="study")
+        assert not err
+        for _ in range(12):
+            err, st = tool("job_status", job=started["job"], wait_seconds=20)
+            assert not err
+            if not st["running"]:
+                break
+        assert not st["running"] and st["flops_finished"] == 2 and "error" not in st
+        err, summary = tool("sweep_summary", folder="study")
+        assert not err and len(summary["rows"]) == 2 and summary["all_flops"]["flops"] == 2
+        err, q = tool("query", file="study/KcTd2h.plib", node="flop/BB_check", hand="AA")
+        assert not err and q["player"] == "BTN"
+        # mistakes come back as a message the assistant can act on, and names cannot leave the work folder
+        err, msg = tool("query", file="../outside.plib", node="flop")
+        assert err and "outside the work folder" in msg
+        err, msg = tool("sweep_summary", folder="nothing-here")
+        assert err
+    finally:
+        p.stdin.close()
+        p.wait(timeout=20)
