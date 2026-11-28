@@ -195,7 +195,8 @@
             </div>
             <div v-if="node.kind === 'player'" class="panel">
               <h3 class="font-bold">{{ players[node.player].name }}'s play by type of hand</h3>
-              <HandTypes class="mt-2" :combos="node.combos" :board="node.board" :actions="node.actions.map((x) => actionText(x))" :colors="colors" />
+              <p class="text-xs text-muted mt-1">Click types to show only those hands in the chart. Ctrl-click (or Shift-click) a type to hide it. <button v-if="typeOn" class="underline text-felt font-bold" @click="typePick = {}">Show all hands</button></p>
+              <HandTypes class="mt-2" :combos="node.combos" :board="node.board" :actions="node.actions.map((x) => actionText(x))" :colors="colors" :picked="typePick" @pick="typePick = $event" />
             </div>
             <div class="panel text-sm">
               <h3 class="font-bold">How good is this solution?</h3>
@@ -227,7 +228,8 @@
                 </div>
               </div>
               <ChartMode v-model="chartMode" class="mt-2" />
-              <HandGrid class="mt-3" :grid="node.grid" :colors="colors" :values="node.has_ev" :selected="selected" :marks="suitMarks" :mode="node.has_ev ? chartMode : chartMode === 'ev' ? 'strategy' : chartMode" :fmt-ev="money" @select="selected = selected === $event ? null : $event" />
+              <HandGrid class="mt-3" :grid="node.grid" :colors="colors" :values="node.has_ev" :selected="selected" :marks="suitMarks" :mode="node.has_ev ? chartMode : chartMode === 'ev' ? 'strategy' : chartMode" :fmt-ev="money" :lit="typeLit ?? undefined" @select="selected = selected === $event ? null : $event" />
+              <p v-if="typeOn" class="hint mt-2">{{ typeText }} <button class="underline text-felt font-bold" @click="typePick = {}">Show all hands</button></p>
               <p class="hint mt-2">The fill height shows how much of each hand is still here. A sliver means that hand rarely reaches this point, so it barely moves the totals on the left.</p>
               <p v-if="selected === null" class="hint mt-1">Click a square to see every exact hand in it. A dot in the corner marks squares where the suits play differently.</p>
               <div v-else class="mt-3">
@@ -256,6 +258,7 @@ import SuitBreakdown from "./SuitBreakdown.vue";
 import EquityGraph from "./EquityGraph.vue";
 import ChartMode from "./ChartMode.vue";
 import HandTypes from "./HandTypes.vue";
+import { classify } from "../../guided/handClass";
 import CardReport, { type CardRow } from "./CardReport.vue";
 import PlayingCard from "./PlayingCard.vue";
 
@@ -694,7 +697,36 @@ const suitMarks = computed(() => {
   lo.forEach((a, cell) => { const b = hi.get(cell)!; if (a.some((x, i) => b[i] - x >= 0.2)) out.add(cell); });
   return out;
 });
-const cellCombos = computed(() => (node.value?.combos ?? []).filter((c) => c.cell === selected.value).sort((a, b) => b.ev - a.ev));
+const cellCombos = computed(() => (node.value?.combos ?? []).filter((c) => c.cell === selected.value && (!typeHands.value || typeHands.value.has(c.hand))).sort((a, b) => b.ev - a.ev));
+// a type of hand picked in "play by type of hand": the chart fades every square that holds none of it
+const typePick = ref<Record<string, "show" | "hide">>({});
+const typeOn = computed(() => Object.keys(typePick.value).length > 0);
+const typeText = computed(() => {
+  const of = (m: string) => Object.entries(typePick.value).filter(([, v]) => v === m).map(([k]) => k.toLowerCase());
+  const [show, hide] = [of("show"), of("hide")];
+  return [show.length ? `Showing ${show.join(", ")} only.` : "", hide.length ? `Hiding ${hide.join(", ")}.` : ""].filter(Boolean).join(" ");
+});
+const typeHands = computed<Set<string> | null>(() => {
+  const n = node.value;
+  if (!n || !typeOn.value || n.kind !== "player") return null;
+  const show = new Set(Object.entries(typePick.value).filter(([, v]) => v === "show").map(([k]) => k));
+  const hide = new Set(Object.entries(typePick.value).filter(([, v]) => v === "hide").map(([k]) => k));
+  const out = new Set<string>();
+  for (const c of n.combos) {
+    if (c.weight <= 0 || c.hand.length !== 4) continue;
+    const k = classify(c.hand, n.board); const types = [k.made as string, ...(k.draws as string[])];
+    if (types.some((t) => hide.has(t))) continue;
+    if (!show.size || types.some((t) => show.has(t))) out.add(c.hand);
+  }
+  return out;
+});
+const typeLit = computed<boolean[] | null>(() => {
+  const n = node.value; const hands = typeHands.value;
+  if (!n || !hands) return null;
+  const lit = new Array<boolean>(169).fill(false);
+  for (const c of n.combos) if (hands.has(c.hand)) lit[c.cell] = true;
+  return lit;
+});
 const stillIn = computed(() => players.filter((_p, i) => !node.value?.folded[i]).map((p) => p.name).join(" and "));
 const worstGain = computed(() => {
   const g = which.value === "base" ? summary.value?.base_gain_pct : summary.value?.locked_gain_pct;
