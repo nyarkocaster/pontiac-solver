@@ -346,9 +346,11 @@ pub struct AccurateOpts {
     /// that total, so the valuing step cannot move value between the players.
     /// lines (by path) whose flops are solved every round however rarely they are taken
     pub always: Vec<String>,
+    /// solve every line's flops every round, however rarely it is taken (needs a floor, or a line nobody takes has empty ranges)
+    pub always_all: bool,
     pub pin: Option<std::rc::Rc<std::cell::RefCell<std::collections::HashMap<String, [f64; 2]>>>>,
 }
-impl Default for AccurateOpts { fn default() -> Self { AccurateOpts { step: StepRule::Fixed(0.35), settled_points: None, min_rounds: 6, start: None, floor: 0.0, floor_share: 0.0, pin: None, always: vec![] } } }
+impl Default for AccurateOpts { fn default() -> Self { AccurateOpts { step: StepRule::Fixed(0.35), settled_points: None, min_rounds: 6, start: None, floor: 0.0, floor_share: 0.0, pin: None, always: vec![], always_all: false } } }
 
 /// Have the button's totals stopped moving? True when, over the last three rounds (four readings),
 /// no total's highest and lowest reading differ by `points` or more.
@@ -423,7 +425,7 @@ pub fn solve_accurate_opts(spec: &PreSpec, passes: usize, min_freq: f64, eval: &
     for pass in first..=passes.max(1) {
         let step = opts.step.step(pass + offset);
         let mut lines = vec![];
-        for l in out.lines.iter().filter(|l| l.freq >= min_freq || opts.always.iter().any(|a| a == &l.path)) {
+        for l in out.lines.iter().filter(|l| l.freq >= min_freq || opts.always_all || opts.always.iter().any(|a| a == &l.path)) {
             let (mut vals, flops, worst) = eval(l, pass)?;
             let values_total;
             let mut side_gap = [0.0f64; 2];
@@ -582,7 +584,7 @@ fn solve_with(spec: &PreSpec, solved: &std::collections::HashMap<usize, [Vec<f64
                     values: action_values[i].iter().map(|v| v.iter().map(|&x| r(x, 4)).collect()).collect() });
             }
             Kind::Flop { raiser } => {
-                let freq = share_of(&rc); if freq < 0.000001 { continue; }
+                let freq = share_of(&rc);
                 let pot = n.put[0] + n.put[1] + 2.0 * spec.ante;
                 let (mut num, mut den) = (0.0, 0.0);
                 let got = g.solved.get(&i);
