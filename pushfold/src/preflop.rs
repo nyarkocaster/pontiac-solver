@@ -280,6 +280,16 @@ pub fn line_floor(w: &[f64], floor: f64, share: f64) -> f64 {
     if absent <= 0.0 { return cap.min(0.001); }
     (share * present / absent).min(cap).max(0.0001)
 }
+/// The range one player's flops are solved with when the floor is relative: the line's reach scaled
+/// so its most present hand counts 1 (a flop solve does not care about the scale), then every
+/// hand lifted to the floor. A line nobody takes at all gets every hand equally.
+pub fn solved_range(w: &[f64], floor: f64, share: f64) -> Vec<f64> {
+    let m = w.iter().cloned().fold(0.0f64, f64::max);
+    if m <= 1e-12 { return vec![1.0; N]; }
+    let r: Vec<f64> = w.iter().map(|x| x / m).collect();
+    let f = line_floor(&r, floor, share);
+    r.iter().map(|&x| x.max(f)).collect()
+}
 pub fn range_with_floor(w: &[f64], floor: f64) -> String {
     (0..N).map(|i| { let x = w[i].max(floor).min(1.0); if x > 0.995 { class_name(i) } else { format!("{}:{:.4}", class_name(i), x) } }).collect::<Vec<_>>().join(",")
 }
@@ -309,7 +319,11 @@ pub struct PassLine { pub path: String, pub freq: f64, pub share_before: f64, pu
     /// with pinned totals: each player's total as valued minus the flop solves' own, as a fraction of the pot (button first), before pinning
     #[serde(default)] pub side_gap: [f64; 2],
     /// for a rarely taken line whose values are averaged over rounds: the button's share from this round's flop solves, the share actually used, and how many rounds are in the average, and the share the earlier rounds' values give on this round's ranges
-    #[serde(default)] pub averaged: Option<[f64; 4]> }
+    #[serde(default)] pub averaged: Option<[f64; 4]>,
+    /// the button's share the next preflop solve uses for this line, over the ranges the flops were solved with
+    #[serde(default)] pub used: Option<f64>,
+    /// with a relative floor, per player (button first): the presence of the line's most present hand before rescaling, the floor after rescaling, and how many of the 169 hands were lifted to it
+    #[serde(default)] pub rescaled: Option<[[f64; 3]; 2]> }
 
 /// How far each round moves from the strategy so far toward the fresh solve.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
@@ -352,11 +366,14 @@ pub struct AccurateOpts {
     pub always_all: bool,
     /// average the values of lines under the solving mark over rounds
     pub smooth_thin: bool,
+    /// the floor is relative to each line's most present hand (see `solved_range`), and the fit to the
+    /// flop values is weighted by the ranges the flops were solved with
+    pub relative_floor: bool,
     /// values from the run this one was started from, to begin the running averages with
     pub thin_seed: Vec<(usize, [Vec<f64>; 2])>,
     pub pin: Option<std::rc::Rc<std::cell::RefCell<std::collections::HashMap<String, [f64; 2]>>>>,
 }
-impl Default for AccurateOpts { fn default() -> Self { AccurateOpts { step: StepRule::Fixed(0.35), settled_points: None, min_rounds: 6, start: None, floor: 0.0, floor_share: 0.0, pin: None, always: vec![], always_all: false, smooth_thin: false, thin_seed: vec![] } } }
+impl Default for AccurateOpts { fn default() -> Self { AccurateOpts { step: StepRule::Fixed(0.35), settled_points: None, min_rounds: 6, start: None, floor: 0.0, floor_share: 0.0, pin: None, always: vec![], always_all: false, smooth_thin: false, thin_seed: vec![], relative_floor: false } } }
 
 /// Have the button's totals stopped moving? True when, over the last three rounds (four readings),
 /// no total's highest and lowest reading differ by `points` or more.
@@ -439,13 +456,14 @@ pub fn solve_accurate_opts(spec: &PreSpec, passes: usize, min_freq: f64, eval: &
             let (mut vals, flops, worst) = eval(l, pass)?;
             let values_total;
             let mut side_gap = [0.0f64; 2];
+            let rel_reach: [Vec<f64>; 2] = [0, 1].map(|p| solved_range(&l.reach[p], opts.floor, opts.floor_share));
             // A sample of flops pairs each hand a little more often than the full deck does, so the two
             // players' solved values add up to slightly more than the pot. Scale both back so they add up.
             {
                 let mut share = [0.0f64; 2];
                 // the ranges the flops were solved with: the line's own, lifted to the floor if one was used
-                let solved_reach: [Vec<f64>; 2] = [0, 1].map(|p| { let f = line_floor(&l.reach[p], opts.floor, opts.floor_share); l.reach[p].iter().map(|&x| if f > 0.0 { x.max(f).min(1.0) } else { x }).collect() });
-                let cut = |p: usize| if line_floor(&l.reach[p], opts.floor, opts.floor_share) > 0.0 { 0.0 } else { 0.005 };
+                let solved_reach: [Vec<f64>; 2] = if opts.relative_floor { rel_reach.clone() } else { [0, 1].map(|p| { let f = line_floor(&l.reach[p], opts.floor, opts.floor_share); l.reach[p].iter().map(|&x| if f > 0.0 { x.max(f).min(1.0) } else { x }).collect() }) };
+                let cut = |p: usize| if opts.relative_floor || line_floor(&l.reach[p], opts.floor, opts.floor_share) > 0.0 { 0.0 } else { 0.005 };
                 for p in 0..2 { let (mut num, mut den) = (0.0, 0.0);
                     for i in 0..N { if !(vals[p][i].is_finite() && solved_reach[p][i] > cut(p)) { continue; }
                         let w: f64 = (0..N).filter(|&j| vals[1 - p][j].is_finite() && solved_reach[1 - p][j] > cut(1 - p)).map(|j| cp[i * N + j] * solved_reach[1 - p][j]).sum();
@@ -460,7 +478,7 @@ pub fn solve_accurate_opts(spec: &PreSpec, passes: usize, min_freq: f64, eval: &
                 }
                 if total > 0.5 { for p in 0..2 { for v in vals[p].iter_mut() { *v /= total; } } }
             }
-            let entry = fit_offsets(&cp, &eq, &l.reach, &vals, l.pot_bb);
+            let entry = if opts.relative_floor { fit_offsets(&cp, &eq, &rel_reach, &vals, l.pot_bb, 0.0) } else { fit_offsets(&cp, &eq, &l.reach, &vals, l.pot_bb, 0.005) };
             if std::env::var("PONTIAC_FIT_DEBUG").is_ok() {
                 // does the fit give back what was solved, for each side, and do the two sides' solved shares add up?
                 let mut tot = [0.0f64; 4]; let mut wsum = [0.0f64; 2];
@@ -477,17 +495,19 @@ pub fn solve_accurate_opts(spec: &PreSpec, passes: usize, min_freq: f64, eval: &
             // the button's share these flop solves gave, over the ranges that were sent
             let (mut num, mut den) = (0.0, 0.0);
             for i in 0..N { let w = combos(i) * l.reach[0][i]; if vals[0][i].is_finite() { num += w * vals[0][i]; den += w; } }
-            lines.push(PassLine { path: l.path.clone(), freq: l.freq, share_before: l.button_share, share_solved: if den > 0.0 { ((num / den / l.pot_bb) * 1e4).round() / 1e4 } else { 0.0 }, flops, worst_accuracy_pct: worst, values_total: (values_total * 1e4).round() / 1e4 , side_gap, averaged: None});
+            lines.push(PassLine { path: l.path.clone(), freq: l.freq, share_before: l.button_share, share_solved: if den > 0.0 { ((num / den / l.pot_bb) * 1e4).round() / 1e4 } else { 0.0 }, flops, worst_accuracy_pct: worst, values_total: (values_total * 1e4).round() / 1e4 , side_gap, averaged: None, used: None, rescaled: None});
             // a line almost nobody takes is valued on very few hands and its values swing from round to
             // round; average them over rounds with the same weights as the strategy, so one noisy round
             // cannot move the decision that leads into it
             let mut entry = entry;
             let mut averaged = None;
-            if opts.smooth_thin && l.freq < min_freq.max(0.005) {
-                // the button's share these offsets stand for, over the ranges the flops were solved with
+            let weight = |p: usize, i: usize| if opts.relative_floor { rel_reach[p][i] } else { l.reach[p][i].max(opts.floor) };
+            // the button's share these offsets stand for, over the ranges the flops were solved with
                 let fitted = |e: &[Vec<f64>; 2]| -> f64 { let (mut num, mut den) = (0.0, 0.0);
-                    for b in 0..N { for x in 0..N { let k = combos(b) * l.reach[0][b].max(opts.floor) * cp[b * N + x] * l.reach[1][x].max(opts.floor); if k > 0.0 && e[0][b].is_finite() && e[1][x].is_finite() { num += k * (eq[b * N + x] + e[0][b] - e[1][x]); den += k; } } }
-                    if den > 0.0 { num / den } else { f64::NAN } };
+                for b in 0..N { for x in 0..N { let k = combos(b) * weight(0, b) * cp[b * N + x] * weight(1, x); if k > 0.0 && e[0][b].is_finite() && e[1][x].is_finite() { num += k * (eq[b * N + x] + e[0][b] - e[1][x]); den += k; } } }
+            if den > 0.0 { num / den } else { f64::NAN } };
+            let raw_fit = fitted(&entry);
+            if opts.smooth_thin && l.freq < min_freq.max(0.005) {
                 let raw = fitted(&entry);
                 let old = solved.get(&l.leaf).or(thin_seed.get(&l.leaf));
                 // plain mean of the first four rounds, then each new round counts a quarter
@@ -498,7 +518,7 @@ pub fn solve_accurate_opts(spec: &PreSpec, passes: usize, min_freq: f64, eval: &
                 thin_rounds.insert(l.leaf, n);
                 averaged = Some([raw, fitted(&entry), n as f64, prior]);
             } else { thin_rounds.remove(&l.leaf); }
-            lines.last_mut().unwrap().averaged = averaged;
+            { let last = lines.last_mut().unwrap(); last.averaged = averaged; last.used = Some(fitted(&entry)); if opts.relative_floor { last.share_solved = (raw_fit * 1e4).round() / 1e4; last.rescaled = Some([0usize, 1].map(|p| { let m = l.reach[p].iter().cloned().fold(0.0f64, f64::max); let lifted = if m > 1e-12 { let f = line_floor(&l.reach[p].iter().map(|x| x / m).collect::<Vec<_>>(), opts.floor, opts.floor_share); [m, f, (0..N).filter(|&i| l.reach[p][i] / m < f).count() as f64] } else { [0.0, 1.0, N as f64] }; lifted })); } }
             solved.insert(l.leaf, entry);
         }
         let prev = std::mem::take(&mut out.sigmas);
@@ -526,11 +546,11 @@ pub fn solve_accurate_opts(spec: &PreSpec, passes: usize, min_freq: f64, eval: &
 /// comes out at its solved value. Because the match-up equity stays in, the payoffs still move
 /// sensibly when the ranges shift in the next preflop solve. Hands that were not in the solved
 /// range get the average offset of the hands that were.
-fn fit_offsets(cp: &[f64], eq: &[f64], reach: &[Vec<f64>; 2], vals: &[Vec<f64>; 2], pot: f64) -> [Vec<f64>; 2] {
+fn fit_offsets(cp: &[f64], eq: &[f64], reach: &[Vec<f64>; 2], vals: &[Vec<f64>; 2], pot: f64, min_have: f64) -> [Vec<f64>; 2] {
     // `have`: in the range that was solved, so it counts when averaging over the other player's hands.
     // `valued`: has a solved value, so it gets its own offset; a hand kept in the solve only as a sliver
     // (see --floor) has a value without being in the range.
-    let have = |p: usize, i: usize| vals[p][i].is_finite() && reach[p][i] > 0.005;
+    let have = |p: usize, i: usize| vals[p][i].is_finite() && reach[p][i] > min_have;
     let valued = |p: usize, i: usize| vals[p][i].is_finite();
     let (mut up, mut down) = (vec![0.0; N], vec![0.0; N]);
     for _ in 0..40 {

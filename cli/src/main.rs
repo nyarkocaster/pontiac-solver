@@ -776,6 +776,9 @@ fn main() {
                 // chips per big blind in the flop solves; 40 makes pots with a 0.125 ante whole numbers
                 let chips = num("--chips")?.unwrap_or(10.0).round().clamp(10.0, 200.0);
                 let pin_totals = args.iter().any(|a| a == "--pin-totals");
+                // --relative-floor: the floor counts from each line's most present hand, so a line hardly anyone takes is solved with the range it would have if it were taken
+                let relative_floor = args.iter().any(|a| a == "--relative-floor");
+                if relative_floor && floor <= 0.0 && floor_share <= 0.0 { return Err("--relative-floor needs --floor or --floor-share".into()); }
                 // --always-solve "line; line": solve these lines' flops every round even when they are rarely taken
                 let always: Vec<String> = flag("--always-solve").map(|t| t.split(';').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect()).unwrap_or_default();
                 let pins: std::rc::Rc<std::cell::RefCell<std::collections::HashMap<String, [f64; 2]>>> = Default::default();
@@ -845,8 +848,8 @@ fn main() {
                     // by_flop[player][flop][class] in big blinds, button first
                     let mut by_flop: [Vec<Vec<f64>>; 2] = [vec![], vec![]];
                     let make_spec = |board: &str, th: usize| study_core::StudySpec {
-                            oop_range: if floor > 0.0 || floor_share > 0.0 { pushfold::preflop::range_with_floor(&l.reach[1], pushfold::preflop::line_floor(&l.reach[1], floor, floor_share)) } else { l.big_blind_range.clone() },
-                            ip_range: if floor > 0.0 || floor_share > 0.0 { pushfold::preflop::range_with_floor(&l.reach[0], pushfold::preflop::line_floor(&l.reach[0], floor, floor_share)) } else { l.button_range.clone() },
+                            oop_range: if relative_floor { pushfold::preflop::range_with_floor(&pushfold::preflop::solved_range(&l.reach[1], floor, floor_share), 0.0) } else if floor > 0.0 || floor_share > 0.0 { pushfold::preflop::range_with_floor(&l.reach[1], pushfold::preflop::line_floor(&l.reach[1], floor, floor_share)) } else { l.big_blind_range.clone() },
+                            ip_range: if relative_floor { pushfold::preflop::range_with_floor(&pushfold::preflop::solved_range(&l.reach[0], floor, floor_share), 0.0) } else if floor > 0.0 || floor_share > 0.0 { pushfold::preflop::range_with_floor(&l.reach[0], pushfold::preflop::line_floor(&l.reach[0], floor, floor_share)) } else { l.button_range.clone() },
                             board: board.to_string(), pot: (l.pot_bb * chips).round() as i32, stack: (l.behind_bb * chips).round() as i32,
                             oop_flop_bet: "50%".into(), ip_flop_bet: "50%".into(), turn_bet: "66%".into(), river_bet: "66%".into(), raise: "2.5x".into(),
                             allin_threshold: 0.67, accuracy_pct: accuracy, max_iter: 400, leaks: vec![], threads: th, low_memory: false, freeze_rest: true, confidence: 1.0, icm: None };
@@ -943,7 +946,7 @@ fn main() {
                         }
                     }
                     say(format!("== after pass {}: {} =={}", i.pass, i.root_actions.iter().zip(&i.root_freqs).map(|(a, f)| format!("{a} {:.1}%", f * 100.0)).collect::<Vec<_>>().join(", "), if i.settled { " settled" } else { "" }));
-                    for l in &i.lines { say(format!("   {} ({:.1}% of hands): button's share was {:.1}%, flop solves gave {:.1}%; the two sides' values came to {:.1}% of the pot{}", l.path, l.freq * 100.0, l.share_before * 100.0, l.share_solved * 100.0, l.values_total * 100.0, if pin_totals { format!(" before pinning (button {:+.2}, big blind {:+.2} points against the flop solves' own totals)", l.side_gap[0] * 100.0, l.side_gap[1] * 100.0) } else { String::new() })); if let Some(a) = l.averaged { say(format!("      averaged over rounds: this round's flop solves put the button's share at {:.1}%{}; the value used is {:.1}% ({} round{} in the average)", a[0] * 100.0, if a[3].is_finite() { format!(", the earlier rounds' values put it at {:.1}% on this round's ranges", a[3] * 100.0) } else { String::new() }, a[1] * 100.0, a[2] as usize, if a[2] as usize == 1 { "" } else { "s" })); } }
+                    for l in &i.lines { say(format!("   {} ({:.1}% of hands): button's share was {:.1}%, flop solves gave {:.1}%; the two sides' values came to {:.1}% of the pot{}", l.path, l.freq * 100.0, l.share_before * 100.0, l.share_solved * 100.0, l.values_total * 100.0, if pin_totals { format!(" before pinning (button {:+.2}, big blind {:+.2} points against the flop solves' own totals)", l.side_gap[0] * 100.0, l.side_gap[1] * 100.0) } else { String::new() })); if let Some(u) = l.used { say(format!("      value the next preflop solve uses for this line: button's share {:.1}% (over the ranges the flops were solved with)", u * 100.0)); } if let Some(r) = l.rescaled { let one = |who: &str, x: [f64; 3]| if x[0] <= 0.0 { format!("{who}: nobody takes this line, every hand counted equally") } else { format!("{who}: most present hand was at {:.2}%, scaled up {:.1} times; floor {:.4}, {} of 169 hands lifted to it", x[0] * 100.0, 1.0 / x[0], x[1], x[2] as usize) }; say(format!("      ranges the flops were solved with: {}; {}", one("button", r[0]), one("big blind", r[1]))); } if let Some(a) = l.averaged { say(format!("      averaged over rounds: this round's flop solves put the button's share at {:.1}%{}; the value used is {:.1}% ({} round{} in the average)", a[0] * 100.0, if a[3].is_finite() { format!(", the earlier rounds' values put it at {:.1}% on this round's ranges", a[3] * 100.0) } else { String::new() }, a[1] * 100.0, a[2] as usize, if a[2] as usize == 1 { "" } else { "s" })); } }
                 };
                 // --resume: carry on from the round a stopped run last finished (kept beside the --save file)
                 let want_resume = args.iter().any(|a| a == "--resume");
@@ -961,6 +964,7 @@ fn main() {
                 if pin_totals { settings["pin_totals"] = json!(true); }
                 if !always.is_empty() { settings["always_solve"] = json!(always); }
                 if args.iter().any(|a| a == "--smooth-thin") { settings["smooth_thin"] = json!(true); }
+                if relative_floor { settings["relative_floor"] = json!(true); }
                 *settings_cell.borrow_mut() = settings.clone();
                 if always.iter().any(|x| x == "all") && floor <= 0.0 && floor_share <= 0.0 { return Err("--always-solve all needs --floor: a line nobody takes has empty ranges without it".into()); }
                 let mut start: Option<pushfold::preflop::Checkpoint> = None;
@@ -976,7 +980,7 @@ fn main() {
                 let mut keep = |c: &pushfold::preflop::Checkpoint| {
                     if let Some(p) = &cp_path { let tmp = format!("{p}.part"); if std::fs::write(&tmp, json!({"settings": settings, "checkpoint": c}).to_string()).is_ok() { let _ = std::fs::rename(&tmp, p); } }
                 };
-                let opts = pushfold::preflop::AccurateOpts { step: rule, settled_points: settle, min_rounds: num("--min-rounds")?.map(|x| (x as usize).clamp(4, 40)).unwrap_or(8), start: start_sigmas, floor, floor_share, pin: if pin_totals { Some(pins.clone()) } else { None }, always: always.iter().filter(|x| x.as_str() != "all").cloned().collect(), always_all: always.iter().any(|x| x == "all"), smooth_thin: args.iter().any(|a| a == "--smooth-thin"), thin_seed };
+                let opts = pushfold::preflop::AccurateOpts { step: rule, settled_points: settle, min_rounds: num("--min-rounds")?.map(|x| (x as usize).clamp(4, 40)).unwrap_or(8), start: start_sigmas, floor, floor_share, pin: if pin_totals { Some(pins.clone()) } else { None }, always: always.iter().filter(|x| x.as_str() != "all").cloned().collect(), always_all: always.iter().any(|x| x == "all"), smooth_thin: args.iter().any(|a| a == "--smooth-thin"), thin_seed, relative_floor };
                 pushfold::preflop::solve_accurate_opts(&spec, passes, min_freq, &mut eval, &mut report, start, &mut keep, &opts)?
             } else { pushfold::preflop::solve(&spec)? };
             let mut v = serde_json::to_value(&r).map_err(|e| e.to_string())?;
