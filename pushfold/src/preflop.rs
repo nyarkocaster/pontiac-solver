@@ -348,9 +348,11 @@ pub struct AccurateOpts {
     pub always: Vec<String>,
     /// solve every line's flops every round, however rarely it is taken (needs a floor, or a line nobody takes has empty ranges)
     pub always_all: bool,
+    /// average the values of lines under the solving mark over rounds
+    pub smooth_thin: bool,
     pub pin: Option<std::rc::Rc<std::cell::RefCell<std::collections::HashMap<String, [f64; 2]>>>>,
 }
-impl Default for AccurateOpts { fn default() -> Self { AccurateOpts { step: StepRule::Fixed(0.35), settled_points: None, min_rounds: 6, start: None, floor: 0.0, floor_share: 0.0, pin: None, always: vec![], always_all: false } } }
+impl Default for AccurateOpts { fn default() -> Self { AccurateOpts { step: StepRule::Fixed(0.35), settled_points: None, min_rounds: 6, start: None, floor: 0.0, floor_share: 0.0, pin: None, always: vec![], always_all: false, smooth_thin: false } } }
 
 /// Have the button's totals stopped moving? True when, over the last three rounds (four readings),
 /// no total's highest and lowest reading differ by `points` or more.
@@ -468,6 +470,13 @@ pub fn solve_accurate_opts(spec: &PreSpec, passes: usize, min_freq: f64, eval: &
             let (mut num, mut den) = (0.0, 0.0);
             for i in 0..N { let w = combos(i) * l.reach[0][i]; if vals[0][i].is_finite() { num += w * vals[0][i]; den += w; } }
             lines.push(PassLine { path: l.path.clone(), freq: l.freq, share_before: l.button_share, share_solved: if den > 0.0 { ((num / den / l.pot_bb) * 1e4).round() / 1e4 } else { 0.0 }, flops, worst_accuracy_pct: worst, values_total: (values_total * 1e4).round() / 1e4 , side_gap});
+            // a line almost nobody takes is valued on very few hands and its values swing from round to
+            // round; average them over rounds with the same weights as the strategy, so one noisy round
+            // cannot move the decision that leads into it
+            let mut entry = entry;
+            if opts.smooth_thin && l.freq < min_freq.max(0.005) {
+                if let Some(old) = solved.get(&l.leaf) { for p in 0..2 { for i in 0..N { if old[p][i].is_finite() && entry[p][i].is_finite() { entry[p][i] = (1.0 - step) * old[p][i] + step * entry[p][i]; } } } }
+            }
             solved.insert(l.leaf, entry);
         }
         let prev = std::mem::take(&mut out.sigmas);
