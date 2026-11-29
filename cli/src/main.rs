@@ -791,6 +791,9 @@ fn main() {
                 let settle: Option<f64> = if args.iter().any(|a| a == "--until-settled") { Some(num("--until-settled").ok().flatten().unwrap_or(1.0)) } else { None };
                 // --start-from <file.resume>: begin from the strategy another run had reached, instead of the quick estimate
                 let start_from = flag("--start-from");
+                let thin_seed: Vec<(usize, [Vec<f64>; 2])> = match &start_from {
+                    Some(path) => std::fs::read_to_string(path).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).and_then(|v| serde_json::from_value(v["checkpoint"]["solved"].clone()).ok()).unwrap_or_default(),
+                    None => vec![] };
                 let start_sigmas: Option<Vec<Vec<f64>>> = match &start_from {
                     Some(path) => {
                         let v: Value = serde_json::from_str(&std::fs::read_to_string(path).map_err(|e| format!("could not read {path}: {e}"))?).map_err(|_| format!("{path} is not a .resume file"))?;
@@ -928,17 +931,19 @@ fn main() {
                     Ok((out, nflops, worst))
                 };
                 let save = flag("--save");
+                let settings_cell: std::rc::Rc<std::cell::RefCell<Value>> = Default::default();
+                let settings_in_report = settings_cell.clone();
                 let mut report = |i: &pushfold::preflop::PassInfo, so_far: &pushfold::preflop::Preflop| {
                     // the answer so far goes to disk after every round (written beside, then renamed, so the file is never half-written)
                     if let Some(path) = &save {
                         if let Ok(mut v) = serde_json::to_value(so_far) {
-                            if let Some(m) = v.as_object_mut() { m.insert("ok".into(), json!(true)); m.insert("version".into(), json!(version_string())); m.insert("rounds_done".into(), json!(i.pass)); m.insert("rounds_planned".into(), json!(passes)); }
+                            if let Some(m) = v.as_object_mut() { m.insert("ok".into(), json!(true)); m.insert("version".into(), json!(version_string())); m.insert("rounds_done".into(), json!(i.pass)); m.insert("rounds_planned".into(), json!(passes)); m.insert("settings".into(), settings_in_report.borrow().clone()); }
                             let tmp = format!("{path}.part");
                             if std::fs::write(&tmp, v.to_string()).is_ok() { let _ = std::fs::rename(&tmp, path); }
                         }
                     }
                     say(format!("== after pass {}: {} =={}", i.pass, i.root_actions.iter().zip(&i.root_freqs).map(|(a, f)| format!("{a} {:.1}%", f * 100.0)).collect::<Vec<_>>().join(", "), if i.settled { " settled" } else { "" }));
-                    for l in &i.lines { say(format!("   {} ({:.1}% of hands): button's share was {:.1}%, flop solves gave {:.1}%; the two sides' values came to {:.1}% of the pot{}", l.path, l.freq * 100.0, l.share_before * 100.0, l.share_solved * 100.0, l.values_total * 100.0, if pin_totals { format!(" before pinning (button {:+.2}, big blind {:+.2} points against the flop solves' own totals)", l.side_gap[0] * 100.0, l.side_gap[1] * 100.0) } else { String::new() })); }
+                    for l in &i.lines { say(format!("   {} ({:.1}% of hands): button's share was {:.1}%, flop solves gave {:.1}%; the two sides' values came to {:.1}% of the pot{}", l.path, l.freq * 100.0, l.share_before * 100.0, l.share_solved * 100.0, l.values_total * 100.0, if pin_totals { format!(" before pinning (button {:+.2}, big blind {:+.2} points against the flop solves' own totals)", l.side_gap[0] * 100.0, l.side_gap[1] * 100.0) } else { String::new() })); if let Some(a) = l.averaged { say(format!("      averaged over rounds: this round's flop solves put the button's share at {:.1}%{}; the value used is {:.1}% ({} round{} in the average)", a[0] * 100.0, if a[3].is_finite() { format!(", the earlier rounds' values put it at {:.1}% on this round's ranges", a[3] * 100.0) } else { String::new() }, a[1] * 100.0, a[2] as usize, if a[2] as usize == 1 { "" } else { "s" })); } }
                 };
                 // --resume: carry on from the round a stopped run last finished (kept beside the --save file)
                 let want_resume = args.iter().any(|a| a == "--resume");
@@ -956,6 +961,7 @@ fn main() {
                 if pin_totals { settings["pin_totals"] = json!(true); }
                 if !always.is_empty() { settings["always_solve"] = json!(always); }
                 if args.iter().any(|a| a == "--smooth-thin") { settings["smooth_thin"] = json!(true); }
+                *settings_cell.borrow_mut() = settings.clone();
                 if always.iter().any(|x| x == "all") && floor <= 0.0 && floor_share <= 0.0 { return Err("--always-solve all needs --floor: a line nobody takes has empty ranges without it".into()); }
                 let mut start: Option<pushfold::preflop::Checkpoint> = None;
                 if want_resume {
@@ -970,7 +976,7 @@ fn main() {
                 let mut keep = |c: &pushfold::preflop::Checkpoint| {
                     if let Some(p) = &cp_path { let tmp = format!("{p}.part"); if std::fs::write(&tmp, json!({"settings": settings, "checkpoint": c}).to_string()).is_ok() { let _ = std::fs::rename(&tmp, p); } }
                 };
-                let opts = pushfold::preflop::AccurateOpts { step: rule, settled_points: settle, min_rounds: num("--min-rounds")?.map(|x| (x as usize).clamp(4, 40)).unwrap_or(8), start: start_sigmas, floor, floor_share, pin: if pin_totals { Some(pins.clone()) } else { None }, always: always.iter().filter(|x| x.as_str() != "all").cloned().collect(), always_all: always.iter().any(|x| x == "all"), smooth_thin: args.iter().any(|a| a == "--smooth-thin") };
+                let opts = pushfold::preflop::AccurateOpts { step: rule, settled_points: settle, min_rounds: num("--min-rounds")?.map(|x| (x as usize).clamp(4, 40)).unwrap_or(8), start: start_sigmas, floor, floor_share, pin: if pin_totals { Some(pins.clone()) } else { None }, always: always.iter().filter(|x| x.as_str() != "all").cloned().collect(), always_all: always.iter().any(|x| x == "all"), smooth_thin: args.iter().any(|a| a == "--smooth-thin"), thin_seed };
                 pushfold::preflop::solve_accurate_opts(&spec, passes, min_freq, &mut eval, &mut report, start, &mut keep, &opts)?
             } else { pushfold::preflop::solve(&spec)? };
             let mut v = serde_json::to_value(&r).map_err(|e| e.to_string())?;

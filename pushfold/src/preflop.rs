@@ -307,7 +307,9 @@ pub struct PassLine { pub path: String, pub freq: f64, pub share_before: f64, pu
     /// the two players' flop values as a share of the pot, added together, before they are scaled to add up to it (1.0 = they already do)
     #[serde(default)] pub values_total: f64,
     /// with pinned totals: each player's total as valued minus the flop solves' own, as a fraction of the pot (button first), before pinning
-    #[serde(default)] pub side_gap: [f64; 2] }
+    #[serde(default)] pub side_gap: [f64; 2],
+    /// for a rarely taken line whose values are averaged over rounds: the button's share from this round's flop solves, the share actually used, and how many rounds are in the average, and the share the earlier rounds' values give on this round's ranges
+    #[serde(default)] pub averaged: Option<[f64; 4]> }
 
 /// How far each round moves from the strategy so far toward the fresh solve.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
@@ -350,9 +352,11 @@ pub struct AccurateOpts {
     pub always_all: bool,
     /// average the values of lines under the solving mark over rounds
     pub smooth_thin: bool,
+    /// values from the run this one was started from, to begin the running averages with
+    pub thin_seed: Vec<(usize, [Vec<f64>; 2])>,
     pub pin: Option<std::rc::Rc<std::cell::RefCell<std::collections::HashMap<String, [f64; 2]>>>>,
 }
-impl Default for AccurateOpts { fn default() -> Self { AccurateOpts { step: StepRule::Fixed(0.35), settled_points: None, min_rounds: 6, start: None, floor: 0.0, floor_share: 0.0, pin: None, always: vec![], always_all: false, smooth_thin: false } } }
+impl Default for AccurateOpts { fn default() -> Self { AccurateOpts { step: StepRule::Fixed(0.35), settled_points: None, min_rounds: 6, start: None, floor: 0.0, floor_share: 0.0, pin: None, always: vec![], always_all: false, smooth_thin: false, thin_seed: vec![] } } }
 
 /// Have the button's totals stopped moving? True when, over the last three rounds (four readings),
 /// no total's highest and lowest reading differ by `points` or more.
@@ -382,6 +386,8 @@ pub struct Checkpoint {
     /// the strategy the last preflop solve stepped away from
     pub prev: Vec<Vec<f64>>,
     pub history: Vec<PassInfo>,
+    /// how many rounds are in the running average of each rarely taken line's values
+    #[serde(default)] pub thin_rounds: Vec<(usize, usize)>,
 }
 
 pub fn solve_accurate(spec: &PreSpec, passes: usize, min_freq: f64, eval: &mut dyn FnMut(&FlopLine, usize) -> Result<LineValues, String>, report: &mut dyn FnMut(&PassInfo, &Preflop)) -> Result<Preflop, String> {
@@ -398,13 +404,15 @@ pub fn solve_accurate_from(spec: &PreSpec, passes: usize, min_freq: f64, eval: &
 /// button's totals have settled, and an optional starting strategy.
 pub fn solve_accurate_opts(spec: &PreSpec, passes: usize, min_freq: f64, eval: &mut dyn FnMut(&FlopLine, usize) -> Result<LineValues, String>, report: &mut dyn FnMut(&PassInfo, &Preflop), resume: Option<Checkpoint>, checkpoint: &mut dyn FnMut(&Checkpoint), opts: &AccurateOpts) -> Result<Preflop, String> {
     let mut solved: std::collections::HashMap<usize, [Vec<f64>; 2]> = Default::default();
+    let mut thin_rounds: std::collections::HashMap<usize, usize> = Default::default();
+    let thin_seed: std::collections::HashMap<usize, [Vec<f64>; 2]> = opts.thin_seed.iter().cloned().collect();
     let mut history: Vec<PassInfo> = vec![];
     let mut first = 1;
     let mut resumed: Option<Preflop> = None;
     // a starting strategy counts as one round already behind us when the rounds are averaged
     let offset = if opts.start.is_some() { 1 } else { 0 };
     if let Some(c) = resume {
-        solved = c.solved.into_iter().collect(); history = c.history; first = c.rounds_done + 1;
+        solved = c.solved.into_iter().collect(); thin_rounds = c.thin_rounds.into_iter().collect(); history = c.history; first = c.rounds_done + 1;
         let mut o = solve_with(spec, &solved, Some((&c.prev, opts.step.step(c.rounds_done + offset))))?;
         o.accurate = Some(history.clone()); o.model_note = ACCURATE_NOTE.into();
         resumed = Some(o);
@@ -469,14 +477,28 @@ pub fn solve_accurate_opts(spec: &PreSpec, passes: usize, min_freq: f64, eval: &
             // the button's share these flop solves gave, over the ranges that were sent
             let (mut num, mut den) = (0.0, 0.0);
             for i in 0..N { let w = combos(i) * l.reach[0][i]; if vals[0][i].is_finite() { num += w * vals[0][i]; den += w; } }
-            lines.push(PassLine { path: l.path.clone(), freq: l.freq, share_before: l.button_share, share_solved: if den > 0.0 { ((num / den / l.pot_bb) * 1e4).round() / 1e4 } else { 0.0 }, flops, worst_accuracy_pct: worst, values_total: (values_total * 1e4).round() / 1e4 , side_gap});
+            lines.push(PassLine { path: l.path.clone(), freq: l.freq, share_before: l.button_share, share_solved: if den > 0.0 { ((num / den / l.pot_bb) * 1e4).round() / 1e4 } else { 0.0 }, flops, worst_accuracy_pct: worst, values_total: (values_total * 1e4).round() / 1e4 , side_gap, averaged: None});
             // a line almost nobody takes is valued on very few hands and its values swing from round to
             // round; average them over rounds with the same weights as the strategy, so one noisy round
             // cannot move the decision that leads into it
             let mut entry = entry;
+            let mut averaged = None;
             if opts.smooth_thin && l.freq < min_freq.max(0.005) {
-                if let Some(old) = solved.get(&l.leaf) { for p in 0..2 { for i in 0..N { if old[p][i].is_finite() && entry[p][i].is_finite() { entry[p][i] = (1.0 - step) * old[p][i] + step * entry[p][i]; } } } }
-            }
+                // the button's share these offsets stand for, over the ranges the flops were solved with
+                let fitted = |e: &[Vec<f64>; 2]| -> f64 { let (mut num, mut den) = (0.0, 0.0);
+                    for b in 0..N { for x in 0..N { let k = combos(b) * l.reach[0][b].max(opts.floor) * cp[b * N + x] * l.reach[1][x].max(opts.floor); if k > 0.0 && e[0][b].is_finite() && e[1][x].is_finite() { num += k * (eq[b * N + x] + e[0][b] - e[1][x]); den += k; } } }
+                    if den > 0.0 { num / den } else { f64::NAN } };
+                let raw = fitted(&entry);
+                let old = solved.get(&l.leaf).or(thin_seed.get(&l.leaf));
+                // plain mean of the first four rounds, then each new round counts a quarter
+                let had = thin_rounds.get(&l.leaf).copied().unwrap_or(if old.is_some() { 1 } else { 0 });
+                let n = had + 1; let w = (1.0 / n as f64).max(0.25);
+                let prior = old.map(|o| fitted(o)).unwrap_or(f64::NAN);
+                if let Some(old) = old { for p in 0..2 { for i in 0..N { if old[p][i].is_finite() && entry[p][i].is_finite() { entry[p][i] = (1.0 - w) * old[p][i] + w * entry[p][i]; } } } }
+                thin_rounds.insert(l.leaf, n);
+                averaged = Some([raw, fitted(&entry), n as f64, prior]);
+            } else { thin_rounds.remove(&l.leaf); }
+            lines.last_mut().unwrap().averaged = averaged;
             solved.insert(l.leaf, entry);
         }
         let prev = std::mem::take(&mut out.sigmas);
@@ -490,7 +512,7 @@ pub fn solve_accurate_opts(spec: &PreSpec, passes: usize, min_freq: f64, eval: &
         out.model_note = ACCURATE_NOTE.into();
         report(&info, &out);
         let mut sv: Vec<(usize, [Vec<f64>; 2])> = solved.iter().map(|(k, v)| (*k, v.clone())).collect(); sv.sort_by_key(|x| x.0);
-        checkpoint(&Checkpoint { rounds_done: pass, solved: sv, prev, history: history.clone() });
+        checkpoint(&Checkpoint { rounds_done: pass, solved: sv, prev, history: history.clone(), thin_rounds: thin_rounds.iter().map(|(a, b)| (*a, *b)).collect() });
         if done { break; }
     }
     out.accurate = Some(history);
