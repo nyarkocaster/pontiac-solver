@@ -509,3 +509,18 @@ def test_mcp_server_runs_a_small_study(tmp_path):
     finally:
         p.stdin.close()
         p.wait(timeout=20)
+
+
+def test_each_action_is_priced_per_hand(tmp_path):
+    save = tmp_path / "spot.pontiac"
+    pontiac.solve(SPOT, save=save)
+    q = pontiac.query(save, NODE, hand="Q9s")
+    for row in [q["by_class"]["Q9s"], *q["by_combo"].values()]:
+        ev, cost, fr = row["action_ev_bb"], row["action_cost_bb"], row["freqs"]
+        assert set(ev) == set(cost) == set(fr)
+        assert min(cost.values()) == 0 and all(c >= 0 for c in cost.values())
+        assert abs(max(ev.values()) - ev[min(cost, key=cost.get)]) < 1e-9
+        # the hand's value is its actions' values weighted by how often it takes each
+        assert abs(sum(ev[a] * fr[a] for a in ev) - row["ev_bb"]) < 0.01
+        # folding gives up everything the hand was worth; an action it takes often costs next to nothing
+        assert cost["fold"] > 2 and cost[max(fr, key=fr.get)] < 0.1

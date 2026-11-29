@@ -303,6 +303,8 @@ fn report<G: Solved>(game: &mut G, names: &[String; 2], cur: &Cursor, path: &str
     if !reached { w = rawr.clone(); }
     let eq = game.equity(me);
     let ev = game.expected_values(me);
+    // what each action is worth to each hand (actions x hands), for pricing a play the solver does not make
+    let aev = game.expected_values_detail(me);
     let total: f64 = w.iter().map(|&x| x as f64).sum();
     o.insert("kind".into(), json!("decision")); o.insert("player".into(), json!(names[me]));
     o.insert("locked".into(), json!(game.is_locked()));
@@ -316,7 +318,12 @@ fn report<G: Solved>(game: &mut G, names: &[String; 2], cur: &Cursor, path: &str
     o.insert("range_equity".into(), json!(round(if total > 0.0 { eqs / total } else { 0.0 }, 4)));
     o.insert("range_combos".into(), json!(round(rawr.iter().map(|&x| x as f64).sum(), 2)));
     // by hand class (AKs, 77, T9o ...) and optionally by exact hand
-    let mut classes: std::collections::BTreeMap<String, (f64, f64, Vec<f64>, f64, f64)> = Default::default();
+    let mut classes: std::collections::BTreeMap<String, (f64, f64, Vec<f64>, f64, f64, Vec<f64>)> = Default::default();
+    // per action: its value, and what taking it gives up against the best action
+    let priced = |v: &[f64]| -> (Map<String, Value>, Map<String, Value>) {
+        let best = v.iter().cloned().fold(f64::MIN, f64::max);
+        ((0..na).map(|a| (canon[a].clone(), json!(round(v[a] / CHIPS, 3)))).collect(), (0..na).map(|a| (canon[a].clone(), json!(round((best - v[a]) / CHIPS, 3)))).collect())
+    };
     let mut combos = Map::new();
     let want = only.map(|s| s.to_string());
     for h in 0..n {
@@ -327,18 +334,21 @@ fn report<G: Solved>(game: &mut G, names: &[String; 2], cur: &Cursor, path: &str
             if !wt.eq_ignore_ascii_case(&cn) && !wt.eq_ignore_ascii_case(&hn) && !wt.eq_ignore_ascii_case(&alt) { continue; }
         }
         let x = w[h] as f64;
-        let e = classes.entry(cn).or_insert((0.0, 0.0, vec![0.0; na], 0.0, 0.0));
+        let e = classes.entry(cn).or_insert((0.0, 0.0, vec![0.0; na], 0.0, 0.0, vec![0.0; na]));
         e.0 += x; e.1 += rawr[h] as f64; e.3 += x * ev[h] as f64; e.4 += x * eq[h] as f64;
-        for a in 0..na { e.2[a] += x * strat[a * n + h] as f64; }
+        for a in 0..na { e.2[a] += x * strat[a * n + h] as f64; e.5[a] += x * aev[a * n + h] as f64; }
         if detail == "combo" || want.is_some() {
             let fr: Map<String, Value> = (0..na).map(|a| (canon[a].clone(), json!(round(strat[a * n + h] as f64, 4)))).collect();
-            combos.insert(hn, json!({"weight": round(rawr[h] as f64, 4), "freqs": fr, "ev_bb": round(ev[h] as f64 / CHIPS, 3), "equity": round(eq[h] as f64, 4)}));
+            let (av, cost) = priced(&(0..na).map(|a| aev[a * n + h] as f64).collect::<Vec<_>>());
+            combos.insert(hn, json!({"weight": round(rawr[h] as f64, 4), "freqs": fr, "ev_bb": round(ev[h] as f64 / CHIPS, 3), "equity": round(eq[h] as f64, 4), "action_ev_bb": av, "action_cost_bb": cost}));
         }
     }
     let by_class: Map<String, Value> = classes.into_iter().map(|(k, v)| {
         let d = if v.0 > 0.0 { v.0 } else { 1.0 };
         let fr: Map<String, Value> = (0..na).map(|a| (canon[a].clone(), json!(round(v.2[a] / d, 4)))).collect();
-        (k, json!({"combos": round(v.1, 3), "freqs": fr, "ev_bb": round(v.3 / d / CHIPS, 3), "equity": round(v.4 / d, 4)}))
+        let mut j = json!({"combos": round(v.1, 3), "freqs": fr, "ev_bb": round(v.3 / d / CHIPS, 3), "equity": round(v.4 / d, 4)});
+        if v.0 > 0.0 { let (av, cost) = priced(&v.5.iter().map(|x| x / d).collect::<Vec<_>>()); j["action_ev_bb"] = Value::Object(av); j["action_cost_bb"] = Value::Object(cost); }
+        (k, j)
     }).collect();
     o.insert("by_class".into(), Value::Object(by_class));
     if !combos.is_empty() { o.insert("by_combo".into(), Value::Object(combos)); }

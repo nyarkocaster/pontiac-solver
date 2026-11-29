@@ -14,7 +14,7 @@ For running the solver with nobody at the keyboard: a JSON spot file goes in, a 
 
   `selftest` solves a river spot and compares it with a stored answer, saves and queries it, and checks push/fold and prize-money values. It prints JSON with `"ok": true` when the solver is working on this machine. From Python: `pontiac.selftest()`.
 - **What gets installed:** a small Python package, `pontiac`, with a prebuilt solver program for Linux x86-64 (3 MB, no dependencies beyond glibc), the sample spots (`pontiac.examples()`, `pontiac.example("hu_sng_flop_20bb")` returns one as a dict to edit) and this guide (`pontiac.guide()`). On Windows or a Mac, download the command-line program for your machine from the project's Releases page and set the environment variable `PONTIAC_BIN` to its path; with Rust installed and a clone of the repository, the package builds it instead.
-- **Working on the code:** clone the repository, then `pip install -e ".[test]" && pytest` (29 tests, about two minutes).
+- **Working on the code:** clone the repository, then `pip install -e ".[test]" && pytest` (30 tests, about two minutes).
 - **Where the code lives:** `github.com/nyarkocaster/pontiac-solver` (public). Saved solves (`*.pontiac`) are large and are git-ignored.
 - **How far to trust it** (details in the project notes for 2026-11-20): on a heads-up flop spot, range EVs matched GTO Wizard to the third decimal and responses to a bet within one or two points, with and without a node lock and with prize money; three-handed all-in-or-fold with prize money matched within about one point on all six decisions. Three players after the flop has only internal checks (a full count of showdowns, and agreement between the two engines when one player has folded). Preflop beyond all-in-or-fold is an estimate, not a solution.
 
@@ -139,6 +139,20 @@ Node report (when play reaches the point less than 0.5% of the time, it also car
 - `reached: false`: the opponent never takes this line in this solve. Frequencies are then averaged over the player's own range, and should be read as rough.
 - `weight` (by combo) and `combos` (by class): how much of the hand is still in range here.
 - `kind: "deal"` nodes list `next_paths`, one per card that can come. `kind: "terminal"` means the hand is over.
+
+### What each action is worth to a hand
+
+Every hand class in `by_class`, and every exact hand in `by_combo`, carries two more tables beside `freqs` (two-player solves, whole or library files):
+
+- `action_ev_bb`: the hand's value if it takes that action now and both players follow the solve afterwards.
+- `action_cost_bb`: how much that action gives up against the hand's best action. The best action is 0.
+
+```python
+q = pontiac.query("spot.pontiac", "river/BB_check/SB_bet0.5", hand="Q9s")
+q["by_class"]["Q9s"]["action_cost_bb"]     # {"allin": 0.0, "call": 0.068, "fold": 2.871}
+```
+
+So folding Q9s there costs 2.87 bb, where the frequencies only say the solver never folds it. How to read small numbers: actions a hand mixes between are worth the same in a finished solve, so the gap between two mixed actions (0.07 bb above) is the solve's own inaccuracy, and any cost of that size or smaller means "no real difference". A cost is against this opponent strategy; against a player who does not play like the solve it can be larger or smaller, which is what node locks are for. Values of actions on lines the solve reaches under 1% of the time are rough. Three-player results do not carry these tables yet.
 
 ### Node paths
 

@@ -1,4 +1,7 @@
-# Pontiac Solver 0.13.20
+# Pontiac Solver 0.13.21
+
+**New in 0.13.21 (headless):** every hand in a result or a query answer now carries what each action is worth to it (`action_ev_bb`) and what each action gives up against the hand's best one (`action_cost_bb`), so a mistake can be priced in big blinds. Two-player solves and library files. The app already shows this when a hand is selected.
+
 
 **New in 0.13.20, studies across many flops and use by an AI assistant (headless program and Python package; nothing new on screen):**
 
