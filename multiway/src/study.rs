@@ -655,16 +655,21 @@ pub struct ManualLock3 {
 /// Solves the spot again with hand-made locks in place (on top of the spot's habits and path
 /// locks), starting from the normal solve already held in `st`, which is only read. Works on a
 /// solve reopened from a file. Returns the locked tree and the updated summary.
-pub fn relock3(st: &State3, locks: &[ManualLock3], prog: &Progress3) -> Result<(Game, Summary3), String> {
+pub fn relock3(st: &State3, locks: &[ManualLock3], prog: &Progress3) -> Result<(Game, Summary3), String> { relock3_with(st, locks, prog, true) }
+
+/// As `relock3`, with a say over the habit from the first solve: with `use_habit` false the habit
+/// is left out, so the locks are solved on their own against otherwise balanced play.
+pub fn relock3_with(st: &State3, locks: &[ManualLock3], prog: &Progress3, use_habit: bool) -> Result<(Game, Summary3), String> {
     let (Some(base), Some(spec), Some(old)) = (st.base.as_ref(), st.spec.as_ref(), st.summary.as_ref()) else { return Err("solve a spot first".into()) };
-    if locks.is_empty() && spec.leaks.is_empty() && spec.node_locks.is_empty() { return Err("add a lock first".into()); }
+    let habit = use_habit && !spec.leaks.is_empty();
+    if locks.is_empty() && !habit && spec.node_locks.is_empty() { return Err("add a lock first".into()); }
     let names = names_of(spec);
     let pool = rayon::ThreadPoolBuilder::new().num_threads(thread_count(spec)).build().map_err(|e| e.to_string())?;
     prog.cancel.store(false, Ordering::Relaxed);
     prog.phase.store(2, Ordering::Relaxed); prog.iter.store(0, Ordering::Relaxed);
     let mut lg = Game::new(base.cfg.clone(), true)?;
     let mut count = 0;
-    if !spec.leaks.is_empty() { let r = base.cfg.ranges.clone(); pool.install(|| lock_walk(base, &mut lg, 0, &r, &spec.leaks, &mut count)); }
+    if habit { let r = base.cfg.ranges.clone(); pool.install(|| lock_walk(base, &mut lg, 0, &r, &spec.leaks, &mut count)); }
     for l in &spec.node_locks {
         let (_, id) = resolve_path(base, &names, &l.node, spec.chips_per_bb)?;
         if base.nodes[id].kind != Kind::Decision { return Err(format!("node_locks: '{}' is not a decision", l.node)); }

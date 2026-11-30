@@ -65,7 +65,7 @@ fn handle(mut req: tiny_http::Request, state: Arc<Mutex<StudyState>>, prog: Arc<
         "mw_relock" => {
             let locks: Vec<mw::ManualLock3> = serde_json::from_value(args["locks"].clone()).map_err(|e| e.to_string())?;
             { let mut st = mstate.write().unwrap(); st.locked = None; if st.sub.as_ref().map_or(false, |s| s.for_locked) { st.sub = None; } if let Some(s) = st.summary.as_mut() { s.locked = false; } }
-            let out = { let st = mstate.read().unwrap(); mw::relock3(&st, &locks, &mprog) };
+            let out = { let st = mstate.read().unwrap(); mw::relock3_with(&st, &locks, &mprog, args["habit"].as_bool().unwrap_or(true)) };
             match out {
                 Ok((g, s)) => { let mut st = mstate.write().unwrap(); st.locked = Some(g); st.summary = Some(s.clone()); mprog.phase.store(4, Ordering::Relaxed); Ok(serde_json::to_value(s).unwrap()) }
                 Err(e) => { mprog.phase.store(5, Ordering::Relaxed); let mut s = mstate.read().unwrap().summary.clone().unwrap_or_default(); s.error = Some(e); Ok(serde_json::to_value(s).unwrap()) }

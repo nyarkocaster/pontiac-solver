@@ -69,7 +69,7 @@ pub fn mw_resolve(state: tauri::State<RwLock<State3>>, prog: tauri::State<Arc<Pr
 
 /// Solves the three-player spot again with hand-made locks, reusing the normal solve on screen.
 #[tauri::command(async)]
-pub fn mw_relock(state: tauri::State<RwLock<State3>>, prog: tauri::State<Arc<Progress3>>, locks: Vec<ManualLock3>) -> Summary3 {
+pub fn mw_relock(state: tauri::State<RwLock<State3>>, prog: tauri::State<Arc<Progress3>>, locks: Vec<ManualLock3>, habit: Option<bool>) -> Summary3 {
     let prog: Arc<Progress3> = prog.inner().clone();
     {
         // free the previous locked solve (and any exact turn solve built on it) before making the next
@@ -78,7 +78,7 @@ pub fn mw_relock(state: tauri::State<RwLock<State3>>, prog: tauri::State<Arc<Pro
         if st.sub.as_ref().map_or(false, |s| s.for_locked) { st.sub = None; }
         if let Some(s) = st.summary.as_mut() { s.locked = false; }
     }
-    let out = { let st = state.read().unwrap(); relock3(&st, &locks, &prog) };
+    let out = { let st = state.read().unwrap(); relock3_with(&st, &locks, &prog, habit.unwrap_or(true)) };
     match out {
         Ok((game, summary)) => {
             let mut st = state.write().unwrap();

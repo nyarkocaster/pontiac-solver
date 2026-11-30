@@ -99,11 +99,15 @@
                       <span class="text-xs" :class="lockTotal === 100 ? 'text-muted' : 'text-danger font-bold'">Total {{ lockTotal }}%{{ lockTotal === 100 ? "" : " (must be 100)" }}</span>
                     </div>
                   </template>
-                  <div v-if="manualLocks.length" class="mt-3 border-t border-rule pt-2">
+                  <div v-if="manualLocks.length || hadHabit" class="mt-3 border-t border-rule pt-2">
                     <div class="flex items-center justify-between gap-2">
                       <h4 class="font-bold">What the next solve uses</h4>
-                      <button class="text-xs text-danger underline" :disabled="relocking" @click="removeAllLocks">Remove all locks</button>
+                      <button v-if="manualLocks.length" class="text-xs text-danger underline" :disabled="relocking" @click="removeAllLocks">Remove all locks</button>
                     </div>
+                    <label v-if="hadHabit" class="flex items-start gap-2 mt-1.5">
+                      <input v-model="habitOn" type="checkbox" class="mt-1 rounded text-felt" :disabled="relocking" @change="locksChanged" />
+                      <span><b>{{ players[habitSolved].name }}'s habit from the first solve.</b> <span class="hint">Untick to see your locks on their own, against otherwise balanced play.</span></span>
+                    </label>
                     <ul class="mt-1 space-y-1">
                       <li v-for="(l, i) in manualLocks" :key="i" class="flex items-start gap-2 border-t border-rule pt-1" :class="l.off ? 'opacity-60' : ''">
                         <input type="checkbox" class="mt-1 rounded text-felt" :checked="!l.off" :disabled="relocking" :aria-label="`Use this lock: ${l.label}`" :title="l.off ? 'Off: kept in the list but left out of the next solve' : 'On: used in the next solve'" @change="toggleLock(i)" />
@@ -112,8 +116,8 @@
                       </li>
                     </ul>
                   </div>
-                  <div v-if="manualLocks.length || lockStale" class="mt-3">
-                    <button v-if="lockStale || !summary.locked" class="btn-solve !w-auto px-5 !py-2" :disabled="relocking || (!activeLocks.length && !hadHabit)" @click="relockNow">{{ relocking ? `Solving again… step ${progress[1]} of up to ${progress[2]}` : activeLocks.length ? `Solve again with ${activeLocks.length} lock${activeLocks.length === 1 ? "" : "s"}${hadHabit ? " and the habit" : ""}` : "Solve again with the habit only" }}</button>
+                  <div v-if="manualLocks.length || lockStale || hadHabit" class="mt-3">
+                    <button v-if="lockStale || !summary.locked" class="btn-solve !w-auto px-5 !py-2" :disabled="relocking || (!activeLocks.length && !useHabit)" @click="relockNow">{{ relocking ? `Solving again… step ${progress[1]} of up to ${progress[2]}` : activeLocks.length ? `Solve again with ${activeLocks.length} lock${activeLocks.length === 1 ? "" : "s"}${useHabit ? " and the habit" : ""}` : useHabit ? "Solve again with the habit only" : "Solve again" }}</button>
                     <button v-if="relocking" class="ml-2 text-xs underline" @click="api.mwCancel()">Stop</button>
                     <p v-if="lockStale && !relocking" class="hint fact mt-1">The locks changed since the last solve. Solve again to see their effect.</p>
                     <p v-if="lockError" class="text-sm font-bold text-danger mt-1">{{ lockError }}</p>
@@ -528,7 +532,7 @@ async function openSaved(e: api2.LibraryEntry): Promise<{ ok: boolean; error: st
 }
 /** Switches the screen to a solve the engine now holds. */
 async function showSolved(s: api.Summary3, locks: api.ManualLock3[] = []) {
-  manualLocks.value = locks; lockStale.value = false; lockError.value = ""; hadHabit.value = leaks.value.length > 0;
+  manualLocks.value = locks; lockStale.value = false; lockError.value = ""; hadHabit.value = leaks.value.length > 0; habitOn.value = true; solvedHabit.value = true; lockNote.value = "";
   summary.value = s;
   startLen.value = board.value.length;
   heroSolved.value = hero.value; habitSolved.value = Math.max(habitSeat.value, 0);
@@ -629,7 +633,7 @@ const lockOpen = ref(false); const lockScope = ref<"all" | "cell">("all"); const
 const lockStale = ref(false); const relocking = ref(false); const lockError = ref("");
 const lockTotal = computed(() => lockPct.value.reduce((a, v) => a + (Number(v) || 0), 0));
 const hadHabit = ref(false);
-const lockedLabel = computed(() => (activeLocks.value.length && !lockStale.value ? (hadHabit.value ? "Vs the habit and your locks" : "With your locks") : `Vs ${players[habitSolved.value].name}'s habit`));
+const lockedLabel = computed(() => (activeLocks.value.length && !lockStale.value ? (hadHabit.value && solvedHabit.value ? "Vs the habit and your locks" : "With your locks") : `Vs ${players[habitSolved.value].name}'s habit`));
 const lockedHere = computed(() => activeLocks.value.some((l) => l.history.join() === history.value.join()));
 function fillLock() {
   const v = node.value; if (!v || v.kind !== "player") return;
@@ -651,15 +655,18 @@ function addLock() {
 }
 const activeLocks = computed(() => manualLocks.value.filter((l) => !l.off));
 const lockNote = ref("");
+const habitOn = ref(true);
+const useHabit = computed(() => hadHabit.value && habitOn.value);
+const solvedHabit = ref(true); // whether the locked solve on screen included the habit
 /** After any change to the set: with no lock in use and no habit there is nothing to solve, so the normal solve comes straight back. */
 async function locksChanged() {
   lockNote.value = ""; lockError.value = "";
-  if (activeLocks.value.length || hadHabit.value) { lockStale.value = true; return; }
+  if (activeLocks.value.length || useHabit.value) { lockStale.value = true; return; }
   lockStale.value = false;
   if (!summary.value?.locked) return;
   try {
     // with nothing to lock the backend drops the locked solve and says so; that message is not an error here
-    const s = await api.mwRelock([]);
+    const s = await api.mwRelock([], false);
     summary.value = { ...s, locked: false, error: null }; which.value = "base"; saveState.value = "";
     if (exactAt.value?.which === "locked") exactAt.value = null;
     lockNote.value = "No locks are in use, so the normal solve is back on screen.";
@@ -674,7 +681,9 @@ async function relockNow() {
   const timer = window.setInterval(async () => { try { progress.value = await api.mwProgress(); } catch { /* ignore */ } }, 400);
   try {
     lockNote.value = "";
-    const s = await api.mwRelock(activeLocks.value);
+    const withHabit = useHabit.value;
+    const s = await api.mwRelock(activeLocks.value, withHabit);
+    if (!s.error) solvedHabit.value = withHabit;
     if (s.error) { lockError.value = s.error === "Solve cancelled" ? "Stopped. The normal solve is still here." : s.error; summary.value = { ...s, error: null }; which.value = "base"; }
     else { summary.value = s; which.value = "locked"; lockStale.value = false; saveState.value = ""; exactAt.value = exactAt.value?.which === "locked" ? null : exactAt.value; }
     await load();

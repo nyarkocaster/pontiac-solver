@@ -50,7 +50,7 @@ export const mwResolve = (which: "base" | "locked", history: number[], card: num
 /** A strategy fixed by hand at one decision; `cells` empty = every hand. */
 export interface ManualLock3 { history: number[]; cells: number[]; freqs: number[]; label?: string; /** kept in the list but left out of the next solve */ off?: boolean }
 /** Solves again with hand-made locks, reusing the normal solve on screen. */
-export const mwRelock = (locks: ManualLock3[]) => call<Summary3>("mw_relock", { locks: locks.map((l) => ({ history: l.history, cells: l.cells, freqs: l.freqs })) });
+export const mwRelock = (locks: ManualLock3[], habit = true) => call<Summary3>("mw_relock", { habit, locks: locks.map((l) => ({ history: l.history, cells: l.cells, freqs: l.freqs })) });
 
 export interface PushFold {
   stack_bb: number; small_blind: number; ante: number; jam_pct: number; call_pct: number;
