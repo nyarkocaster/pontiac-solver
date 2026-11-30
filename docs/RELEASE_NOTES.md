@@ -1,4 +1,16 @@
-# Pontiac Solver 0.13.21
+# Pontiac Solver 0.14.0
+
+**New in 0.14.0, a screen that stays put, hand-painted ranges, node locks you can switch on and off, and a guide:**
+
+- **No more scrolling the whole page.** Every page now fits the window. On the result, the hand so far stays at the top, the chart is on the left, the decision in the middle, and everything else sits in tabs on the right (Overview, Range details, Every hand, and the review of a pasted hand). Each part scrolls on its own when it needs to. Study a spot keeps the summary and the Solve button in view while the steps scroll beside it.
+- **Paint a range by hand.** In step 3 of Study a spot, click a player's small grid (or the grids in the summary on the right). A large grid opens: click a hand to put it in or take it out, hold the button and drag to paint several, and choose 100, 75, 50 or 25% for hands played part of the time. Undo and Clear are there too. The text box follows along.
+- **Node locks can be switched off and brought back.** Each lock in the list has a tick box, a Change link that goes back to its decision with its numbers filled in, and Remove. If the first solve used a habit, the habit has its own tick box, so locks can be solved with or without it. When no lock and no habit is left ticked, the normal solve comes straight back; before, removing the last lock left the locked solve on screen with no way back.
+- **Clicking a step in the line goes to that decision.** Clicking a player's step at the top of the result now opens that player's decision, to choose differently. Before, it opened the decision after it. Clicking a card goes back to choosing the card.
+- **Solves bigger than the free memory can be started.** If a solve needs more than is free but less than the computer has, a warning explains the cost and a tick box lets it start. Windows makes room by moving other programs to disk, so it can be many times slower; closing other programs helps at once, also while it runs. A solve bigger than the computer's memory is still refused, because starting it would end the program.
+- **Pro mode.** The Pro switch at the right of the top bar hides the explanations on every page and packs the panels tighter. It is remembered.
+- **A guide in About.** How to set up a first solve, how to read the result, habits and node locks, three players, the preflop tools, pasted hands, the library, memory and speed, and the keyboard.
+- **Smaller fixes.** The range controls in a three-player spot no longer run into the next player's box. A picked board card is now a tinted square with a clear edge instead of a bright block. Built-in ranges and presets have general names ("Tight open: button", "Loose recreational: big blind calls", "Typical recreational player").
+
 
 **New in 0.13.21 (headless):** every hand in a result or a query answer now carries what each action is worth to it (`action_ev_bb`) and what each action gives up against the hand's best one (`action_cost_bb`), so a mistake can be priced in big blinds. Two-player solves and library files. The app already shows this when a hand is selected.
 

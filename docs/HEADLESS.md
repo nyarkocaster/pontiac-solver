@@ -1,6 +1,6 @@
 # Pontiac Solver: headless interface
 
-For running the solver with nobody at the keyboard: a JSON spot file goes in, a JSON result comes out. Written for the HU SNG coaching loop, section by section against its request.
+For running the solver with nobody at the keyboard: a JSON spot file goes in, a JSON result comes out. It is meant for scripts, study pipelines and AI assistants that need solver answers without a screen.
 
 ## 1. Access
 
@@ -33,7 +33,7 @@ pontiac.version()
 
 `solve` and `estimate` take a dict or a file path. Problems raise `pontiac.SolverError` with a message that says what to change. `solve(..., timeout=seconds)` stops waiting after that long (prefer `max_seconds` in the spot, which keeps the result so far); `progress=True` lets the solver's progress lines through to stderr.
 
-A typical coaching call:
+A typical call:
 
 ```python
 spot = pontiac.example("hu_sng_flop_20bb")          # 18 bb behind, 4 bb pot, both ranges, two sizes per street
@@ -210,7 +210,7 @@ Limits: two players, a spot that starts on the flop, a normal solve (no `node_lo
 
 Limit worth knowing: a hand is either locked or free. The engine cannot fix one action's frequency for a hand and re-optimise that same hand's other actions; the proportional split above is the stand-in.
 
-Examples from the request:
+Examples:
 
 - *Never bluffs with air on the turn:* lock the turn betting node with `hands` set to the air hands and `{"check": 1.0}`, or use the habit below, which finds the weak hands itself.
 - *3-bet jams 40% at 20 bb:* that is a preflop frequency, and this solver starts on the flop. Model it in the ranges you pass in.
@@ -247,7 +247,7 @@ Tendencies applied across the whole tree, as in the app:
 
   Three sizes per street was not measured; expect more than double the two-size figures. A lock that needs a normal solve first doubles the time. Turn and river spots take seconds. Use `pontiac.estimate` to check memory before solving.
 
-  Accuracy does not always fall smoothly: a two-size flop solve can sit near 0.5% for several minutes and briefly rise before settling. For coaching answers 0.5% is enough (range EVs are already right to about 0.01 bb); set `max_seconds` rather than chasing 0.3%. A long solve started in the background of a chat can be stopped when the reply ends, so run it and wait for it within one turn.
+  Accuracy does not always fall smoothly: a two-size flop solve can sit near 0.5% for several minutes and briefly rise before settling. For study answers 0.5% is enough (range EVs are already right to about 0.01 bb); set `max_seconds` rather than chasing 0.3%. A long solve started in the background of a chat can be stopped when the reply ends, so run it and wait for it within one turn.
 - **Three players: yes**, with the same `solve` call (section 5). `save` and `query` work as for two players, so later streets can be read without solving again.
 
 ## Heads-up preflop with limps and raises

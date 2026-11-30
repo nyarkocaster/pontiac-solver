@@ -11,6 +11,9 @@
       </div>
 
       <div class="flex ml-auto h-full items-center z-10">
+        <button class="flex px-3 h-full items-center text-sm font-semibold transition-colors hover:bg-white/10" :class="store.proMode ? 'text-white' : 'text-gray-400'" :aria-pressed="store.proMode" :title="store.proMode ? 'Pro mode is on: explanations are hidden and panels are packed tighter. Click to bring the explanations back.' : 'Pro mode: hide the explanations and pack the panels tighter'" @click="togglePro">
+          Pro<span class="ml-1.5 inline-block w-7 h-3.5 rounded-full relative transition-colors" :class="store.proMode ? 'bg-felt' : 'bg-white/20'"><span class="absolute top-0.5 w-2.5 h-2.5 rounded-full bg-white transition-all" :class="store.proMode ? 'left-4' : 'left-0.5'"></span></span>
+        </button>
         <button class="flex px-3 items-center font-semibold transition-colors hover:bg-white/10" :title="store.theme === 'dark' ? 'Switch to the light look' : 'Switch to the dark look'" @click="toggleTheme">
           <component :is="store.theme === 'dark' ? SunIcon : MoonIcon" class="w-5 h-5" />
           <span class="pl-2 text-sm">{{ store.theme === "dark" ? "Light" : "Dark" }}</span>
@@ -79,7 +82,10 @@ import { ComputerDesktopIcon, ChartBarIcon, AcademicCapIcon, InformationCircleIc
 const store = useStore();
 const applyTheme = () => { document.documentElement.classList.toggle("dark", store.theme === "dark"); };
 const toggleTheme = () => { store.theme = store.theme === "dark" ? "light" : "dark"; try { localStorage.setItem("pontiac-theme", store.theme); } catch { /* not remembered */ } applyTheme(); };
+const applyPro = () => { document.documentElement.classList.toggle("pro", store.proMode); };
+const togglePro = () => { store.proMode = !store.proMode; try { localStorage.setItem("pontiac-pro", store.proMode ? "on" : "off"); } catch { /* not remembered */ } applyPro(); };
 applyTheme();
+applyPro();
 </script>
 
 <style scoped>

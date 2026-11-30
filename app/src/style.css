@@ -113,3 +113,9 @@ html, body { background: rgb(var(--paper)); }
 .bg-paper ::selection { background: rgb(var(--felt) / 0.35); }
 .bg-paper * { scrollbar-color: rgb(var(--rule)) transparent; }
 .bg-paper .step-num.step-num { background: linear-gradient(180deg, rgb(var(--felt-hi)), rgb(var(--felt-dark))); color: #fff; box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.25); }
+
+/* a picked board card: a tinted square with a clear edge; the rank and suit stay readable */
+.bg-paper .deck-btn.deck-on { background: rgb(var(--felt) / 0.2); border-color: rgb(var(--felt-hi)); box-shadow: inset 0 0 0 1px rgb(var(--felt-hi)); }
+/* pro mode: explanations go, facts stay (class "fact"), panels pack tighter */
+.pro .hint:not(.fact), .pro .explain { display: none !important; }
+.pro .bg-paper .panel { padding: 0.625rem 0.75rem; }

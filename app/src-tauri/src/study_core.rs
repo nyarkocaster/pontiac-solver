@@ -1511,6 +1511,18 @@ pub fn relock_lib(mut lib: plib::LibGame, spec: &StudySpec, locks: &[ManualLock]
 /// Solve again with hand-made locks, whichever kind of solve is on screen: a whole solve is solved
 /// again from the flop; a library file has the locks' turn solved again.
 pub fn relock_any(state: &Mutex<StudyState>, spec: &StudySpec, locks: &[ManualLock], prog: &StudyProgress) -> Result<StudySummary, String> {
+    // No locks and no habit: nothing to solve. Drop the locked solve and show the normal one again.
+    if locks.is_empty() && spec.leaks.is_empty() {
+        let mut st = state.lock().unwrap();
+        if let Some(l) = st.lib.as_mut() { l.clear_locks(); l.show_locked = false; }
+        st.locked = None;
+        st.locked_file = None;
+        st.cache.clear();
+        let mut s = st.summary.clone().ok_or("No solved game yet")?;
+        s.locked = false; s.locked_nodes = 0; s.turn_lock = None; s.error = None;
+        st.summary = Some(s.clone());
+        return Ok(s);
+    }
     let lib = state.lock().unwrap().lib.take();
     if let Some(lib) = lib {
         let summary = state.lock().unwrap().summary.clone().unwrap_or_default();

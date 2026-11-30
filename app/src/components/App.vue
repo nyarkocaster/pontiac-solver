@@ -22,8 +22,8 @@
       <PushFold />
     </div>
 
-    <div v-if="store.navView === 'about'" class="overflow-y-auto px-6 py-4" style="height: calc(100% - 2.5rem)">
-      <div class="max-w-screen-lg mx-auto"><AboutPage /></div>
+    <div v-if="store.navView === 'about'" style="height: calc(100% - 2.5rem)">
+      <AboutPage />
     </div>
   </div>
 </template>

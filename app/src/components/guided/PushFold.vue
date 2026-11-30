@@ -1,16 +1,19 @@
 <template>
-  <div class="h-full overflow-y-auto bg-paper text-ink font-body">
-    <div class="max-w-[1180px] mx-auto px-6 py-6">
-      <h1 class="font-display font-extrabold text-[2rem] leading-tight tracking-tight">{{ mode === "pre" ? "Heads-up preflop" : "Push or fold" }}</h1>
-      <div class="flex gap-1.5 mt-3" role="tablist">
+  <div class="h-full overflow-hidden bg-paper text-ink font-body">
+    <div class="max-w-[1180px] h-full mx-auto px-6 pt-4 pb-3 flex flex-col">
+     <div class="shrink-0 flex items-center justify-between gap-4 flex-wrap">
+      <h1 class="font-display font-extrabold text-2xl leading-tight tracking-tight">{{ mode === "pre" ? "Heads-up preflop" : "Push or fold" }}</h1>
+      <div class="flex gap-1.5" role="tablist">
         <button class="pill" :class="mode === 'hu' ? 'pill-on' : ''" role="tab" :aria-selected="mode === 'hu'" @click="mode = 'hu'">Heads-up, push or fold</button>
         <button class="pill" :class="mode === 'pre' ? 'pill-on' : ''" role="tab" :aria-selected="mode === 'pre'" @click="mode = 'pre'">Heads-up, limps and raises</button>
         <button class="pill" :class="mode === 'three' ? 'pill-on' : ''" role="tab" :aria-selected="mode === 'three'" @click="mode = 'three'">3-handed, with prize money</button>
       </div>
+     </div>
+     <div class="flex-1 min-h-0 overflow-y-auto pr-1 mt-1">
       <PushFoldThree v-if="mode === 'three'" />
       <PreflopHU v-else-if="mode === 'pre'" />
       <template v-else>
-      <p class="text-muted mt-3 max-w-[70ch]">
+      <p class="explain text-muted mt-3 max-w-[70ch]">
         For short stacks heads-up: the small blind (the button) either moves all-in or folds, and the big blind calls
         or folds. These are the ranges where neither player can do better by changing their own.
       </p>
@@ -41,7 +44,7 @@
             <span class="font-display font-extrabold text-xl tabular-nums">{{ (side.pct * 100).toFixed(1) }}%</span>
           </div>
           <p class="hint">{{ side.help }}</p>
-          <div class="grid gap-[2px] mt-3 select-none" style="grid-template-columns: repeat(13, minmax(0, 1fr))">
+          <div class="grid gap-[2px] mt-3 mx-auto select-none" style="grid-template-columns: repeat(13, minmax(0, 1fr)); max-width: max(340px, calc(100vh - 27rem))">
             <div
               v-for="(f, i) in side.freqs"
               :key="i"
@@ -79,6 +82,7 @@
         </ul>
       </div>
       </template>
+     </div>
     </div>
   </div>
 </template>

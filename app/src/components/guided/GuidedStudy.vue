@@ -1,14 +1,6 @@
 <template>
-  <div class="h-full overflow-y-auto bg-paper text-ink font-body">
-    <div class="mx-auto px-6 py-6" :class="step === 'results' ? 'max-w-[1680px]' : 'max-w-[1180px]'">
-      <!-- top row (results) -->
-      <div v-if="step === 'results'" class="flex items-center justify-between gap-4">
-        <button class="btn-quiet" @click="newSpot">New spot</button>
-        <button class="btn-quiet" @click="notebookOpen = true">
-          Notebook<span v-if="notebook.length" class="ml-1.5 inline-flex min-w-[1.25rem] justify-center rounded-full bg-felt text-white text-xs px-1.5">{{ notebook.length }}</span>
-        </button>
-      </div>
-
+  <div class="h-full overflow-hidden bg-paper text-ink font-body">
+    <div class="mx-auto px-6 pt-3 pb-3 h-full flex flex-col" :class="step === 'results' ? 'max-w-[1760px]' : 'max-w-[1180px]'">
       <!-- nothing solved yet -->
       <div v-if="step === 'setup'" class="max-w-xl mx-auto mt-24 text-center">
         <h1 class="font-display font-extrabold text-2xl">No result yet</h1>
@@ -36,18 +28,19 @@
         <div class="text-center mt-6"><button class="btn-quiet" @click="cancel">Cancel</button></div>
       </div>
 
-      <!-- ================= RESULTS ================= -->
-      <div v-if="step === 'results' && node" class="mt-3">
-        <div class="flex items-end justify-between gap-6">
-          <div>
-            <h1 class="font-display font-extrabold text-2xl leading-tight">{{ built.description }}</h1>
-            <p v-if="fromFile" class="text-sm text-muted mt-1">
+      <!-- ================= RESULTS: the page never scrolls; each column scrolls on its own ================= -->
+      <div v-if="step === 'results' && node" class="flex-1 min-h-0 flex flex-col">
+        <div class="shrink-0 flex items-center gap-3">
+          <button class="btn-quiet shrink-0" @click="newSpot">New spot</button>
+        <div class="flex-1 min-w-0 flex items-center justify-between gap-4">
+          <div class="min-w-0">
+            <h1 class="font-display font-extrabold text-lg leading-tight truncate" :title="built.description">{{ built.description }}</h1>
+            <p v-if="fromFile" class="text-xs text-muted truncate">
               From a library file.<template v-if="summary?.base_expl_pct"> Its flop was solved to within {{ summary.base_expl_pct.toFixed(2) }}% of the pot.</template>
             </p>
-            <p v-else class="text-sm text-muted mt-1">
+            <p v-else class="text-xs text-muted truncate">
               Accurate to within {{ summary?.base_expl_pct.toFixed(2) }}% of the pot. Solved in {{ secs(summary?.base_secs ?? 0) }}<template v-if="summary?.locked">, exploit solve {{ secs(summary.locked_secs) }}</template>.
             </p>
-            <p v-if="pickedText" class="text-sm text-muted mt-1 max-w-[110ch]">{{ pickedText }}</p>
           </div>
           <div class="shrink-0 text-right">
             <div v-if="saveOpen" class="flex items-center gap-2">
@@ -61,27 +54,13 @@
             <p v-if="saveError" class="text-xs font-bold text-danger mt-1">{{ saveError }}</p>
           </div>
         </div>
-
-        <!-- first-run guide -->
-        <div v-if="!introDismissed" class="mt-4 bg-surface border border-rule rounded-xl p-4 flex gap-4">
-          <div class="text-sm leading-relaxed max-w-[90ch]">
-            <b>How to read this.</b> Each decision shows what the player does and how often. Click an action to follow
-            that line; click a turn or river card when one is dealt. The chart colours every starting hand by what it
-            does here — split colours mean the solver mixes. Type your own hand under <b>Your hand</b> to see exactly what
-            to do with it at each step.
-          </div>
-          <button class="btn-quiet self-start shrink-0" @click="dismissIntro">Got it</button>
+          <button class="btn-quiet shrink-0" @click="notebookOpen = true">
+            Notebook<span v-if="notebook.length" class="ml-1.5 inline-flex min-w-[1.25rem] justify-center rounded-full bg-felt text-white text-xs px-1.5">{{ notebook.length }}</span>
+          </button>
         </div>
 
-        <div v-if="summary?.icm" class="rounded-xl border border-felt bg-felt-light p-3 text-sm mb-3">
-          <b>Solved for prize money.</b>
-          After this spot you hold <b>{{ summary.icm.base_share[heroIdx].toFixed(2) }}%</b> of the prize pool on average<template v-if="summary.locked"> (<b>{{ summary.icm.locked_share[heroIdx].toFixed(2) }}%</b> {{ manualLocks.length ? "with the locks in place" : "against this player" }})</template>,
-          against {{ summary.icm.split[heroIdx].toFixed(2) }}% if the pot were split and {{ summary.icm.give_up[heroIdx].toFixed(2) }}% if you gave it up now.
-          Amounts won and lost on this screen are prize money in chip-sized units, so the two players' shares of the pot add up to less than the pot: the players sitting out gain when you two clash.
-        </div>
-
-        <!-- exploit bar -->
-        <div v-if="summary?.locked" class="mt-4 rounded-xl border border-mine bg-mine-light p-4">
+        <!-- which solve is on screen -->
+        <div v-if="summary?.locked" class="shrink-0 mt-2 rounded-lg border border-mine bg-mine-light px-3 py-1.5">
           <div class="flex flex-wrap items-center gap-3">
             <div class="seg" role="group" aria-label="Which strategy to show">
               <button :class="view === 'base' ? 'seg-on' : ''" @click="setView('base')">Normal strategy</button>
@@ -93,72 +72,74 @@
             </label>
             <span v-if="busy" class="text-sm text-felt font-bold" role="status">Loading…</span>
           </div>
-          <p v-if="summary.turn_lock" class="text-sm mt-2.5">
-            The locks sit on the {{ cardName(summary.turn_lock.card) }} turn, which was solved again with them in {{ summary.turn_lock.secs < 10 ? summary.turn_lock.secs.toFixed(1) : Math.round(summary.turn_lock.secs) }}s. When that turn comes, with {{ fmt(summary.turn_lock.pot) }} in the pot,
-            you win on average <b>{{ fmt(r1(summary.turn_lock.base_ev[heroIdx])) }}</b> normally and <b>{{ fmt(r1(summary.turn_lock.locked_ev[heroIdx])) }}</b> with the locks in place —
-            <b :class="evGain >= 0 ? 'text-felt' : 'text-danger'">{{ evGain >= 0 ? '+' : '' }}{{ fmt(r1(evGain)) }}</b> each time, if they really play the way you locked.
-            <template v-if="Math.abs(evGain) < turnLockNoise"> That is inside what the two solves can tell apart (about {{ fmt(r1(turnLockNoise)) }}), so read it as no real change in value.</template>
-            The flop comes from the file and stays as it was, so this shows how to answer the lock from the turn on, not how the flop would change.
-          </p>
-          <p v-else class="text-sm mt-2.5">
-            You win on average <b>{{ fmt(summary.base_ev[heroIdx]) }}</b> of this {{ fmt(built.pot) }} pot normally, and
-            <b>{{ fmt(summary.locked_ev[heroIdx]) }}</b> {{ manualLocks.length ? "with the locks in place" : "against this player" }} —
-            <b :class="evGain >= 0 ? 'text-felt' : 'text-danger'">{{ evGain >= 0 ? '+' : '' }}{{ fmt(evGain) }}</b> a hand,
-            {{ manualLocks.length ? "if they really play the way you locked." : "if the habit is as strong as you set it." }} Real players are less consistent, so trust the direction of each
-            change more than its size.
-          </p>
-        </div>
-
-        <!-- a pasted hand, decision by decision -->
-        <div v-if="review || reviewError" class="mt-4 bg-surface border border-rule rounded-xl p-4">
-          <h2 class="font-display font-extrabold text-lg">Your hand, decision by decision</h2>
-          <p v-if="reviewError" class="text-sm font-bold text-danger mt-1">{{ reviewError }}</p>
-          <template v-if="review">
-            <p class="hint mt-1">
-              Each of your decisions after the flop, priced for {{ lastHeroHand }} against the normal solve. "Gave up" is how much less the action you took is worth than the best one, on average.
-              <template v-if="reviewRows.length"> In total: <b :class="review.total_loss > 0.02 * built.pot ? 'text-danger' : ''">{{ fmt(Math.round(review.total_loss * 10) / 10) }}</b>.</template>
-            </p>
-            <div class="overflow-x-auto">
-              <table v-if="reviewRows.length" class="w-full text-sm mt-3">
-                <thead><tr class="text-left text-xs text-muted border-b border-rule"><th class="py-1 pr-3 font-normal">Where</th><th class="py-1 pr-3 font-normal">You</th><th class="py-1 pr-3 font-normal">The solve with this hand</th><th class="py-1 pr-3 font-normal text-right">Gave up</th><th class="py-1 font-normal">Reading</th><th></th></tr></thead>
-                <tbody>
-                  <tr v-for="x in reviewRows" :key="x.i" class="border-b border-rule align-top">
-                    <td class="py-1.5 pr-3 whitespace-nowrap"><span class="capitalize font-bold">{{ x.r.street }}</span> <span class="text-muted">· pot {{ fmt(x.r.pot) }}</span></td>
-                    <td class="py-1.5 pr-3">
-                      <b>{{ reviewAction(x.r, x.r.chosen) }}</b>
-                      <div v-if="x.r.played_as" class="text-xs text-muted">you made it {{ fmt(Number(x.r.played_as.split(" to ")[1])) }}; this is the closest size in the solve</div>
-                    </td>
-                    <td class="py-1.5 pr-3">
-                      <span v-for="(f, a) in x.r.freqs" :key="a" class="inline-block mr-3 whitespace-nowrap" :class="a === x.r.best ? 'font-bold' : ''">{{ reviewAction(x.r, a) }} {{ pct(f) }} <span class="text-muted font-normal">({{ fmt(Math.round(x.r.evs[a] * 10) / 10) }})</span></span>
-                    </td>
-                    <td class="py-1.5 pr-3 text-right tabular-nums font-bold" :class="x.r.loss >= 0.05 * x.r.pot ? 'text-danger' : ''">{{ x.r.loss <= 0.005 * x.r.pot ? "–" : fmt(Math.round(x.r.loss * 10) / 10) }}</td>
-                    <td class="py-1.5 pr-3">{{ reviewVerdict(x.r) }}</td>
-                    <td class="py-1.5 text-right"><button class="text-xs text-felt underline font-bold whitespace-nowrap" @click="showReviewRow(x.r)">Show</button></td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-            <p v-for="(n, i) in reviewSizeNotes" :key="'n' + i" class="hint mt-2">{{ n }}</p>
-            <p v-if="!reviewRows.length && !review.stopped" class="text-sm mt-2">You had no decisions after the flop in this hand.</p>
-            <p v-if="review.stopped" class="text-sm mt-2"><b>The review stops {{ reviewRows.length ? "there" : "before your first decision" }}.</b> {{ review.stopped }}</p>
-            <p class="hint mt-2">Figures in brackets are what each action is worth with this exact hand. A mixed strategy means the actions are worth about the same, so "fine" covers anything the solve does a fair share of the time.</p>
-          </template>
         </div>
 
         <!-- line -->
-        <ActionBar class="mt-4" start="Flop" :board="displayBoard" :steps="steps" :now="nowText" :pot="node ? fmt(node.pot) : ''" @goto="goTo" />
+        <ActionBar class="mt-2 shrink-0" start="Flop" :board="displayBoard" :steps="steps" :now="nowText" :pot="node ? fmt(node.pot) : ''" @goto="goTo" />
 
-        <!-- the spot as a table -->
-        <div class="mt-3">
-          <button class="text-xs text-muted underline" :aria-expanded="tableOn" @click="toggleTable">{{ tableOn ? "Hide the table" : "Show the table" }}</button>
-          <TableView v-if="tableOn" class="mt-1" :board="node.board" :pot="node.pot" :bets="node.bets" :stack="node.stack" :acting="node.kind === 'player' ? node.player : -1" :names="[built.oopName, built.ipName]" :hero="heroIdx" :hero-hand="lastHeroHand" :ev="node.ev" :equity="node.equity" :fmt="fmt" />
-        </div>
-
-        <div class="mt-4 grid grid-cols-12 gap-5">
-          <!-- decision -->
-          <div class="col-span-7 min-[1500px]:col-span-5">
-            <div class="bg-surface rounded-xl border border-rule p-5">
+        <div class="res-grid mt-3 flex-1 min-h-0">
+          <!-- left: the chart, or the card to deal -->
+          <div class="res-col">
+            <div class="bg-surface rounded-xl border border-rule p-4">
               <template v-if="node.kind === 'player'">
+                <div class="flex items-center justify-between gap-2 flex-wrap">
+                  <h3 class="text-sm font-bold">{{ actorName }}'s hands</h3>
+                  <ChartMode v-model="chartMode" />
+                  <ul class="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted" aria-label="Colour key">
+                    <li v-for="(a, i) in node.actions" :key="i" class="flex items-center gap-1">
+                      <span class="w-2.5 h-2.5 rounded-sm" :style="{ background: colors[i] }"></span>{{ shortAction(i) }}
+                    </li>
+                    <li class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-paper border border-rule"></span>not in range</li>
+                  </ul>
+                </div>
+                <div class="mt-2 mx-auto" style="max-width: max(380px, calc(100vh - 19rem))">
+                  <HandGrid :grid="node.grid" :colors="colors" :actions="node.actions.map((_x, a) => shortAction(a))" :selected="selectedCell" :mine="myCell" :marks="suitMarks" :mode="chartMode" :fmt-ev="fmt" :lit="typeLit ?? undefined" @select="selectCell" />
+                  <p class="hint mt-1.5">The fill height shows how much of each hand is still in the range here. A sliver means that hand rarely reaches this point. A dot in the corner marks squares where the suits play differently; click one to see each suit.</p>
+                </div>
+                <details v-if="otherGrid" class="mt-3 rounded-lg border border-rule px-3 py-2" :open="otherOn" @toggle="setOther(($event.target as HTMLDetailsElement).open)">
+                  <summary class="cursor-pointer font-bold text-sm">What {{ node.player === 0 ? built.ipName : built.oopName }} holds here</summary>
+                  <div v-if="otherOn" class="mt-2 max-w-sm">
+                    <HandGrid :grid="otherGrid" :colors="['#8792a8']" :selected="null" :mode="chartMode" :fmt-ev="fmt" />
+                    <p class="hint fact mt-1.5">The other player's range at this point: {{ Math.round(otherCombos) }} hands, winning {{ Math.round(node.equity[1 - node.player] * 100) }}% against the range above. The fill height is how much of each hand is left; the chart buttons above switch both charts.</p>
+                  </div>
+                </details>
+              </template>
+
+              <template v-else-if="node.kind === 'chance'">
+                <h2 class="font-display font-extrabold text-xl">Deal the {{ node.board.length === 3 ? 'turn' : 'river' }}</h2>
+                <p class="text-sm text-muted mt-1">Pick the card that came. Pot {{ fmt(node.pot) }}.<template v-if="fromFile && node.board.length === 3"> This is a library file: the turn you pick is solved here first, usually in a few seconds.</template></p>
+                <p v-if="turnBusy" class="text-sm font-bold text-felt mt-2" role="status">Solving the {{ turnBusy }} turn… {{ iter }} steps<template v-if="expl < 100">, within {{ expl.toFixed(2) }}% of the pot</template> <button class="ml-2 text-xs underline" @click="cancel">Stop</button></p>
+                <p v-if="turnError" class="text-sm font-bold text-danger mt-2">{{ turnError }}</p>
+                <div class="mt-4 inline-grid gap-1" style="grid-template-columns: repeat(13, 2.25rem)">
+                  <template v-for="s in [3, 2, 1, 0]" :key="s">
+                    <button
+                      v-for="r in RANKS_DESC"
+                      :key="r * 4 + s"
+                      class="deck-btn"
+                      :class="suitColor(r * 4 + s)"
+                      :disabled="!dealable.has(r * 4 + s)"
+                      @click="play(r * 4 + s, cardLabel(r * 4 + s))"
+                    >
+                      {{ cardLabel(r * 4 + s) }}
+                    </button>
+                  </template>
+                </div>
+                <h3 class="font-bold mt-5">Which cards matter</h3>
+                <CardReport class="mt-2" :cards="node.cards" :names="[built.oopName, built.ipName]" :hero="heroIdx" :street="node.board.length === 3 ? 'turn' : 'river'" :reset-key="view + ':' + history.join(',')" :load="loadCard" @pick="play($event, cardLabel($event))" />
+              </template>
+
+              <template v-else>
+                <h2 class="font-display font-extrabold text-xl">Hand over</h2>
+                <p class="text-muted mt-1">{{ terminalText }}</p>
+                <button class="btn-quiet mt-3" @click="goTo(crumbs.length - 1)">Back one step</button>
+              </template>
+            </div>
+          </div>
+
+          <div class="res-right" :class="node.kind === 'player' ? 'res-right-2' : ''">
+            <!-- middle: the decision -->
+            <div v-if="node.kind === 'player'" class="res-col">
+              <div class="bg-surface rounded-xl border border-rule p-4">
                 <div class="flex items-baseline justify-between gap-3">
                   <h2 class="font-display font-extrabold text-xl">
                     {{ actorName }}
@@ -203,8 +184,8 @@
                 </div>
 
                 <p class="hint mt-2">Keyboard: press a number to take that action, or use the up and down arrows and Enter. The left arrow or Backspace goes back one step; Home goes to the start.</p>
-                <p v-if="fromFile && node.board.length === 3" class="hint mt-3">Node locks open once a turn card is picked: a library file stores the flop instead of solving it.</p>
-                <p v-if="turnNote" class="hint mt-3">
+                <p v-if="fromFile && node.board.length === 3" class="hint fact mt-3">Node locks open once a turn card is picked: a library file stores the flop instead of solving it.</p>
+                <p v-if="turnNote" class="hint fact mt-3">
                   The {{ turnNote.card[0] === "T" ? "10" : turnNote.card[0] }}{{ SUIT_SYMBOL[turnNote.card[1]] }} turn was solved on this computer in {{ turnNote.secs < 10 ? turnNote.secs.toFixed(1) : Math.round(turnNote.secs) }}s, to within {{ turnNote.expl_pct.toFixed(2) }}% of the pot.
                   The stored flop solve valued this card at {{ fmt(Math.round(turnNote.stored_ev[heroIdx] * 10) / 10) }} for {{ heroIdx === 0 ? built.oopName : built.ipName }}; this solve says {{ fmt(Math.round(turnNote.ev[heroIdx] * 10) / 10) }}.
                 </p>
@@ -212,7 +193,7 @@
                   <summary class="cursor-pointer text-sm font-bold">Change how {{ actorName }} plays here (node lock){{ manualLocks.length ? ` · ${manualLocks.length} set` : "" }}</summary>
                   <div v-if="lockOpen" class="mt-2 text-sm">
                     <p class="hint">Fix what this player does at this exact point, then solve again to see how everyone should adjust. Use it for reads like "this player never raises here".</p>
-                    <p v-if="fromFile" class="hint mt-1">In a library file the lock works from the turn on: this turn and its rivers are solved again with it, and the stored flop stays as it is. All locks have to sit on the same turn card.</p>
+                    <p v-if="fromFile" class="hint fact mt-1">In a library file the lock works from the turn on: this turn and its rivers are solved again with it, and the stored flop stays as it is. All locks have to sit on the same turn card.</p>
                     <div class="seg mt-2" role="group" aria-label="Which hands the lock covers">
                       <button :class="lockScope === 'all' ? 'seg-on' : ''" @click="lockScope = 'all'">Every hand</button>
                       <button :class="lockScope === 'cell' ? 'seg-on' : ''" :disabled="selectedCell === null" :title="selectedCell === null ? 'Click a square in the chart first' : ''" @click="lockScope = 'cell'">Only {{ selectedCell !== null ? cellName(selectedCell) : "the square I click" }}</button>
@@ -228,18 +209,32 @@
                       <button class="btn-quiet" :disabled="lockTotal !== 100" @click="addLock">Add this lock</button>
                       <span class="text-xs" :class="lockTotal === 100 ? 'text-muted' : 'text-danger font-bold'">Total {{ lockTotal }}%{{ lockTotal === 100 ? "" : " (must be 100)" }}</span>
                     </div>
-                    <ul v-if="manualLocks.length" class="mt-3 space-y-1">
-                      <li v-for="(l, i) in manualLocks" :key="i" class="flex items-start justify-between gap-2 border-t border-rule pt-1">
-                        <span>{{ l.label }}</span>
-                        <button class="text-xs text-danger underline shrink-0" @click="removeLock(i)">Remove</button>
-                      </li>
-                    </ul>
-                    <div v-if="manualLocks.length || lockStale" class="mt-3">
-                      <button class="btn-solve !w-auto px-5 !py-2" :disabled="relocking || !manualLocks.length" @click="relockNow">{{ relocking ? `Solving again… ${iter} of ${maxIter}` : `Solve again with ${manualLocks.length} lock${manualLocks.length === 1 ? "" : "s"}` }}</button>
+                    <div v-if="manualLocks.length || habitInSolve" class="mt-3 border-t border-rule pt-2">
+                      <div class="flex items-center justify-between gap-2">
+                        <h4 class="font-bold">What the next solve uses</h4>
+                        <button v-if="manualLocks.length" class="text-xs text-danger underline" :disabled="relocking" @click="removeAllLocks">Remove all locks</button>
+                      </div>
+                      <label v-if="habitInSolve" class="flex items-start gap-2 mt-1.5">
+                        <input v-model="habitOn" type="checkbox" class="mt-1 rounded text-felt" :disabled="relocking" @change="locksChanged" />
+                        <span><b>The habit from the first solve</b> ({{ leakSummary.toLowerCase() }}). <span class="hint">Untick to see your locks on their own, against otherwise balanced play.</span></span>
+                      </label>
+                      <ul class="mt-1 space-y-1">
+                        <li v-for="(l, i) in manualLocks" :key="i" class="flex items-start gap-2 border-t border-rule pt-1" :class="l.off ? 'opacity-60' : ''">
+                          <input type="checkbox" class="mt-1 rounded text-felt" :checked="!l.off" :disabled="relocking" :aria-label="`Use this lock: ${l.label}`" :title="l.off ? 'Off: kept in the list but left out of the next solve' : 'On: used in the next solve'" @change="toggleLock(i)" />
+                          <span class="flex-1" :class="l.off ? 'line-through' : ''">{{ l.label }}</span>
+                          <button class="text-xs text-felt underline shrink-0" title="Go to this decision with the lock's percentages filled in, to change them" @click="editLock(i)">Change</button>
+                          <button class="text-xs text-danger underline shrink-0" :disabled="relocking" @click="removeLock(i)">Remove</button>
+                        </li>
+                      </ul>
+                    </div>
+                    <div v-if="manualLocks.length || lockStale || habitInSolve" class="mt-3">
+                      <button v-if="lockStale || !summary?.locked" class="btn-solve !w-auto px-5 !py-2" :disabled="relocking || (!activeLocks.length && !(habitInSolve && habitOn))" @click="relockNow">{{ relocking ? `Solving again… ${iter} of ${maxIter}` : relockText }}</button>
                       <button v-if="relocking" class="ml-2 text-xs underline" @click="cancel">Stop</button>
-                      <p v-if="lockStale && !relocking" class="hint mt-1">The locks changed since the last solve. Solve again to see their effect.</p>
+                      <p v-if="lockStale && !relocking" class="hint fact mt-1">The locks changed since the last solve. Solve again to see their effect.</p>
+                      <p v-else-if="!relocking && summary?.locked" class="hint fact mt-1">The solve on screen uses {{ solvedWith || 'the habit' }}. Switch between it and the normal strategy with the buttons above the line.</p>
                       <p v-if="lockError" class="text-sm font-bold text-danger mt-1">{{ lockError }}</p>
                     </div>
+                    <p v-if="lockNote" class="text-sm font-bold text-felt mt-2" role="status">{{ lockNote }}</p>
                     <div v-if="lockRuns.length" class="mt-4 border-t border-rule pt-3">
                       <h4 class="font-bold">Lock sets solved so far</h4>
                       <p class="hint">Each row is one solve with a set of locks. The play shown is at the decision that was on screen when that solve finished. Only the newest solve can be browsed; “Use again” brings a set's locks back so it can be solved again.</p>
@@ -261,63 +256,51 @@
                     </div>
                   </div>
                 </details>
-
-                <div class="mt-5 flex items-center justify-between gap-2 flex-wrap">
-                  <h3 class="text-sm font-bold">{{ actorName }}'s hands</h3>
-                  <ChartMode v-model="chartMode" />
-                  <ul class="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted" aria-label="Colour key">
-                    <li v-for="(a, i) in node.actions" :key="i" class="flex items-center gap-1">
-                      <span class="w-2.5 h-2.5 rounded-sm" :style="{ background: colors[i] }"></span>{{ shortAction(i) }}
-                    </li>
-                    <li class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-paper border border-rule"></span>not in range</li>
-                  </ul>
-                </div>
-                <div class="mt-2">
-                  <HandGrid :grid="node.grid" :colors="colors" :actions="node.actions.map((_x, a) => shortAction(a))" :selected="selectedCell" :mine="myCell" :marks="suitMarks" :mode="chartMode" :fmt-ev="fmt" :lit="typeLit ?? undefined" @select="selectCell" />
-                  <p class="hint mt-1.5">The fill height shows how much of each hand is still in the range here. A sliver means that hand rarely reaches this point. A dot in the corner marks squares where the suits play differently; click one to see each suit.</p>
-                </div>
-                <details v-if="otherGrid" class="mt-3 rounded-lg border border-rule px-3 py-2" :open="otherOn" @toggle="setOther(($event.target as HTMLDetailsElement).open)">
-                  <summary class="cursor-pointer font-bold text-sm">What {{ node.player === 0 ? built.ipName : built.oopName }} holds here</summary>
-                  <div v-if="otherOn" class="mt-2 max-w-sm">
-                    <HandGrid :grid="otherGrid" :colors="['#8792a8']" :selected="null" :mode="chartMode" :fmt-ev="fmt" />
-                    <p class="hint mt-1.5">The other player's range at this point: {{ Math.round(otherCombos) }} hands, winning {{ Math.round(node.equity[1 - node.player] * 100) }}% against the range above. The fill height is how much of each hand is left; the chart buttons above switch both charts.</p>
-                  </div>
-                </details>
-              </template>
-
-              <template v-else-if="node.kind === 'chance'">
-                <h2 class="font-display font-extrabold text-xl">Deal the {{ node.board.length === 3 ? 'turn' : 'river' }}</h2>
-                <p class="text-sm text-muted mt-1">Pick the card that came. Pot {{ fmt(node.pot) }}.<template v-if="fromFile && node.board.length === 3"> This is a library file: the turn you pick is solved here first, usually in a few seconds.</template></p>
-                <p v-if="turnBusy" class="text-sm font-bold text-felt mt-2" role="status">Solving the {{ turnBusy }} turn… {{ iter }} steps<template v-if="expl < 100">, within {{ expl.toFixed(2) }}% of the pot</template> <button class="ml-2 text-xs underline" @click="cancel">Stop</button></p>
-                <p v-if="turnError" class="text-sm font-bold text-danger mt-2">{{ turnError }}</p>
-                <div class="mt-4 inline-grid gap-1" style="grid-template-columns: repeat(13, 2.25rem)">
-                  <template v-for="s in [3, 2, 1, 0]" :key="s">
-                    <button
-                      v-for="r in RANKS_DESC"
-                      :key="r * 4 + s"
-                      class="deck-btn"
-                      :class="suitColor(r * 4 + s)"
-                      :disabled="!dealable.has(r * 4 + s)"
-                      @click="play(r * 4 + s, cardLabel(r * 4 + s))"
-                    >
-                      {{ cardLabel(r * 4 + s) }}
-                    </button>
-                  </template>
-                </div>
-                <h3 class="font-bold mt-5">Which cards matter</h3>
-                <CardReport class="mt-2" :cards="node.cards" :names="[built.oopName, built.ipName]" :hero="heroIdx" :street="node.board.length === 3 ? 'turn' : 'river'" :reset-key="view + ':' + history.join(',')" :load="loadCard" @pick="play($event, cardLabel($event))" />
-              </template>
-
-              <template v-else>
-                <h2 class="font-display font-extrabold text-xl">Hand over</h2>
-                <p class="text-muted mt-1">{{ terminalText }}</p>
-                <button class="btn-quiet mt-3" @click="goTo(crumbs.length - 1)">Back one step</button>
-              </template>
+              </div>
             </div>
-          </div>
 
-          <!-- side panels -->
-          <div class="col-span-5 min-[1500px]:col-span-7 space-y-4 min-[1500px]:space-y-0 min-[1500px]:columns-2 min-[1500px]:gap-4 [&>*]:break-inside-avoid min-[1500px]:[&>*]:mb-4">
+            <!-- right: everything else, one tab at a time -->
+            <div class="res-col">
+              <div class="tabs" role="tablist" aria-label="More about this decision">
+                <button v-for="t in sideTabs" :key="t.id" role="tab" :aria-selected="sideTab === t.id" :class="sideTab === t.id ? 'tab-on' : ''" @click="sideTab = t.id">{{ t.label }}</button>
+              </div>
+              <div v-show="sideTab === 'overview'" class="space-y-3 mt-3">
+        <div v-if="!introDismissed" class="explain bg-surface border border-rule rounded-xl p-4 flex gap-4">
+          <div class="text-sm leading-relaxed max-w-[90ch]">
+            <b>How to read this.</b> Each decision shows what the player does and how often. Click an action to follow
+            that line; click a turn or river card when one is dealt. The chart colours every starting hand by what it
+            does here — split colours mean the solver mixes. Type your own hand under <b>Your hand</b> to see exactly what
+            to do with it at each step.
+          </div>
+          <button class="btn-quiet self-start shrink-0" @click="dismissIntro">Got it</button>
+        </div>
+        <div>
+          <button class="text-xs text-muted underline" :aria-expanded="tableOn" @click="toggleTable">{{ tableOn ? "Hide the table" : "Show the table" }}</button>
+          <TableView v-if="tableOn" class="mt-1" :board="node.board" :pot="node.pot" :bets="node.bets" :stack="node.stack" :acting="node.kind === 'player' ? node.player : -1" :names="[built.oopName, built.ipName]" :hero="heroIdx" :hero-hand="lastHeroHand" :ev="node.ev" :equity="node.equity" :fmt="fmt" />
+        </div>
+        <div v-if="summary?.icm" class="rounded-xl border border-felt bg-felt-light p-3 text-sm">
+          <b>Solved for prize money.</b>
+          After this spot you hold <b>{{ summary.icm.base_share[heroIdx].toFixed(2) }}%</b> of the prize pool on average<template v-if="summary.locked"> (<b>{{ summary.icm.locked_share[heroIdx].toFixed(2) }}%</b> {{ manualLocks.length ? "with the locks in place" : "against this player" }})</template>,
+          against {{ summary.icm.split[heroIdx].toFixed(2) }}% if the pot were split and {{ summary.icm.give_up[heroIdx].toFixed(2) }}% if you gave it up now.
+          Amounts won and lost on this screen are prize money in chip-sized units, so the two players' shares of the pot add up to less than the pot: the players sitting out gain when you two clash.
+        </div>
+                <div v-if="summary?.locked" class="rounded-xl border border-mine bg-mine-light p-3">
+          <p v-if="summary.turn_lock" class="text-sm">
+            The locks sit on the {{ cardName(summary.turn_lock.card) }} turn, which was solved again with them in {{ summary.turn_lock.secs < 10 ? summary.turn_lock.secs.toFixed(1) : Math.round(summary.turn_lock.secs) }}s. When that turn comes, with {{ fmt(summary.turn_lock.pot) }} in the pot,
+            you win on average <b>{{ fmt(r1(summary.turn_lock.base_ev[heroIdx])) }}</b> normally and <b>{{ fmt(r1(summary.turn_lock.locked_ev[heroIdx])) }}</b> with the locks in place —
+            <b :class="evGain >= 0 ? 'text-felt' : 'text-danger'">{{ evGain >= 0 ? '+' : '' }}{{ fmt(r1(evGain)) }}</b> each time, if they really play the way you locked.
+            <template v-if="Math.abs(evGain) < turnLockNoise"> That is inside what the two solves can tell apart (about {{ fmt(r1(turnLockNoise)) }}), so read it as no real change in value.</template>
+            The flop comes from the file and stays as it was, so this shows how to answer the lock from the turn on, not how the flop would change.
+          </p>
+          <p v-else class="text-sm">
+            You win on average <b>{{ fmt(summary.base_ev[heroIdx]) }}</b> of this {{ fmt(built.pot) }} pot normally, and
+            <b>{{ fmt(summary.locked_ev[heroIdx]) }}</b> {{ manualLocks.length ? "with the locks in place" : "against this player" }} —
+            <b :class="evGain >= 0 ? 'text-felt' : 'text-danger'">{{ evGain >= 0 ? '+' : '' }}{{ fmt(evGain) }}</b> a hand,
+            {{ manualLocks.length ? "if they really play the way you locked." : "if the habit is as strong as you set it." }} Real players are less consistent, so trust the direction of each
+            change more than its size.
+          </p>
+                </div>
+                <p v-if="pickedText" class="text-sm text-muted">{{ pickedText }}</p>
             <section class="panel border-mine">
               <h3 class="font-bold">Your hand</h3>
               <div class="flex items-center gap-2 mt-2">
@@ -389,22 +372,6 @@
               </template>
             </section>
 
-            <section v-if="node.curves && node.curves.length" class="panel">
-              <h3 class="font-bold">Who has the stronger range</h3>
-              <EquityGraph class="mt-2" :curves="node.curves" :names="[built.oopName, built.ipName]" />
-            </section>
-
-            <section v-if="node.kind === 'player'" class="panel">
-              <h3 class="font-bold">{{ actorName }}'s play by type of hand</h3>
-              <p class="text-xs text-muted mt-1">Click types to show only those hands in the chart and in the list of every hand. Ctrl-click (or Shift-click) a type to hide it. <button v-if="typeOn" class="underline text-felt font-bold" @click="typePick = {}">Show all hands</button></p>
-              <HandTypes class="mt-2" :combos="node.combos" :board="node.board" :actions="node.actions.map((_x, a) => shortAction(a))" :colors="colors" :picked="typePick" @pick="typePick = $event" />
-            </section>
-
-            <section v-if="node.kind === 'player' && node.actions.some((a) => /^(Bet|Raise|All-in)/.test(a))" class="panel">
-              <h3 class="font-bold">Blockers</h3>
-              <Blockers class="mt-2" :actor="actorName" :opp="node.player === 0 ? built.ipName : built.oopName" :board="node.board" :actions="node.actions" :labels="node.actions.map((_x, a) => actionLabel(a))" :freqs="node.action_freqs" :combos="node.combos" :reset-key="view + ':' + history.join(',') + ':' + node.action_freqs.map((f) => f.toFixed(2)).join()" :load="loadReply" />
-            </section>
-
             <section v-if="node.kind === 'player'" class="panel">
               <h3 class="font-bold">By hand strength</h3>
               <p class="text-xs text-muted">Strength = chance to win at showdown against the other player's range right now.</p>
@@ -426,18 +393,75 @@
                 <button class="btn-quiet" @click="copyText(takeaway)">{{ copied ? 'Copied' : 'Copy' }}</button>
               </div>
             </section>
-          </div>
-        </div>
+              </div>
+              <div v-show="sideTab === 'ranges'" class="space-y-3 mt-3">
+            <section v-if="node.curves && node.curves.length" class="panel">
+              <h3 class="font-bold">Who has the stronger range</h3>
+              <EquityGraph class="mt-2" :curves="node.curves" :names="[built.oopName, built.ipName]" />
+            </section>
 
-        <!-- every exact hand, full width so all the columns fit -->
-        <section v-if="node.kind === 'player' && node.combos.length" class="panel mt-4">
+            <section v-if="node.kind === 'player'" class="panel">
+              <h3 class="font-bold">{{ actorName }}'s play by type of hand</h3>
+              <p class="text-xs text-muted mt-1">Click types to show only those hands in the chart and in the list of every hand. Ctrl-click (or Shift-click) a type to hide it. <button v-if="typeOn" class="underline text-felt font-bold" @click="typePick = {}">Show all hands</button></p>
+              <HandTypes class="mt-2" :combos="node.combos" :board="node.board" :actions="node.actions.map((_x, a) => shortAction(a))" :colors="colors" :picked="typePick" @pick="typePick = $event" />
+            </section>
+
+            <section v-if="node.kind === 'player' && node.actions.some((a) => /^(Bet|Raise|All-in)/.test(a))" class="panel">
+              <h3 class="font-bold">Blockers</h3>
+              <Blockers class="mt-2" :actor="actorName" :opp="node.player === 0 ? built.ipName : built.oopName" :board="node.board" :actions="node.actions" :labels="node.actions.map((_x, a) => actionLabel(a))" :freqs="node.action_freqs" :combos="node.combos" :reset-key="view + ':' + history.join(',') + ':' + node.action_freqs.map((f) => f.toFixed(2)).join()" :load="loadReply" />
+            </section>
+                <p v-if="node.kind !== 'player' && !(node.curves && node.curves.length)" class="text-sm text-muted">Range details show at a decision. Pick a card or go back a step.</p>
+              </div>
+              <div v-show="sideTab === 'hands'" class="mt-3">
+        <section v-if="node.kind === 'player' && node.combos.length" class="panel">
           <h3 class="font-bold">Every hand {{ actorName }} can hold</h3>
           <HandsTable class="mt-2" :combos="node.combos" :actions="node.actions.map((_x, a) => shortAction(a))" :colors="colors" :pot="node.pot" :selected="selectedCell" :fmt-ev="fmt" :only="typeHands" @select="selectCell" />
-          <p v-if="typeOn" class="hint mt-1">{{ typeText }} <button class="underline text-felt font-bold" @click="typePick = {}">Show all hands</button></p>
+          <p v-if="typeOn" class="hint fact mt-1">{{ typeText }} <button class="underline text-felt font-bold" @click="typePick = {}">Show all hands</button></p>
         </section>
+                <p v-if="!(node.kind === 'player' && node.combos.length)" class="text-sm text-muted">The list of every hand shows at a decision. Pick a card or go back a step.</p>
+              </div>
+              <div v-if="sideTab === 'review'" class="mt-3">
+        <div v-if="review || reviewError" class="bg-surface border border-rule rounded-xl p-4">
+          <h2 class="font-display font-extrabold text-lg">Your hand, decision by decision</h2>
+          <p v-if="reviewError" class="text-sm font-bold text-danger mt-1">{{ reviewError }}</p>
+          <template v-if="review">
+            <p class="hint fact mt-1">
+              Each of your decisions after the flop, priced for {{ lastHeroHand }} against the normal solve. "Gave up" is how much less the action you took is worth than the best one, on average.
+              <template v-if="reviewRows.length"> In total: <b :class="review.total_loss > 0.02 * built.pot ? 'text-danger' : ''">{{ fmt(Math.round(review.total_loss * 10) / 10) }}</b>.</template>
+            </p>
+            <div class="overflow-x-auto">
+              <table v-if="reviewRows.length" class="w-full text-sm mt-3">
+                <thead><tr class="text-left text-xs text-muted border-b border-rule"><th class="py-1 pr-3 font-normal">Where</th><th class="py-1 pr-3 font-normal">You</th><th class="py-1 pr-3 font-normal">The solve with this hand</th><th class="py-1 pr-3 font-normal text-right">Gave up</th><th class="py-1 font-normal">Reading</th><th></th></tr></thead>
+                <tbody>
+                  <tr v-for="x in reviewRows" :key="x.i" class="border-b border-rule align-top">
+                    <td class="py-1.5 pr-3 whitespace-nowrap"><span class="capitalize font-bold">{{ x.r.street }}</span> <span class="text-muted">· pot {{ fmt(x.r.pot) }}</span></td>
+                    <td class="py-1.5 pr-3">
+                      <b>{{ reviewAction(x.r, x.r.chosen) }}</b>
+                      <div v-if="x.r.played_as" class="text-xs text-muted">you made it {{ fmt(Number(x.r.played_as.split(" to ")[1])) }}; this is the closest size in the solve</div>
+                    </td>
+                    <td class="py-1.5 pr-3">
+                      <span v-for="(f, a) in x.r.freqs" :key="a" class="inline-block mr-3 whitespace-nowrap" :class="a === x.r.best ? 'font-bold' : ''">{{ reviewAction(x.r, a) }} {{ pct(f) }} <span class="text-muted font-normal">({{ fmt(Math.round(x.r.evs[a] * 10) / 10) }})</span></span>
+                    </td>
+                    <td class="py-1.5 pr-3 text-right tabular-nums font-bold" :class="x.r.loss >= 0.05 * x.r.pot ? 'text-danger' : ''">{{ x.r.loss <= 0.005 * x.r.pot ? "–" : fmt(Math.round(x.r.loss * 10) / 10) }}</td>
+                    <td class="py-1.5 pr-3">{{ reviewVerdict(x.r) }}</td>
+                    <td class="py-1.5 text-right"><button class="text-xs text-felt underline font-bold whitespace-nowrap" @click="showReviewRow(x.r)">Show</button></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <p v-for="(n, i) in reviewSizeNotes" :key="'n' + i" class="hint fact mt-2">{{ n }}</p>
+            <p v-if="!reviewRows.length && !review.stopped" class="text-sm mt-2">You had no decisions after the flop in this hand.</p>
+            <p v-if="review.stopped" class="text-sm mt-2"><b>The review stops {{ reviewRows.length ? "there" : "before your first decision" }}.</b> {{ review.stopped }}</p>
+            <p class="hint mt-2">Figures in brackets are what each action is worth with this exact hand. A mixed strategy means the actions are worth about the same, so "fine" covers anything the solve does a fair share of the time.</p>
+          </template>
+        </div>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
 
-      <div v-if="error" class="mt-6 bg-danger/10 border border-danger/40 text-danger rounded-lg p-3" role="alert">{{ error }}</div>
+      <div v-if="error" class="shrink-0 mt-2 bg-danger/10 border border-danger/40 text-danger rounded-lg p-3" role="alert">{{ error }}</div>
     </div>
 
     <!-- notebook drawer -->
@@ -486,7 +510,7 @@ import {
   RANK_CHARS, SUIT_CHARS, SUIT_SYMBOL, SUIT_COLOR, randomFlop, type ScenarioResult,
 } from "../../guided/data";
 import * as api from "../../guided/api";
-import { memory, releaseSolve, startMemoryWatch, gb } from "../../guided/memory";
+import { memory, releaseSolve, startMemoryWatch, gb, fit, slowText, noFitText } from "../../guided/memory";
 import { actionColors, describeNode, compareNodes, pct } from "../../guided/coach";
 
 const RANKS_DESC = [12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0];
@@ -501,10 +525,10 @@ const opponent = ref("rec");
 const openSize = ref(15);
 const stackIn = ref(200);
 const board = ref<number[]>([47, 22, 1]); // Ks 7h 2d
-const sizingId = ref("clp");
+const sizingId = ref("simple");
 const accuracyId = ref("study");
 const exploitOn = ref(false);
-const profileId = ref("austin");
+const profileId = ref("loose_rec");
 const leakOn = reactive<Record<string, boolean>>({});
 const leakStrength = reactive<Record<string, number>>({});
 LEAKS.forEach((l) => { leakOn[l.id] = false; leakStrength[l.id] = 0.6; });
@@ -527,7 +551,7 @@ const pickScenario = (id: string) => {
   const s = scenario.value;
   if (!s.seats.includes(seat.value)) seat.value = s.seats[s.seats.length - 1];
   if (s.format === "hu") { stackIn.value = 25; sizingId.value = "hu"; }
-  else { if (stackIn.value < 40) stackIn.value = 200; if (sizingId.value === "hu") sizingId.value = "clp"; }
+  else { if (stackIn.value < 40) stackIn.value = 200; if (sizingId.value === "hu") sizingId.value = "simple"; }
 };
 const seatLabel = (s: string) => SEAT_LABEL[s] ?? (s === "BB" ? "Big blind" : s);
 /** chips per big blind in the spot on screen: 10 for spots set up here, 100 for library files made by the headless program */
@@ -560,21 +584,22 @@ const pickedText = computed(() => {
   return `Bet sizes on the ${p.street} were picked for this spot: ${who}. A rough first solve (${secs(p.secs)}) tried ${SIZES_TRIED.join(", ")}% and these were used most${dropped.length ? `; left out: ${p.street === "flop" ? `${built.value.oopName} ${used(0) || "none"}; ${built.value.ipName} ${used(1) || "none"}` : dropped.join("; ")}` : ""}.`;
 });
 /** Memory a spot from the spot builder needs, without touching what is on this screen. */
-async function previewCustom(p: Custom2): Promise<{ text: string; problem: string }> {
+async function previewCustom(p: Custom2): Promise<{ text: string; problem: string; slow?: string }> {
   const sp = { ...specCore.value, oop_range: p.res.oopRange, ip_range: p.res.ipRange, board: p.board.map((c) => RANK_CHARS[c >> 2] + SUIT_CHARS[c & 3]).join(""), pot: p.res.pot, stack: p.res.stack, leaks: [], ...p.overrides } as api.StudySpec;
   try {
     const [mb] = await api.studyMemory(sp);
     const need = p.profile ? mb * 2 : mb;
     const size = (x: number) => (x >= 1024 ? (x / 1024).toFixed(1) + " GB" : x.toFixed(0) + " MB");
     const free = freeMb.value;
-    const problem = free && mb > free * 0.85 ? `This needs about ${size(mb)} of memory but only ${size(free)} is free right now. Use fewer bet sizes, or close other programs.` : "";
-    return { text: `Every turn and river card. About ${size(need)} of memory${free ? `, ${size(free)} free` : ""}. Usually seconds to a few minutes${p.profile ? ", twice over for the habit" : ""}.`, problem };
+    const how = fit(mb, free);
+    const problem = how === "no" ? noFitText(mb) : "";
+    return { text: `Every turn and river card. About ${size(need)} of memory${free ? `, ${size(free)} free` : ""}. Usually seconds to a few minutes${p.profile ? ", twice over for the habit" : ""}.`, problem, slow: how === "slow" ? slowText(mb, free) : "" };
   } catch (e) { return { text: "", problem: String((e as Error).message ?? e) }; }
 }
 /** Takes a spot from the spot builder and solves it. Resolves when the solve is over. */
 async function loadCustom(p: Custom2): Promise<{ ok: boolean; error: string }> {
   fromFile.value = false; chipsPerBb.value = p.chips && p.format === "hu" ? p.chips : 10; turnNote.value = null;
-  lastPayload = p; manualLocks.value = []; lockStale.value = false; savedId.value = ""; lockRuns.value = [];
+  lastPayload = p; manualLocks.value = []; lockStale.value = false; habitOn.value = true; lockNote.value = ""; savedId.value = ""; lockRuns.value = [];
   custom.value = { res: p.res, format: p.format }; override.value = p.overrides; board.value = [...p.board];
   autoSizes.value = !!p.autoSizes; picked.value = null;
   if (p.profile) applyProfile(p.profile); else exploitOn.value = false;
@@ -638,7 +663,7 @@ const chartMode = ref<"strategy" | "ev" | "equity">("strategy");
 const manualLocks = ref<api.ManualLock[]>([]);
 const lockOpen = ref(false); const lockScope = ref<"all" | "cell">("all"); const lockPct = ref<number[]>([]);
 const lockStale = ref(false); const relocking = ref(false); const lockError = ref("");
-const lockedLabel = computed(() => (manualLocks.value.length && summary.value?.locked_nodes ? (leakList.value.length ? "Vs habit and your locks" : "With your locks") : "Vs " + leakSummary.value.toLowerCase()));
+const lockedLabel = computed(() => (manualLocks.value.length && summary.value?.locked_nodes ? (habitInSolve.value && habitOn.value ? "Vs habit and your locks" : "With your locks") : "Vs " + leakSummary.value.toLowerCase()));
 const lockTotal = computed(() => lockPct.value.reduce((a, v) => a + (Number(v) || 0), 0));
 function fillLock() {
   const v = node.value; if (!v || v.kind !== "player") return;
@@ -656,16 +681,61 @@ function addLock() {
   const where = crumbs.value.length ? crumbs.value.join(" › ") : "First decision";
   manualLocks.value = [...manualLocks.value.filter((l) => !(l.history.join() === history.value.join() && l.cells.join() === (cell === null ? "" : String(cell)))),
     { history: [...history.value], cells: cell === null ? [] : [cell], freqs: lockPct.value.map((p) => (Number(p) || 0) / 100), label: `${where}: ${v.player === 0 ? built.value.oopName : built.value.ipName} with ${cell === null ? "every hand" : cellName(cell)}: ${what}` }];
-  lockStale.value = true; savedId.value = "";
+  lockStale.value = true; savedId.value = ""; lockNote.value = "";
 }
-const removeLock = (i: number) => { manualLocks.value = manualLocks.value.filter((_l, j) => j !== i); lockStale.value = true; };
+// Each lock can be switched off without losing it; the habit from the first solve has its own switch.
+const habitOn = ref(true);
+const habitInSolve = computed(() => leakList.value.length > 0 && !fromFile.value);
+const activeLocks = computed(() => manualLocks.value.filter((l) => !l.off));
+const lockNote = ref("");
+const solvedWith = ref("");
+const relockText = computed(() => {
+  const n = activeLocks.value.length; const hab = habitInSolve.value && habitOn.value;
+  if (!n) return hab ? "Solve again with the habit only" : "Solve again";
+  return `Solve again with ${n} lock${n === 1 ? "" : "s"}${hab ? " and the habit" : ""}`;
+});
+/** After any change to the set: with nothing left to lock there is nothing to solve, so the normal solve comes straight back. */
+async function locksChanged() {
+  lockNote.value = ""; lockError.value = "";
+  if (!activeLocks.value.length && !(habitInSolve.value && habitOn.value)) {
+    lockStale.value = false;
+    if (summary.value?.locked) await revertLocks();
+    return;
+  }
+  lockStale.value = true;
+}
+async function revertLocks() {
+  try {
+    const s = await api.studyRelock({ ...spec.value, leaks: [] }, []);
+    summary.value = { ...s, error: null }; view.value = "base"; compareOn.value = false; savedId.value = "";
+    lockNote.value = "No locks are in use, so the normal solve is back on screen.";
+    await load();
+  } catch (e) { lockError.value = String((e as Error).message ?? e); }
+}
+const removeLock = (i: number) => { manualLocks.value = manualLocks.value.filter((_l, j) => j !== i); return locksChanged(); };
+const removeAllLocks = () => { manualLocks.value = []; return locksChanged(); };
+const toggleLock = (i: number) => { manualLocks.value = manualLocks.value.map((l, j) => (j === i ? { ...l, off: !l.off } : l)); return locksChanged(); };
+/** Goes to a lock's decision and fills the boxes with its percentages, ready to change and add again. */
+async function editLock(i: number) {
+  const l = manualLocks.value[i]; if (!l) return;
+  await jumpTo(l.history);
+  await nextTick();
+  if (l.cells.length === 1) { selectedCell.value = l.cells[0]; lockScope.value = "cell"; } else lockScope.value = "all";
+  lockOpen.value = true;
+  await nextTick();
+  lockPct.value = l.freqs.map((f) => Math.round(f * 100));
+}
 async function relockNow() {
-  relocking.value = true; lockError.value = ""; iter.value = 0;
+  relocking.value = true; lockError.value = ""; lockNote.value = ""; iter.value = 0;
+  const useHabit = habitInSolve.value && habitOn.value; const locks = activeLocks.value;
   const t = window.setInterval(async () => { try { const [, it, mx] = await api.studyProgress(); iter.value = it; maxIter.value = mx || 1; } catch { /* ignore */ } }, 500);
   try {
-    const s = await api.studyRelock(spec.value, manualLocks.value);
+    const s = await api.studyRelock(useHabit ? spec.value : { ...spec.value, leaks: [] }, locks);
     if (s.error) { lockError.value = s.error === "Solve cancelled" ? "Stopped. The normal solve is still here." : s.error; summary.value = { ...s, error: null }; view.value = "base"; }
-    else { summary.value = s; view.value = "locked"; compareOn.value = true; lockStale.value = false; savedId.value = ""; }
+    else {
+      summary.value = s; view.value = "locked"; compareOn.value = true; lockStale.value = false; savedId.value = "";
+      solvedWith.value = [locks.length ? `${locks.length} lock${locks.length === 1 ? "" : "s"}` : "", useHabit ? "the habit" : ""].filter(Boolean).join(" and ");
+    }
     await load();
     if (!s.error) keepRun();
   } catch (e) { lockError.value = String((e as Error).message ?? e); }
@@ -678,8 +748,8 @@ function keepRun() {
   const s = summary.value; const v = node.value; if (!s?.locked) return;
   const c = compareNode.value;
   const acts = v && v.kind === "player" ? v.actions.map((_a, i) => ({ name: shortAction(i), f: v.action_freqs[i] ?? 0, base: c && c.kind === "player" ? c.action_freqs[i] ?? 0 : 0 })) : [];
-  const key = JSON.stringify(manualLocks.value.map((l) => [l.history, l.cells, l.freqs]));
-  const run: LockRun = { locks: manualLocks.value.map((l) => ({ ...l })), ev: s.turn_lock ? r1(s.turn_lock.locked_ev[heroIdx.value]) : s.locked_ev[heroIdx.value], baseEv: s.turn_lock ? r1(s.turn_lock.base_ev[heroIdx.value]) : s.base_ev[heroIdx.value], where: crumbs.value.length ? crumbs.value.join(" › ") : "First decision", who: v && v.kind === "player" ? (v.player === 0 ? built.value.oopName : built.value.ipName) : "", acts };
+  const key = JSON.stringify(activeLocks.value.map((l) => [l.history, l.cells, l.freqs]));
+  const run: LockRun = { locks: activeLocks.value.map((l) => ({ ...l })), ev: s.turn_lock ? r1(s.turn_lock.locked_ev[heroIdx.value]) : s.locked_ev[heroIdx.value], baseEv: s.turn_lock ? r1(s.turn_lock.base_ev[heroIdx.value]) : s.base_ev[heroIdx.value], where: crumbs.value.length ? crumbs.value.join(" › ") : "First decision", who: v && v.kind === "player" ? (v.player === 0 ? built.value.oopName : built.value.ipName) : "", acts };
   lockRuns.value = [...lockRuns.value.filter((r) => JSON.stringify(r.locks.map((l) => [l.history, l.cells, l.freqs])) !== key), run].slice(-8);
 }
 const useRun = (i: number) => { manualLocks.value = lockRuns.value[i].locks.map((l) => ({ ...l })); lockStale.value = true; };
@@ -691,7 +761,7 @@ function openSave() { saveName.value = `${built.value.description} · ${boardTex
 async function saveNow() {
   if (!lastPayload) { saveError.value = "Only spots set up in Study a spot can be saved."; return; }
   saveBusy.value = true; saveError.value = "";
-  try { const e = await api.librarySaveTwo(saveName.value, { payload: lastPayload, locks: lockStale.value ? [] : manualLocks.value, board: boardStr.value }); savedId.value = e.id; saveOpen.value = false; }
+  try { const e = await api.librarySaveTwo(saveName.value, { payload: lastPayload, locks: lockStale.value ? [] : activeLocks.value, board: boardStr.value }); savedId.value = e.id; saveOpen.value = false; }
   catch (e) { saveError.value = String((e as Error).message ?? e); }
   finally { saveBusy.value = false; }
 }
@@ -780,6 +850,8 @@ const boardCards = computed(() =>
 
 const applyProfile = (id: string) => {
   exploitOn.value = true;
+  // a preset name this version does not know (from a file saved by an older one) falls back to the first preset
+  if (id !== "custom" && !PROFILES.some((x) => x.id === id)) id = PROFILES[0].id;
   profileId.value = id;
   if (id === "custom") return;
   const p = PROFILES.find((x) => x.id === id)!;
@@ -807,8 +879,9 @@ const lowMemory = computed(() => leakList.value.length > 0 && (forceSaver.value 
 const memNeeded = computed(() => (lowMemory.value ? memLow.value : memMb.value));
 const setupError = computed(() => {
   if (exploitOn.value && leakList.value.length === 0) return "Tick at least one habit, or choose “No habit”.";
-  if (freeMb.value && memNeeded.value > freeMb.value * 0.85)
-    return `This needs about ${(memNeeded.value / 1024).toFixed(1)} GB of memory but only ${(freeMb.value / 1024).toFixed(1)} GB of your ${gb(memory.totalMb)} is free right now. Choose “One size per street”, a smaller stack or fewer habits, or close other programs; the figure updates by itself.`;
+  const how = fit(memNeeded.value, freeMb.value);
+  if (how === "no") return noFitText(memNeeded.value);
+  if (how === "slow" && !memory.allowSlow) return slowText(memNeeded.value, freeMb.value) + " Tick “Solve anyway” on the Study a spot page to start it.";
   return "";
 });
 
@@ -956,6 +1029,20 @@ const goTo = async (n: number) => {
   selectedCell.value = null;
   await load();
 };
+/** Walks the line `h` from the start, in the solve on screen. */
+async function jumpTo(h: number[]) {
+  await goTo(0);
+  for (const x of h) { const v = node.value; if (!v || v.kind === "terminal") break; await play(x, v.kind === "player" ? actionLabel(x) : cardLabel(x)); }
+}
+// the right-hand column shows one group of panels at a time
+type SideTab = "overview" | "ranges" | "hands" | "review";
+const sideTab = ref<SideTab>("overview");
+const sideTabs = computed<{ id: SideTab; label: string }[]>(() => [
+  { id: "overview", label: "Overview" }, { id: "ranges", label: "Range details" }, { id: "hands", label: "Every hand" },
+  ...(review.value || reviewError.value ? [{ id: "review" as SideTab, label: "Your hand, decision by decision" }] : []),
+]);
+watch(() => !!(review.value || reviewError.value), (on) => { sideTab.value = on ? "review" : sideTab.value === "review" ? "overview" : sideTab.value; });
+watch(selectedCell, (c) => { if (c !== null && sideTab.value === "ranges") sideTab.value = "overview"; });
 // keyboard movement through the line (results page only, and never while typing in a field)
 const kbd = ref(-1);
 watch(node, () => { kbd.value = -1; });
@@ -1237,7 +1324,6 @@ const downloadNotebook = () => {
 .input { @apply rounded-md border-rule text-sm font-normal focus:border-felt focus:ring-felt; }
 .hint { @apply text-sm text-muted; }
 .deck-btn { @apply h-9 rounded-md border border-rule bg-surface text-sm font-bold font-display hover:border-felt disabled:opacity-25 disabled:hover:border-rule; }
-.deck-on { @apply !bg-ink !text-white border-ink; }
 .stat { @apply rounded-lg bg-paper py-2; }
 .stat dt { @apply text-xs text-muted; }
 .stat dd { @apply font-display font-extrabold text-lg tabular-nums; }
@@ -1246,6 +1332,19 @@ const downloadNotebook = () => {
 .btn-quiet { @apply px-3 py-1.5 rounded-md border border-rule bg-surface text-sm font-bold hover:border-felt disabled:opacity-40; }
 .crumb { @apply px-2.5 py-1 rounded-md bg-surface border border-rule hover:border-felt; }
 .panel { @apply bg-surface rounded-xl border border-rule p-4; }
+/* results: the page stays put and each column scrolls by itself */
+.res-grid { display: grid; gap: 1rem; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.res-col { min-height: 0; overflow-y: auto; padding-right: 0.25rem; }
+.res-right { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 1rem; padding-right: 0.25rem; }
+.res-right > .res-col { overflow: visible; flex-shrink: 0; padding-right: 0; }
+@media (min-width: 1500px) {
+  .res-grid { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); }
+  .res-right-2 { display: grid; grid-template-columns: 440px minmax(0, 1fr); overflow: hidden; padding-right: 0; }
+  .res-right-2 > .res-col { overflow-y: auto; height: 100%; padding-right: 0.25rem; }
+}
+.tabs { @apply sticky top-0 z-10 flex flex-wrap gap-1 bg-paper pb-1 border-b border-rule; }
+.tabs > button { @apply px-3 py-1.5 rounded-t-lg text-sm font-bold text-muted border border-transparent hover:text-ink; }
+.tabs > .tab-on { @apply text-ink bg-surface border-rule border-b-transparent; }
 .action-row { @apply w-full flex items-center gap-3 rounded-lg border border-rule px-3 py-2 hover:border-felt hover:bg-felt-light/40 transition-colors; }
 .action-row.action-row-kbd { @apply border-felt ring-2 ring-felt/40; }
 .seg { @apply inline-flex rounded-lg border border-ink overflow-hidden; }

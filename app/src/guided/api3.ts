@@ -48,7 +48,7 @@ export const mwNode = (which: "base" | "locked", history: number[], ev = true) =
 export const mwResolve = (which: "base" | "locked", history: number[], card: number) => call<Summary3>("mw_resolve", { which, history, card });
 
 /** A strategy fixed by hand at one decision; `cells` empty = every hand. */
-export interface ManualLock3 { history: number[]; cells: number[]; freqs: number[]; label?: string }
+export interface ManualLock3 { history: number[]; cells: number[]; freqs: number[]; label?: string; /** kept in the list but left out of the next solve */ off?: boolean }
 /** Solves again with hand-made locks, reusing the normal solve on screen. */
 export const mwRelock = (locks: ManualLock3[]) => call<Summary3>("mw_relock", { locks: locks.map((l) => ({ history: l.history, cells: l.cells, freqs: l.freqs })) });
 

@@ -1,15 +1,15 @@
 <template>
-  <div class="h-full overflow-y-auto bg-paper text-ink font-body">
-    <div class="max-w-4xl mx-auto px-6 py-6">
+  <div class="h-full overflow-hidden bg-paper text-ink font-body">
+    <div class="max-w-4xl h-full mx-auto px-6 pt-4 pb-3 flex flex-col">
       <h1 class="font-display font-extrabold text-2xl">Library</h1>
-      <p class="text-muted mt-1">Solves you saved from the Result page. They open straight away, without solving again.</p>
+      <p class="explain text-muted mt-1">Solves you saved from the Result page. They open straight away, without solving again.</p>
       <div class="mt-3 flex items-center gap-3 text-sm">
         <label class="btn-quiet cursor-pointer">Add a library file<input type="file" accept=".plib" class="sr-only" @change="addFile" /></label>
         <span class="text-muted">A small file someone shared with you, or one made by the headless program (.plib).</span>
       </div>
       <p v-if="error" class="mt-3 text-sm font-bold text-danger">{{ error }}</p>
       <p v-if="!entries.length && loaded" class="panel mt-5 text-sm">Nothing saved yet. After a solve, press <b>Save to library</b> at the top of the Result page.</p>
-      <ul class="mt-5 space-y-2">
+      <ul class="mt-4 space-y-2 flex-1 min-h-0 overflow-y-auto pr-1">
         <li v-for="e in entries" :key="e.id" class="panel flex items-center gap-4">
           <div class="flex-1 min-w-0">
             <div class="font-bold truncate">{{ e.name }}</div>
@@ -27,7 +27,7 @@
           </template>
         </li>
       </ul>
-      <p v-if="entries.length" class="hint mt-4">{{ size(total) }} used in total. Whole flop solves are large files; delete the ones you no longer need. "Flop only" entries are small.</p>
+      <p v-if="entries.length" class="hint fact mt-4">{{ size(total) }} used in total. Whole flop solves are large files; delete the ones you no longer need. "Flop only" entries are small.</p>
     </div>
   </div>
 </template>

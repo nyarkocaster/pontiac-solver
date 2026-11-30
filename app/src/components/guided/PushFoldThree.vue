@@ -58,7 +58,7 @@
             <div v-if="res.value_before" class="text-xs text-muted tabular-nums">before the hand: {{ res.value_before[i].toFixed(2) }} ({{ signed(res.value[i] - res.value_before[i]) }})</div>
           </div>
         </div>
-        <p v-if="res.value_before" class="hint mt-2">Figures are expected prize money, in the units you typed the prizes in. "Before the hand" is the value of the stack before antes and blinds; the difference is what this seat costs or earns on average.</p>
+        <p v-if="res.value_before" class="hint fact mt-2">Figures are expected prize money, in the units you typed the prizes in. "Before the hand" is the value of the stack before antes and blinds; the difference is what this seat costs or earns on average.</p>
       </div>
 
       <div class="grid grid-cols-2 gap-5 mt-5">

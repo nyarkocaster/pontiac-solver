@@ -1,20 +1,20 @@
 <template>
-  <div class="h-full overflow-y-auto bg-paper text-ink font-body">
-    <div class="max-w-[1560px] mx-auto px-6 py-5">
-      <div class="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 class="font-display font-extrabold text-[1.9rem] leading-tight tracking-tight">Study a spot</h1>
-          <p class="text-muted mt-0.5 max-w-[80ch]">
-            Describe the table and what each player did before the flop. The solver that fits is picked for you: two players, three players, or the closest it can get.
-          </p>
-        </div>
+  <div class="h-full overflow-hidden bg-paper text-ink font-body">
+    <div class="max-w-[1560px] h-full mx-auto px-6 pt-4 pb-3 flex flex-col">
+      <div class="shrink-0">
+        <div class="flex items-center justify-between gap-3">
+          <h1 class="font-display font-extrabold text-2xl leading-tight tracking-tight whitespace-nowrap">Study a spot</h1>
         <div class="flex gap-1.5">
-          <button v-for="q in quickStarts" :key="q.id" class="pill" :title="q.help" @click="applyQuick(q.id)">{{ q.label }}</button>
-          <button class="pill" :class="hhOpen ? 'pill-on' : ''" title="Fill everything in from a hand you played" @click="hhOpen = !hhOpen">Paste a hand history</button>
+            <button v-for="q in quickStarts" :key="q.id" class="pill" :title="q.help" @click="applyQuick(q.id)">{{ q.label }}</button>
+            <button class="pill" :class="hhOpen ? 'pill-on' : ''" title="Fill everything in from a hand you played" @click="hhOpen = !hhOpen">Paste a hand history</button>
+          </div>
         </div>
+        <p class="explain text-muted text-sm mt-0.5">Describe the table and what each player did before the flop. The solver that fits is picked for you: two players, three players, or the closest it can get.</p>
       </div>
-      <p v-if="fromPreflop" class="mt-3 rounded-lg border border-mine bg-mine-light px-3 py-2 text-sm">Loaded from the heads-up preflop solver: both ranges in step 3 are its ranges for this line. Pick a flop in step 4 and solve. <button class="underline font-bold" @click="fromPreflop = ''">Dismiss</button></p>
-      <section v-if="hhOpen" class="panel mt-4">
+      <div class="grid gap-5 mt-3 flex-1 min-h-0 grid-cols-[minmax(0,1fr)_350px]">
+        <div ref="stepsCol" class="space-y-4 min-w-0 h-full overflow-y-auto pr-2 pb-2">
+      <p v-if="fromPreflop" class="rounded-lg border border-mine bg-mine-light px-3 py-2 text-sm">Loaded from the heads-up preflop solver: both ranges in step 3 are its ranges for this line. Pick a flop in step 4 and solve. <button class="underline font-bold" @click="fromPreflop = ''">Dismiss</button></p>
+      <section v-if="hhOpen" class="panel">
         <h2 class="font-bold">Load a hand you played, or a whole session</h2>
         <p class="hint mt-1">Paste the hand's text as the site saved it. PokerStars, GGPoker, Winamax, 888poker, partypoker, Americas Cardroom, Ignition and Bovada, iPoker sites and PokerNow logs are read. The table, each player's preflop action, the stacks, the flop and your cards are filled in below for you to check. Paste or open a whole session and you get a list of the hands worth studying, biggest first.</p>
         <textarea v-model="hhText" rows="7" class="input w-full mt-2 font-mono text-xs" placeholder="Paste one hand, or a whole session, here" aria-label="Hand history text" @input="hhFile = ''; hhFileText = ''"></textarea>
@@ -35,7 +35,7 @@
               <tbody>
                 <tr v-for="h in session.hands.slice(0, sessionShown)" :key="h.no" class="border-t border-rule" :class="h.no === sessionAt ? 'bg-felt/10' : ''">
                   <td class="px-2 py-1 tabular-nums">#{{ h.no }}</td><td class="px-2 font-mono">{{ h.heroHand }}</td><td class="px-2">{{ h.hero }}</td><td class="px-2 font-mono">{{ h.board }}</td>
-                  <td class="px-2">{{ h.players }}<span v-if="h.kind === 'study'" class="hint" title="With three players the spot can be solved, but the decision-by-decision review is for two players"> (no review)</span></td>
+                  <td class="px-2">{{ h.players }}<span v-if="h.kind === 'study'" class="hint fact" title="With three players the spot can be solved, but the decision-by-decision review is for two players"> (no review)</span></td>
                   <td class="px-2 text-right tabular-nums">{{ h.heroPut }}bb</td>
                   <td class="px-2 text-right"><button class="btn-quiet !py-0.5" @click="studyFromSession(h)">{{ h.no === sessionAt ? "Loaded" : "Study" }}</button></td>
                 </tr>
@@ -72,8 +72,6 @@
         </ul>
       </section>
 
-      <div class="grid gap-5 mt-4 xl:grid-cols-[minmax(0,1fr)_370px] items-start">
-        <div class="space-y-5 min-w-0">
           <!-- 1 table -->
           <section class="panel">
             <h2 class="step-title"><span class="step-num">1</span>The table</h2>
@@ -195,11 +193,14 @@
                   </div>
                 </div>
                 <div class="flex gap-3 mt-2">
-                  <div class="grid gap-px shrink-0 w-[104px] h-[104px]" style="grid-template-columns: repeat(13, 1fr)" aria-hidden="true">
-                    <div v-for="(w, i) in miniGrid(p.seat)" :key="i" :style="{ background: w > 0 ? `rgb(var(--felt) / ${0.3 + 0.7 * w})` : 'rgb(var(--rule) / 0.55)' }"></div>
-                  </div>
+                  <button type="button" class="mini shrink-0 w-[104px]" :title="`Edit ${p.name}'s range by hand: click or drag over hands to put them in or take them out`" :aria-label="`Edit ${p.name}'s range on a grid`" @click="paintSeat = p.seat">
+                    <span class="grid gap-px w-[104px] h-[104px]" style="grid-template-columns: repeat(13, 1fr)" aria-hidden="true">
+                      <span v-for="(w, i) in miniGrid(p.seat)" :key="i" :style="{ background: w > 0 ? `rgb(var(--felt) / ${0.3 + 0.7 * w})` : 'rgb(var(--rule) / 0.55)' }"></span>
+                    </span>
+                    <span class="block text-[11px] font-bold text-felt mt-0.5">Edit on the grid</span>
+                  </button>
                   <div class="min-w-0 flex-1">
-                    <textarea v-model="edits[p.seat]" rows="4" class="input w-full text-[11px] leading-snug font-body" :aria-label="`${p.name} range`"></textarea>
+                    <textarea v-model="edits[p.seat]" rows="5" class="input w-full text-[11px] leading-snug font-body" :aria-label="`${p.name} range`"></textarea>
                   </div>
                 </div>
                 <RangeSlider v-model="edits[p.seat]" :label="p.name" />
@@ -225,7 +226,7 @@
               </div>
             </div>
             <p v-if="spot.players.length" class="hint mt-2">
-              Ranges are starting points worked out from each seat, action and player type. They are not solved preflop ranges: adjust them with the sliders or by typing.
+              Ranges are starting points worked out from each seat, action and player type. They are not solved preflop ranges: adjust them with the sliders, by typing, or by clicking a grid and painting hands in and out.
             </p>
           </section>
 
@@ -248,7 +249,7 @@
                 >{{ RANK_CHARS[r] }}{{ SUIT_SYMBOL[SUIT_CHARS[s]] }}</button>
               </template>
             </div>
-            <p class="hint mt-2">{{ boardHint }}</p>
+            <p class="hint fact mt-2">{{ boardHint }}</p>
             <details v-if="spot.players.length === 2" class="mt-3 border-t border-rule pt-3" :open="reportOpen" @toggle="reportOpen = ($event.target as HTMLDetailsElement).open">
               <summary class="cursor-pointer font-bold text-sm">Not sure which flop? Compare many flops at once</summary>
               <FlopReport v-if="reportOpen" class="mt-3" :hero="reportNames.hero" :oop="reportNames.oop" :ip="reportNames.ip" :disabled="!!reportProblem || !!solving" :solve="reportSolve" :cancel="studyCancel" @pick="board = $event" @busy="reporting = $event" />
@@ -350,7 +351,8 @@
         </div>
 
         <!-- summary -->
-        <aside class="panel xl:sticky xl:top-4">
+        <aside class="panel h-full min-h-0 flex flex-col">
+         <div class="flex-1 min-h-0 overflow-y-auto pr-1">
           <div class="flex gap-2 flex-wrap">
             <div v-for="c in boardCards" :key="c" class="w-11 h-14 rounded-md border border-rule bg-surface flex flex-col items-center justify-center font-display font-extrabold" :class="SUIT_COLOR[c[1]]">
               <span>{{ c[0] === "T" ? "10" : c[0] }}</span><span class="text-lg leading-none">{{ SUIT_SYMBOL[c[1]] }}</span>
@@ -370,14 +372,23 @@
             </li>
           </ol>
           <p v-if="spot.players.length" class="hint mt-1">Listed in the order they act after the flop.</p>
+          <div v-if="spot.players.length" class="mt-3 grid gap-3" :class="spot.players.length >= 3 ? 'grid-cols-3' : 'grid-cols-2'">
+            <button v-for="p in spot.players" :key="p.seat" type="button" class="mini text-left" :title="`Edit ${p.name}'s range on a grid`" @click="paintSeat = p.seat">
+              <span class="block text-xs font-bold truncate">{{ p.name }}</span>
+              <span class="grid gap-px w-full aspect-square mt-0.5" style="grid-template-columns: repeat(13, 1fr)" aria-hidden="true">
+                <span v-for="(w, i) in miniGrid(p.seat)" :key="i" :style="{ background: w > 0 ? `rgb(var(--felt) / ${0.3 + 0.7 * w})` : 'rgb(var(--rule) / 0.55)' }"></span>
+              </span>
+              <span class="block text-[11px] text-muted tabular-nums mt-0.5">{{ pctOf(p.seat).toFixed(1) }}% of hands</span>
+            </button>
+          </div>
           <div class="mt-3 text-sm font-bold">{{ engineText }}</div>
-          <p v-if="stackNote" class="hint mt-1">{{ stackNote }}</p>
+          <p v-if="stackNote" class="hint fact mt-1">{{ stackNote }}</p>
           <div v-if="table.game === 'tourney' && (spot.players.length === 2 || spot.players.length === 3)" class="mt-3 rounded-xl border border-rule p-3 text-sm">
             <label class="flex items-center gap-2 font-bold"><input v-model="icmOn" type="checkbox" class="accent-current" /> Play for prize money, not chips</label>
             <template v-if="icmOn">
               <label class="field mt-2"><span>Prizes, first place first</span><input v-model="icmPayouts" class="input w-full" placeholder="50, 30, 20" aria-label="Prizes, first place first" /></label>
               <label class="field mt-2"><span>Stacks at other tables (bb), if any</span><input v-model="icmExtra" class="input w-full" placeholder="e.g. 35, 22" aria-label="Stacks at other tables in big blinds" /></label>
-              <p class="hint mt-2">
+              <p class="hint fact mt-2">
                 Sitting out of this hand: {{ icmOthers.length ? icmOthers.map((x) => `${x} bb`).join(", ") : "nobody" }}.
                 Each result of the hand is valued by what the stacks it leaves are worth in prizes (the Independent Chip Model), so a player who can be knocked out plays tighter.
                 Stacks at this table come from step 1.
@@ -385,19 +396,27 @@
               <p v-if="icmProblem" class="mt-1 font-bold text-danger">{{ icmProblem }}</p>
             </template>
           </div>
-          <p v-if="!problem && estimate.text && !solving" class="hint mt-2">{{ estimate.text }}</p>
-          <div v-if="solving" class="mt-4" role="status">
+         </div>
+         <div class="shrink-0 border-t border-rule pt-2 mt-2">
+          <p v-if="!problem && estimate.text && !solving" class="hint fact">{{ estimate.text }}</p>
+          <div v-if="estimate.slow && !problem && !estimate.problem && !solving" class="mt-2 rounded-lg border border-mine bg-mine-light px-3 py-2 text-sm" role="status">
+            <b>This solve is bigger than the free memory.</b> <span class="explain">{{ estimate.slow }}</span>
+            <label class="flex items-start gap-2 mt-1.5 font-bold cursor-pointer"><input v-model="memory.allowSlow" type="checkbox" class="mt-1" /> Solve anyway; it may take a long time</label>
+          </div>
+          <div v-if="solving" class="mt-2" role="status">
             <div class="flex justify-between text-sm font-bold">
               <span>{{ phaseText }}</span>
               <button class="text-felt underline" @click="stopEarly">Stop early</button>
             </div>
             <div class="h-2 bg-paper rounded mt-1.5 overflow-hidden"><div class="h-full bg-felt transition-all" :style="{ width: progressPct + '%' }"></div></div>
-            <p class="hint mt-1.5">Step {{ progress[1] }} of up to {{ progress[2] }}, {{ elapsedText }} so far. {{ progress[3] >= 100 ? "Measuring accuracy…" : `Within ${progress[3].toFixed(2)}% of the pot so far.` }}</p>
+            <p class="hint fact mt-1.5">Step {{ progress[1] }} of up to {{ progress[2] }}, {{ elapsedText }} so far. {{ progress[3] >= 100 ? "Measuring accuracy…" : `Within ${progress[3].toFixed(2)}% of the pot so far.` }}</p>
             <p class="hint mt-1">The result opens by itself when this finishes. You can keep reading this page meanwhile; changes made now apply to the next solve.</p>
           </div>
-          <button v-else class="btn-solve mt-4" :disabled="!!problem || !!estimate.problem || reporting" @click="go">Solve this spot</button>
+          <button v-else class="btn-solve mt-2" :disabled="!!problem || !!estimate.problem || reporting || (!!estimate.slow && !memory.allowSlow)" @click="go">Solve this spot</button>
           <p v-if="problem || estimate.problem || runError" class="mt-2 text-sm font-bold text-danger">{{ problem || estimate.problem || runError }}</p>
+         </div>
         </aside>
+        <RangePaint v-if="paintSeat && edits[paintSeat] !== undefined" v-model="edits[paintSeat]" :name="spot.players.find((x) => x.seat === paintSeat)?.name ?? paintSeat" @close="paintSeat = ''" />
       </div>
     </div>
   </div>
@@ -406,6 +425,8 @@
 <script setup lang="ts">
 import { computed, nextTick, reactive, ref, watch } from "vue";
 import RangeSlider from "./RangeSlider.vue";
+import RangePaint from "./RangePaint.vue";
+import { memory } from "../../guided/memory";
 import FlopReport, { type FlopRow } from "./FlopReport.vue";
 import { sessionStats, type PlayerStats, type SessionStats } from "../../guided/handStats";
 import { parseHandHistory, readSession, type LaterStep, type Session, type SessionHand } from "../../guided/handHistory";
@@ -421,7 +442,7 @@ import { mwCancel, mwProgress } from "../../guided/api3";
 import { PLAYER_TYPES, SEAT_NAME, TABLE_SIZES, buildPreflop, fmtAmt, routeFor, seatsFor, spotFor, type Act, type SeatInput, type TableSetup, type TypeId } from "../../guided/preflop";
 
 type Outcome = { ok: boolean; error: string };
-type Preview = { text: string; problem: string };
+type Preview = { text: string; problem: string; slow?: string };
 const props = defineProps<{
   run2: (p: Solve2) => Promise<Outcome>; run3: (p: Solve3) => Promise<Outcome>;
   preview2: (p: Solve2) => Promise<Preview>; preview3: (p: Solve3) => Promise<Preview>;
@@ -521,6 +542,7 @@ const lastSuggested: Record<string, string> = {};
 watch(() => pre.value.players.map((p) => p.seat + "=" + p.range).join("|"), () => {
   for (const p of pre.value.players) { if (edits[p.seat] === undefined || edits[p.seat] === lastSuggested[p.seat]) edits[p.seat] = p.range; lastSuggested[p.seat] = p.range; }
 }, { immediate: true });
+const paintSeat = ref("");
 const pctOf = (s: string) => rangePercent(parseRange(edits[s] ?? ""));
 const R = "AKQJT98765432";
 const miniGrid = (s: string) => {
@@ -640,7 +662,7 @@ const problem = computed(() => {
 function payload(): { two?: Solve2; three?: Solve3 } {
   const ps = spot.value.players; const tourney = table.game === "tourney";
   const hab = ps.find((p) => p.seat === exploitSeat.value);
-  const profile = hab ? PLAYER_TYPES.find((t) => t.id === hab.type)?.profile ?? "austin" : null;
+  const profile = hab ? PLAYER_TYPES.find((t) => t.id === hab.type)?.profile ?? "loose_rec" : null;
   const left = spot.value.left.length ? ` (${spot.value.left.map((p) => p.name).join(" and ")} left out; their chips stay in the pot.)` : "";
   if (ps.length === 2) {
     const k = tourney ? TOURNEY_CHIPS : 1; // tournament amounts go to the two-player screen in hundredths of a big blind
@@ -749,15 +771,15 @@ async function loadHistory(text: string) {
   } catch (e) { hhError.value = String((e as Error).message ?? e); }
 }
 watch(() => [hero.value, seats.map((x) => x.act).join()], () => { if (!hhDone.value) heroHand.value = ""; });
-const estimate = reactive<Preview>({ text: "", problem: "" });
+const estimate = reactive<Preview>({ text: "", problem: "", slow: "" });
 let estTimer: number | undefined; let estToken = 0;
 watch(() => (problem.value ? "" : JSON.stringify(payload())), (key) => {
   window.clearTimeout(estTimer); const token = ++estToken;
-  if (!key) { estimate.text = ""; estimate.problem = ""; return; }
+  if (!key) { estimate.text = ""; estimate.problem = ""; estimate.slow = ""; return; }
   estTimer = window.setTimeout(async () => {
     const p = payload();
     const r = p.two ? await props.preview2(p.two) : await props.preview3(p.three!);
-    if (token === estToken) { estimate.text = r.text; estimate.problem = r.problem; }
+    if (token === estToken) { estimate.text = r.text; estimate.problem = r.problem; estimate.slow = r.slow ?? ""; }
   }, 500);
 }, { immediate: true });
 
@@ -813,7 +835,7 @@ async function go() {
 .keep { @apply flex items-start gap-2 rounded-lg border border-rule bg-surface p-2 text-sm cursor-pointer; }
 .keep-on { @apply border-felt; }
 .deck-btn { @apply h-9 rounded border border-rule bg-surface text-sm font-bold font-display hover:border-felt disabled:opacity-30 disabled:hover:border-rule; }
-.deck-on { @apply !bg-ink !text-white border-ink; }
+.mini { @apply rounded p-0.5 -m-0.5 hover:ring-2 hover:ring-felt cursor-pointer; }
 .stat { @apply rounded-lg bg-paper px-2 py-1.5 text-center; }
 .stat dt { @apply text-[11px] text-muted; }
 .stat dd { @apply font-display font-extrabold tabular-nums; }

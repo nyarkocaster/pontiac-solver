@@ -1,6 +1,6 @@
 <template>
-  <div class="h-full overflow-y-auto bg-paper text-ink font-body">
-    <div class="mx-auto px-6 py-6" :class="step === 'results' ? 'max-w-[1680px]' : 'max-w-[1180px]'">
+  <div class="h-full overflow-hidden bg-paper text-ink font-body">
+    <div class="mx-auto px-6 pt-3 pb-3 h-full flex flex-col" :class="step === 'results' ? 'max-w-[1760px]' : 'max-w-[1180px]'">
       <!-- nothing solved yet -->
       <div v-if="step === 'setup'" class="max-w-xl mx-auto mt-24 text-center">
         <h1 class="font-display font-extrabold text-2xl">No result yet</h1>
@@ -9,8 +9,8 @@
       </div>
 
       <!-- ================= RESULTS ================= -->
-      <div v-if="step === 'results' && node && summary">
-        <div class="flex items-center justify-between gap-4">
+      <div v-if="step === 'results' && node && summary" class="flex-1 min-h-0 flex flex-col">
+        <div class="shrink-0 flex items-center justify-between gap-4">
           <button class="btn-quiet" @click="newSpot">New spot</button>
           <button class="btn-quiet ml-2" :disabled="saveState === 'busy'" title="Keeps this solve, so it opens again without solving." @click="saveSpot">{{ saveState === "done" ? "Saved to library ✓" : "Save to library" }}</button>
           <span v-if="saveError" class="ml-2 text-xs font-bold text-danger">{{ saveError }}</span>
@@ -20,7 +20,7 @@
           </div>
         </div>
 
-        <div v-if="summary.icm" class="rounded-xl border border-felt bg-felt-light p-3 text-sm mt-4">
+        <div v-if="summary.icm" class="explain shrink-0 rounded-xl border border-felt bg-felt-light p-3 text-sm mt-2">
           <b>Solved for prize money.</b>
           After this spot {{ players[heroSolved].name === "You" || players[heroSolved].name.startsWith("You ") ? "you hold" : players[heroSolved].name + " holds" }}
           <b>{{ (which === "locked" && summary.locked ? summary.icm.locked_share : summary.icm.base_share)[heroSolved].toFixed(2) }}%</b> of the prize pool on average,
@@ -29,7 +29,7 @@
           Amounts won and lost on this screen are prize money in chip-sized units, so the three shares of the pot add up to less than the pot: players outside the hand gain when these three clash, and a player who folds still gains or loses by how the others finish.
         </div>
 
-        <div class="panel mt-4 flex flex-wrap items-center gap-6">
+        <div class="panel shrink-0 mt-2 !py-2 flex flex-wrap items-center gap-6">
           <div>
             <div class="text-xs text-muted">Pot now</div>
             <div class="font-display font-extrabold text-2xl tabular-nums">{{ money(node.pot) }}</div>
@@ -51,12 +51,12 @@
         </div>
 
         <!-- line so far -->
-        <ActionBar class="mt-3" :start="['Flop', 'Turn', 'River'][startLen - 3]" :board="node.board" :steps="steps" :now="nowText" :pot="money(node.pot)" @goto="goto">
+        <ActionBar class="mt-2 shrink-0" :start="['Flop', 'Turn', 'River'][startLen - 3]" :board="node.board" :steps="steps" :now="nowText" :pot="money(node.pot)" @goto="goto">
           <span v-if="node.exact" class="self-center ml-2 text-xs font-bold bg-felt-light border border-felt rounded px-1.5 py-0.5 whitespace-nowrap" title="This turn card was solved on its own with every river card, starting from the ranges the flop solve sends here">exact turn solve</span>
         </ActionBar>
 
-        <div class="grid grid-cols-12 gap-5 mt-4">
-          <div class="col-span-5 min-[1500px]:col-span-7 space-y-4 min-[1500px]:space-y-0 min-[1500px]:columns-2 min-[1500px]:gap-4 [&>*]:break-inside-avoid min-[1500px]:[&>*]:mb-4">
+        <div class="grid grid-cols-12 gap-5 mt-3 flex-1 min-h-0">
+          <div class="col-span-5 min-[1500px]:col-span-6 space-y-3 min-h-0 overflow-y-auto pr-1">
             <div v-if="node.kind === 'player'" class="panel">
               <h2 class="font-display font-extrabold text-lg">
                 {{ players[node.player].name }} to act
@@ -81,7 +81,7 @@
                 <summary class="cursor-pointer text-sm font-bold">Change how {{ players[node.player].name }} plays here (node lock){{ manualLocks.length ? ` · ${manualLocks.length} set` : "" }}</summary>
                 <div v-if="lockOpen" class="mt-2 text-sm">
                   <p class="hint">Fix what this player does at this exact point, then solve again to see how the other two should adjust. Use it for reads like "this player never raises here".</p>
-                  <p v-if="node.exact" class="hint mt-1 font-bold">This point is inside an exact turn solve. Locks are set in the main solve: go back to the flop to add one.</p>
+                  <p v-if="node.exact" class="hint fact mt-1 font-bold">This point is inside an exact turn solve. Locks are set in the main solve: go back to the flop to add one.</p>
                   <template v-else>
                     <div class="seg mt-2" role="group" aria-label="Which hands the lock covers">
                       <button :class="lockScope === 'all' ? 'seg-on' : ''" @click="lockScope = 'all'">Every hand</button>
@@ -99,18 +99,26 @@
                       <span class="text-xs" :class="lockTotal === 100 ? 'text-muted' : 'text-danger font-bold'">Total {{ lockTotal }}%{{ lockTotal === 100 ? "" : " (must be 100)" }}</span>
                     </div>
                   </template>
-                  <ul v-if="manualLocks.length" class="mt-3 space-y-1">
-                    <li v-for="(l, i) in manualLocks" :key="i" class="flex items-start justify-between gap-2 border-t border-rule pt-1">
-                      <span>{{ l.label }}</span>
-                      <button class="text-xs text-danger underline shrink-0" :disabled="relocking" @click="removeLock(i)">Remove</button>
-                    </li>
-                  </ul>
+                  <div v-if="manualLocks.length" class="mt-3 border-t border-rule pt-2">
+                    <div class="flex items-center justify-between gap-2">
+                      <h4 class="font-bold">What the next solve uses</h4>
+                      <button class="text-xs text-danger underline" :disabled="relocking" @click="removeAllLocks">Remove all locks</button>
+                    </div>
+                    <ul class="mt-1 space-y-1">
+                      <li v-for="(l, i) in manualLocks" :key="i" class="flex items-start gap-2 border-t border-rule pt-1" :class="l.off ? 'opacity-60' : ''">
+                        <input type="checkbox" class="mt-1 rounded text-felt" :checked="!l.off" :disabled="relocking" :aria-label="`Use this lock: ${l.label}`" :title="l.off ? 'Off: kept in the list but left out of the next solve' : 'On: used in the next solve'" @change="toggleLock(i)" />
+                        <span class="flex-1" :class="l.off ? 'line-through' : ''">{{ l.label }}</span>
+                        <button class="text-xs text-danger underline shrink-0" :disabled="relocking" @click="removeLock(i)">Remove</button>
+                      </li>
+                    </ul>
+                  </div>
                   <div v-if="manualLocks.length || lockStale" class="mt-3">
-                    <button class="btn-solve !w-auto px-5 !py-2" :disabled="relocking || !manualLocks.length" @click="relockNow">{{ relocking ? `Solving again… step ${progress[1]} of up to ${progress[2]}` : `Solve again with ${manualLocks.length} lock${manualLocks.length === 1 ? "" : "s"}` }}</button>
+                    <button v-if="lockStale || !summary.locked" class="btn-solve !w-auto px-5 !py-2" :disabled="relocking || (!activeLocks.length && !hadHabit)" @click="relockNow">{{ relocking ? `Solving again… step ${progress[1]} of up to ${progress[2]}` : activeLocks.length ? `Solve again with ${activeLocks.length} lock${activeLocks.length === 1 ? "" : "s"}${hadHabit ? " and the habit" : ""}` : "Solve again with the habit only" }}</button>
                     <button v-if="relocking" class="ml-2 text-xs underline" @click="api.mwCancel()">Stop</button>
-                    <p v-if="lockStale && !relocking" class="hint mt-1">The locks changed since the last solve. Solve again to see their effect.</p>
+                    <p v-if="lockStale && !relocking" class="hint fact mt-1">The locks changed since the last solve. Solve again to see their effect.</p>
                     <p v-if="lockError" class="text-sm font-bold text-danger mt-1">{{ lockError }}</p>
                   </div>
+                  <p v-if="lockNote" class="text-sm font-bold text-felt mt-2" role="status">{{ lockNote }}</p>
                 </div>
               </details>
             </div>
@@ -141,7 +149,7 @@
                   <input v-model="exactMode" type="checkbox" class="mt-0.5 rounded text-felt focus:ring-felt" :disabled="resolving" />
                   <span>Solve the card I pick exactly <span class="font-normal text-muted">(every river card, starting from the ranges that reach this point; usually a minute or more)</span></span>
                 </label>
-                <p v-if="node.cards.length < node.cards_possible" class="hint mt-1.5">
+                <p v-if="node.cards.length < node.cards_possible" class="hint fact mt-1.5">
                   Cards with a dashed edge were not in the flop solve's sample. Picking one always solves it exactly.
                 </p>
               </div>
@@ -151,7 +159,7 @@
                   <button class="text-felt underline" @click="api.mwCancel()">Stop early</button>
                 </div>
                 <div class="h-2 bg-paper rounded mt-1.5 overflow-hidden"><div class="h-full bg-felt transition-all" :style="{ width: progressPct + '%' }"></div></div>
-                <p class="hint mt-1.5">Step {{ progress[1] }} of up to {{ progress[2] }}, {{ elapsedText }} so far. Best single-player improvement left: {{ progress[3] >= 100 ? "..." : progress[3].toFixed(2) + "% of the pot" }}</p>
+                <p class="hint fact mt-1.5">Step {{ progress[1] }} of up to {{ progress[2] }}, {{ elapsedText }} so far. Best single-player improvement left: {{ progress[3] >= 100 ? "..." : progress[3].toFixed(2) + "% of the pot" }}</p>
               </div>
               <p v-if="resolveError" class="mt-2 text-sm font-bold text-danger">{{ resolveError }}</p>
             </div>
@@ -208,7 +216,7 @@
               <p v-if="node.exact && exactSummary" class="mt-1.5">
                 This turn card was then solved exactly: <b>{{ Math.max(0, ...(exactSummary.locked ? exactSummary.locked_gain_pct : exactSummary.base_gain_pct)).toFixed(2) }}% of the pot</b> left, in {{ (exactSummary.base_secs + exactSummary.locked_secs).toFixed(0) }}s.
               </p>
-              <p class="hint mt-1.5">
+              <p class="hint fact mt-1.5">
                 With three players there can be more than one sound solution, and two opponents' choices can help or hurt
                 the third. Treat exact percentages as a guide, and look for the patterns.
               </p>
@@ -219,7 +227,7 @@
             </div>
           </div>
 
-          <div v-if="node.kind === 'player'" class="col-span-7 min-[1500px]:col-span-5">
+          <div v-if="node.kind === 'player'" class="col-span-7 min-[1500px]:col-span-6 min-h-0 overflow-y-auto pr-1">
             <div class="panel">
               <div class="flex items-baseline justify-between">
                 <h3 class="font-bold">{{ players[node.player].name }}'s hands</h3>
@@ -228,8 +236,8 @@
                 </div>
               </div>
               <ChartMode v-model="chartMode" class="mt-2" />
-              <HandGrid class="mt-3" :grid="node.grid" :colors="colors" :values="node.has_ev" :selected="selected" :marks="suitMarks" :mode="node.has_ev ? chartMode : chartMode === 'ev' ? 'strategy' : chartMode" :fmt-ev="money" :lit="typeLit ?? undefined" @select="selected = selected === $event ? null : $event" />
-              <p v-if="typeOn" class="hint mt-2">{{ typeText }} <button class="underline text-felt font-bold" @click="typePick = {}">Show all hands</button></p>
+              <HandGrid class="mt-3 mx-auto" style="max-width: max(380px, calc(100vh - 24rem))" :grid="node.grid" :colors="colors" :values="node.has_ev" :selected="selected" :marks="suitMarks" :mode="node.has_ev ? chartMode : chartMode === 'ev' ? 'strategy' : chartMode" :fmt-ev="money" :lit="typeLit ?? undefined" @select="selected = selected === $event ? null : $event" />
+              <p v-if="typeOn" class="hint fact mt-2">{{ typeText }} <button class="underline text-felt font-bold" @click="typePick = {}">Show all hands</button></p>
               <p class="hint mt-2">The fill height shows how much of each hand is still here. A sliver means that hand rarely reaches this point, so it barely moves the totals on the left.</p>
               <p v-if="selected === null" class="hint mt-1">Click a square to see every exact hand in it. A dot in the corner marks squares where the suits play differently.</p>
               <div v-else class="mt-3">
@@ -248,7 +256,7 @@ import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
 import * as api from "../../guided/api3";
 import { studyRangeGrid } from "../../guided/api";
 import * as api2 from "../../guided/api";
-import { memory, refreshMemory, releaseSolve, startMemoryWatch, gb } from "../../guided/memory";
+import { memory, refreshMemory, releaseSolve, startMemoryWatch, gb, fit, slowText, noFitText } from "../../guided/memory";
 import { RANGES, PROFILES, LEAKS, RANK_CHARS, SUIT_CHARS, SUIT_SYMBOL, SUIT_COLOR, cardStr } from "../../guided/data";
 import { actionColors } from "../../guided/coach";
 import HandGrid from "./HandGrid.vue";
@@ -420,8 +428,10 @@ const estSecs = computed(() => {
 const freeMb = computed(() => (memory.availMb ? memory.availMb + memory.heldThreeMb : 0));
 const memoryProblem = computed(() => {
   const e = estimate.value; if (!e || !freeMb.value) return "";
-  if (e.memory_mb < 0.8 * freeMb.value) return "";
-  return `This needs about ${gb(e.memory_mb)} of memory and about ${gb(freeMb.value)} of your ${gb(memory.totalMb)} is free right now. Choose simpler bet sizes or a smaller sample, or close other programs; the figure updates by itself.`;
+  const how = fit(e.memory_mb, freeMb.value);
+  if (how === "no") return noFitText(e.memory_mb);
+  if (how === "slow" && !memory.allowSlow) return slowText(e.memory_mb, freeMb.value) + " Tick “Solve anyway” on the Study a spot page to start it.";
+  return "";
 });
 watch(() => memory.released.threeway, () => { step.value = "setup"; node.value = null; summary.value = null; });
 const duration = (s: number) => (s < 45 ? "under a minute" : s < 5400 ? `about ${Math.max(1, Math.round(s / 60))} minute${Math.round(s / 60) > 1 ? "s" : ""}` : `about ${(s / 3600).toFixed(1)} hours`);
@@ -446,7 +456,7 @@ const progressPct = computed(() => {
 });
 type Custom3 = { format: "cash" | "tourney"; names: string[]; ranges: string[]; hero: number; pot: number; stacks: number[]; board: number[]; rakePct: number; rakeCap: number; habitSeat: number; profile: string | null; sizingId: string; laterId: string; icm?: { payouts: number[]; others: number[] } };
 /** Size and time of a spot from the spot builder, without touching what is on this screen. */
-async function previewCustom(p: Custom3): Promise<{ text: string; problem: string }> {
+async function previewCustom(p: Custom3): Promise<{ text: string; problem: string; slow?: string }> {
   const sz = SIZINGS3.find((x) => x.id === p.sizingId) ?? SIZINGS3[0];
   const k = p.format === "tourney" ? 100 : 1;
   const opts = p.board.length === 3 ? DETAILS : [{ id: "exact", turn: 0, river: 0 }, { id: "fast", turn: 0, river: 1 }];
@@ -464,9 +474,10 @@ async function previewCustom(p: Custom3): Promise<{ text: string; problem: strin
     await refreshMemory();
     const secs = e.secs_per_iter * (e.start === 3 ? 250 : e.start === 4 ? 130 : 200) * 1.2 * (p.habitSeat >= 0 ? 1.6 : 1) * (p.icm ? 1.6 : 1);
     const free = memory.availMb ? memory.availMb + memory.heldThreeMb : 0;
-    const problem = free && e.memory_mb >= 0.8 * free ? `This needs about ${gb(e.memory_mb)} of memory and about ${gb(free)} of your ${gb(memory.totalMb)} is free right now. Choose simpler bet sizes or a smaller card sample, or close other programs.` : "";
+    const how = fit(e.memory_mb, free);
+    const problem = how === "no" ? noFitText(e.memory_mb) : "";
     const size = e.memory_mb >= 1024 ? gb(e.memory_mb) : `${Math.max(1, Math.round(e.memory_mb))} MB`;
-    return { text: `${e.nodes.toLocaleString()} decision points, about ${size} of memory. Rough solve time on this computer: ${duration(secs)}.`, problem };
+    return { text: `${e.nodes.toLocaleString()} decision points, about ${size} of memory. Rough solve time on this computer: ${duration(secs)}.`, problem, slow: how === "slow" ? slowText(e.memory_mb, free) : "" };
   } catch (e) { return { text: "", problem: String((e as Error).message ?? e) }; }
 }
 /** Takes a spot from the spot builder and solves it. Resolves when the solve is over. */
@@ -477,7 +488,7 @@ async function saveSpot() {
   if (!lastPayload) { saveError.value = "Only spots set up in Study a spot can be saved."; return; }
   saveState.value = "busy"; saveError.value = "";
   const cards = lastPayload.board.map((c) => RANK_CHARS[c >> 2] + SUIT_SYMBOL[SUIT_CHARS[c & 3]]).join(" ");
-  try { await api2.librarySaveThree(`${lastPayload.names.join(", ")} · ${cards}`, { payload: lastPayload, locks: lockStale.value ? [] : manualLocks.value }); saveState.value = "done"; }
+  try { await api2.librarySaveThree(`${lastPayload.names.join(", ")} · ${cards}`, { payload: lastPayload, locks: lockStale.value ? [] : activeLocks.value }); saveState.value = "done"; }
   catch (e) { saveError.value = String((e as Error).message ?? e); saveState.value = ""; }
 }
 /** Puts a spot from the spot builder on this screen, ready to solve or to show a stored solve. */
@@ -618,8 +629,8 @@ const lockOpen = ref(false); const lockScope = ref<"all" | "cell">("all"); const
 const lockStale = ref(false); const relocking = ref(false); const lockError = ref("");
 const lockTotal = computed(() => lockPct.value.reduce((a, v) => a + (Number(v) || 0), 0));
 const hadHabit = ref(false);
-const lockedLabel = computed(() => (manualLocks.value.length && !lockStale.value ? (hadHabit.value ? "Vs the habit and your locks" : "With your locks") : `Vs ${players[habitSolved.value].name}'s habit`));
-const lockedHere = computed(() => manualLocks.value.some((l) => l.history.join() === history.value.join()));
+const lockedLabel = computed(() => (activeLocks.value.length && !lockStale.value ? (hadHabit.value ? "Vs the habit and your locks" : "With your locks") : `Vs ${players[habitSolved.value].name}'s habit`));
+const lockedHere = computed(() => activeLocks.value.some((l) => l.history.join() === history.value.join()));
 function fillLock() {
   const v = node.value; if (!v || v.kind !== "player") return;
   if (lockScope.value === "cell" && selected.value === null) lockScope.value = "all";
@@ -638,12 +649,32 @@ function addLock() {
     { history: [...history.value], cells: cell === null ? [] : [cell], freqs: lockPct.value.map((p) => (Number(p) || 0) / 100), label: `${where}: ${players[v.player].name} with ${cell === null ? "every hand" : cellName(cell)}: ${what}` }];
   lockStale.value = true; saveState.value = "";
 }
-const removeLock = (i: number) => { manualLocks.value = manualLocks.value.filter((_l, j) => j !== i); lockStale.value = true; };
+const activeLocks = computed(() => manualLocks.value.filter((l) => !l.off));
+const lockNote = ref("");
+/** After any change to the set: with no lock in use and no habit there is nothing to solve, so the normal solve comes straight back. */
+async function locksChanged() {
+  lockNote.value = ""; lockError.value = "";
+  if (activeLocks.value.length || hadHabit.value) { lockStale.value = true; return; }
+  lockStale.value = false;
+  if (!summary.value?.locked) return;
+  try {
+    // with nothing to lock the backend drops the locked solve and says so; that message is not an error here
+    const s = await api.mwRelock([]);
+    summary.value = { ...s, locked: false, error: null }; which.value = "base"; saveState.value = "";
+    if (exactAt.value?.which === "locked") exactAt.value = null;
+    lockNote.value = "No locks are in use, so the normal solve is back on screen.";
+    await load();
+  } catch (e) { lockError.value = String((e as Error).message ?? e); }
+}
+const removeLock = (i: number) => { manualLocks.value = manualLocks.value.filter((_l, j) => j !== i); return locksChanged(); };
+const removeAllLocks = () => { manualLocks.value = []; return locksChanged(); };
+const toggleLock = (i: number) => { manualLocks.value = manualLocks.value.map((l, j) => (j === i ? { ...l, off: !l.off } : l)); return locksChanged(); };
 async function relockNow() {
   relocking.value = true; lockError.value = ""; progress.value = [2, 0, spec.value.max_iter, 100];
   const timer = window.setInterval(async () => { try { progress.value = await api.mwProgress(); } catch { /* ignore */ } }, 400);
   try {
-    const s = await api.mwRelock(manualLocks.value);
+    lockNote.value = "";
+    const s = await api.mwRelock(activeLocks.value);
     if (s.error) { lockError.value = s.error === "Solve cancelled" ? "Stopped. The normal solve is still here." : s.error; summary.value = { ...s, error: null }; which.value = "base"; }
     else { summary.value = s; which.value = "locked"; lockStale.value = false; saveState.value = ""; exactAt.value = exactAt.value?.which === "locked" ? null : exactAt.value; }
     await load();

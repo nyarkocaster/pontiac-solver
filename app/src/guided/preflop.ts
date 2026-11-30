@@ -25,7 +25,7 @@ export const seatsFor = (size: number) => SEAT_ORDER[size] ?? SEAT_ORDER[9];
 export type TypeId = "solid" | "rec" | "station" | "nit" | "maniac";
 export const PLAYER_TYPES: { id: TypeId; label: string; help: string; open: number; call: number; reraise: number; profile: string | null }[] = [
   { id: "solid", label: "Solid regular", help: "Disciplined ranges. Use for players you respect, and for yourself.", open: 1, call: 1, reraise: 1, profile: null },
-  { id: "rec", label: "Loose recreational", help: "Plays too many hands, calls more than raises.", open: 1.15, call: 1.6, reraise: 0.6, profile: "austin" },
+  { id: "rec", label: "Loose recreational", help: "Plays too many hands, calls more than raises.", open: 1.15, call: 1.6, reraise: 0.6, profile: "loose_rec" },
   { id: "station", label: "Calling station", help: "Calls with almost anything, rarely raises.", open: 1.1, call: 2.0, reraise: 0.5, profile: "station" },
   { id: "nit", label: "Tight player (nit)", help: "Few hands, and only strong ones.", open: 0.7, call: 0.7, reraise: 0.6, profile: "nit" },
   { id: "maniac", label: "Very aggressive", help: "Raises and re-raises far more than normal.", open: 1.6, call: 1.3, reraise: 2.0, profile: "maniac" },

@@ -1,18 +1,23 @@
 <template>
-  <div class="flex items-center gap-2 text-xs mt-1.5">
-    <button class="rs-btn" title="Remove the weakest hands" :disabled="pct <= 0.5" @click="nudge(-1)">Tighter</button>
-    <input
-      type="range" min="0" max="100" step="0.5" :value="pct" class="flex-1 accent-felt"
-      :aria-label="`Range width for ${label || 'this player'}, percent of all hands`"
-      @input="slide(($event.target as HTMLInputElement).valueAsNumber)"
-    />
-    <button class="rs-btn" title="Add the next hands" :disabled="pct >= 99.5" @click="nudge(1)">Wider</button>
-    <span class="tabular-nums w-[5.5rem] text-right" :title="`${Math.round(pct * 13.26)} of 1,326 hands`"><b>{{ pct.toFixed(1) }}%</b> of hands</span>
-    <select v-model="kind" class="rs-kind" :title="kind === 'call' ? 'Adds hands a player would call with; hands that normally re-raise (QQ+, AK) come last' : 'Adds the strongest hands first'" aria-label="How the slider adds hands">
-      <option value="open">raising range</option>
-      <option value="call">calling range</option>
-    </select>
-    <button v-if="changed" class="text-felt underline font-bold" title="Back to the range as it was before the slider moved" @click="reset">Undo</button>
+  <div class="text-xs mt-1.5">
+    <div class="flex items-center gap-2">
+      <button class="rs-btn" title="Remove the weakest hands" :disabled="pct <= 0.5" @click="nudge(-1)">Tighter</button>
+      <input
+        type="range" min="0" max="100" step="0.5" :value="pct" class="flex-1 min-w-0 accent-felt"
+        :aria-label="`Range width for ${label || 'this player'}, percent of all hands`"
+        @input="slide(($event.target as HTMLInputElement).valueAsNumber)"
+      />
+      <button class="rs-btn" title="Add the next hands" :disabled="pct >= 99.5" @click="nudge(1)">Wider</button>
+    </div>
+    <div class="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1">
+      <span class="text-muted">Add hands as a</span>
+      <select v-model="kind" class="rs-kind" :title="kind === 'call' ? 'Adds hands a player would call with; hands that normally re-raise (QQ+, AK) come last' : 'Adds the strongest hands first'" aria-label="How the slider adds hands">
+        <option value="open">raising range</option>
+        <option value="call">calling range</option>
+      </select>
+      <button v-if="changed" class="text-felt underline font-bold" title="Back to the range as it was before the slider moved" @click="reset">Undo</button>
+      <span class="ml-auto tabular-nums whitespace-nowrap" :title="`${Math.round(pct * 13.26)} of 1,326 hands`"><b>{{ pct.toFixed(1) }}%</b></span>
+    </div>
   </div>
 </template>
 

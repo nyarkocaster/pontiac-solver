@@ -77,7 +77,7 @@ fn handle(mut req: tiny_http::Request, state: Arc<Mutex<StudyState>>, prog: Arc<
         "icm_values" => { let st: Vec<f64> = serde_json::from_value(args["stacks"].clone()).unwrap_or_default(); let pay: Vec<f64> = serde_json::from_value(args["payouts"].clone()).unwrap_or_default(); Ok(json!(pushfold::icm::icm(&st, &pay))) }
         "cpu_threads" => Ok(json!(2)),
         "memory" => Ok(json!([6u64<<30, 8u64<<30])),
-        "memory_status" => Ok(json!([2u64<<30, 8u64<<30, state.try_lock().map(|s| s.held_bytes()).unwrap_or(0), mstate.try_read().map(|s| s.held_bytes()).unwrap_or(0)])),
+        "memory_status" => { let free = std::env::var("PONTIAC_FAKE_FREE_MB").ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(2048) << 20; Ok(json!([free, 8u64<<30, state.try_lock().map(|s| s.held_bytes()).unwrap_or(0), mstate.try_read().map(|s| s.held_bytes()).unwrap_or(0), 4u64<<30])) }
         "release_solve" => { if args["which"].as_str() == Some("guided") { state.lock().unwrap().reset(); } else { *mstate.write().unwrap() = mw::State3::default(); } Ok(Value::Null) }
         "study_progress" => Ok(json!([prog.phase.load(Ordering::Relaxed), prog.iter.load(Ordering::Relaxed), prog.max_iter.load(Ordering::Relaxed), prog.expl_milli_pct.load(Ordering::Relaxed) as f64 / 1000.0])),
         "study_cancel" => { prog.cancel.store(true, Ordering::Relaxed); Ok(Value::Null) }

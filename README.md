@@ -49,20 +49,21 @@ The bundled solver program is for Linux x86-64. On Windows or a Mac, download th
 
 ## What the desktop app shows
 
-- **Study a spot**: describe the table and the preflop action seat by seat; the app picks the two-player or three-player solver and solves on that page.
-- **Result**: the board and the line so far stay pinned at the top. Each decision has the hand chart, a by-suit breakdown, play by type of hand (top pair, flush draw and so on), an equity graph of every player's range with a plain-language reading of it, and coach notes.
+- **Study a spot**: describe the table and the preflop action seat by seat; the app picks the two-player or three-player solver and solves on that page. Ranges can be typed, widened and tightened with a slider, loaded from another program, or painted by hand on a grid.
+- **Result**: the page never scrolls as a whole: the board and the line so far stay at the top, the chart and the decision sit side by side, and the rest is in tabs. Click a step in the line to go back to that decision. Each decision has the hand chart, a by-suit breakdown, play by type of hand (top pair, flush draw and so on), an equity graph of every player's range with a plain-language reading of it, and coach notes.
 - **Which cards matter**: at each turn or river card choice, one click compares every card: how often the next player bets on it and who it helps.
 - **Flop report**: solves the same two-player preflop spot on 8, 16 or 24 representative flops and lines the answers up, with averages by kind of flop.
 - **Preflop**: heads-up push or fold; heads-up with limps, raises and re-raises (all-in pots exact, pots that see a flop estimated, with each line's ranges handed to the flop solver); three-handed push or fold with prize money (ICM).
 - **Hand review**: paste a hand history in Study a spot. For a two-player pot the result page prices each of your decisions after the flop for the exact hand you held and shows what the action you took gave up.
 - **Library**: save a solve from the Result page and open it again later. Solves are stored whole (compressed) and open without solving again.
 - **Small files to share**: "Save small, to share" keeps the flop only, in a file of tens of kilobytes. Opening one shows the flop at once and solves each turn in a few seconds when you pick its card. "Get the file" and "Add a library file" in the Library hand them between people.
-- **Node locks in the app**: at any decision, fix what a player does (whole range or one chart square) and solve again; the normal solve is reused.
+- **Node locks in the app**: at any decision, fix what a player does (whole range or one chart square) and solve again; the normal solve is reused. Each lock, and the habit from the first solve, can be switched off and on again.
 - **Chart views**: actions, value (EV) or chance to win on the hand chart. **Blockers**: which cards in your hand make the other player fold more or less after a bet.
 - **Pick the bet sizes for me**: a rough first solve tries five bet sizes and keeps the two each player uses most, so you do not have to guess which sizes matter on a board.
 - **Load a whole session** of hands and get a list of the ones worth studying, biggest first.
 - **Paste a hand history** to fill in the table, preflop action, stacks, flop and your cards. Hands are read as saved by PokerStars, GGPoker, Winamax, 888poker, partypoker, Americas Cardroom (Winning network), Ignition / Bovada / Bodog, iPoker sites and PokerNow.
-- Dark and light looks (switch in the top bar).
+- Dark and light looks, and a **Pro mode** that hides the explanations and packs the panels tighter (switches in the top bar).
+- **A guide** under About: first solve, reading the result, node locks, memory and speed.
 
 ## Limits
 
