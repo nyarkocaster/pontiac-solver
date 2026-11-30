@@ -778,6 +778,8 @@ fn main() {
                 let pin_totals = args.iter().any(|a| a == "--pin-totals");
                 // --relative-floor: the floor counts from each line's most present hand, so a line hardly anyone takes is solved with the range it would have if it were taken
                 let relative_floor = args.iter().any(|a| a == "--relative-floor");
+                let soft_choice = num("--soft-choice")?.unwrap_or(0.0);
+                if !(0.0..=1.0).contains(&soft_choice) { return Err("--soft-choice is a width in big blinds, from 0 to 1".into()); }
                 if relative_floor && floor <= 0.0 && floor_share <= 0.0 { return Err("--relative-floor needs --floor or --floor-share".into()); }
                 // --always-solve "line; line": solve these lines' flops every round even when they are rarely taken
                 let always: Vec<String> = flag("--always-solve").map(|t| t.split(';').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect()).unwrap_or_default();
@@ -965,6 +967,7 @@ fn main() {
                 if !always.is_empty() { settings["always_solve"] = json!(always); }
                 if args.iter().any(|a| a == "--smooth-thin") { settings["smooth_thin"] = json!(true); }
                 if relative_floor { settings["relative_floor"] = json!(true); }
+                if soft_choice > 0.0 { settings["soft_choice"] = json!(soft_choice); }
                 *settings_cell.borrow_mut() = settings.clone();
                 if always.iter().any(|x| x == "all") && floor <= 0.0 && floor_share <= 0.0 { return Err("--always-solve all needs --floor: a line nobody takes has empty ranges without it".into()); }
                 let mut start: Option<pushfold::preflop::Checkpoint> = None;
@@ -980,7 +983,7 @@ fn main() {
                 let mut keep = |c: &pushfold::preflop::Checkpoint| {
                     if let Some(p) = &cp_path { let tmp = format!("{p}.part"); if std::fs::write(&tmp, json!({"settings": settings, "checkpoint": c}).to_string()).is_ok() { let _ = std::fs::rename(&tmp, p); } }
                 };
-                let opts = pushfold::preflop::AccurateOpts { step: rule, settled_points: settle, min_rounds: num("--min-rounds")?.map(|x| (x as usize).clamp(4, 40)).unwrap_or(8), start: start_sigmas, floor, floor_share, pin: if pin_totals { Some(pins.clone()) } else { None }, always: always.iter().filter(|x| x.as_str() != "all").cloned().collect(), always_all: always.iter().any(|x| x == "all"), smooth_thin: args.iter().any(|a| a == "--smooth-thin"), thin_seed, relative_floor };
+                let opts = pushfold::preflop::AccurateOpts { step: rule, settled_points: settle, min_rounds: num("--min-rounds")?.map(|x| (x as usize).clamp(4, 40)).unwrap_or(8), start: start_sigmas, floor, floor_share, pin: if pin_totals { Some(pins.clone()) } else { None }, always: always.iter().filter(|x| x.as_str() != "all").cloned().collect(), always_all: always.iter().any(|x| x == "all"), smooth_thin: args.iter().any(|a| a == "--smooth-thin"), thin_seed, relative_floor, soft_choice };
                 pushfold::preflop::solve_accurate_opts(&spec, passes, min_freq, &mut eval, &mut report, start, &mut keep, &opts)?
             } else { pushfold::preflop::solve(&spec)? };
             let mut v = serde_json::to_value(&r).map_err(|e| e.to_string())?;

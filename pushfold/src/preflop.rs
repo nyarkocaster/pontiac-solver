@@ -369,11 +369,16 @@ pub struct AccurateOpts {
     /// the floor is relative to each line's most present hand (see `solved_range`), and the fit to the
     /// flop values is weighted by the ranges the flops were solved with
     pub relative_floor: bool,
+    /// Width, in big blinds, of a soft choice between actions inside each round's preflop solve:
+    /// a hand whose actions are worth nearly the same plays them nearly equally instead of picking
+    /// one outright, so values that differ by less than the flop solves' error do not flip whole
+    /// groups of hands from round to round. Zero leaves the solve as it is.
+    pub soft_choice: f64,
     /// values from the run this one was started from, to begin the running averages with
     pub thin_seed: Vec<(usize, [Vec<f64>; 2])>,
     pub pin: Option<std::rc::Rc<std::cell::RefCell<std::collections::HashMap<String, [f64; 2]>>>>,
 }
-impl Default for AccurateOpts { fn default() -> Self { AccurateOpts { step: StepRule::Fixed(0.35), settled_points: None, min_rounds: 6, start: None, floor: 0.0, floor_share: 0.0, pin: None, always: vec![], always_all: false, smooth_thin: false, thin_seed: vec![], relative_floor: false } } }
+impl Default for AccurateOpts { fn default() -> Self { AccurateOpts { step: StepRule::Fixed(0.35), settled_points: None, min_rounds: 6, start: None, floor: 0.0, floor_share: 0.0, pin: None, always: vec![], always_all: false, smooth_thin: false, thin_seed: vec![], relative_floor: false, soft_choice: 0.0 } } }
 
 /// Have the button's totals stopped moving? True when, over the last three rounds (four readings),
 /// no total's highest and lowest reading differ by `points` or more.
@@ -430,7 +435,7 @@ pub fn solve_accurate_opts(spec: &PreSpec, passes: usize, min_freq: f64, eval: &
     let offset = if opts.start.is_some() { 1 } else { 0 };
     if let Some(c) = resume {
         solved = c.solved.into_iter().collect(); thin_rounds = c.thin_rounds.into_iter().collect(); history = c.history; first = c.rounds_done + 1;
-        let mut o = solve_with(spec, &solved, Some((&c.prev, opts.step.step(c.rounds_done + offset))))?;
+        let mut o = solve_with(spec, &solved, Some((&c.prev, opts.step.step(c.rounds_done + offset))), opts.soft_choice)?;
         o.accurate = Some(history.clone()); o.model_note = ACCURATE_NOTE.into();
         resumed = Some(o);
         if let Some(points) = opts.settled_points { if history.len() >= opts.min_rounds && settled(&history, points) { return Ok(resumed.unwrap()); } }
@@ -439,11 +444,11 @@ pub fn solve_accurate_opts(spec: &PreSpec, passes: usize, min_freq: f64, eval: &
     let mut out = match (resumed, &opts.start) {
         (Some(o), _) => o,
         (None, Some(start)) => {
-            let o = solve_with(spec, &solved, Some((start, 0.0)))?;
+            let o = solve_with(spec, &solved, Some((start, 0.0)), 0.0)?;
             if o.sigmas.len() != start.len() || o.sigmas.iter().zip(start.iter()).any(|(a, b)| a.len() != b.len()) { return Err("the starting strategy was made for a different preflop tree (stack, sizes or limp setting)".into()); }
             o
         }
-        (None, None) => solve_with(spec, &solved, None)?,
+        (None, None) => solve_with(spec, &solved, None, opts.soft_choice)?,
     };
     // Each round the flops are solved for the ranges as they stand, and the strategy then moves only
     // part of the way toward the best answer to those values. The values are only right for the
@@ -522,7 +527,7 @@ pub fn solve_accurate_opts(spec: &PreSpec, passes: usize, min_freq: f64, eval: &
             solved.insert(l.leaf, entry);
         }
         let prev = std::mem::take(&mut out.sigmas);
-        out = solve_with(spec, &solved, Some((&prev, step)))?;
+        out = solve_with(spec, &solved, Some((&prev, step)), opts.soft_choice)?;
         let mut info = PassInfo { pass, step, settled: false, root_actions: out.nodes[0].actions.clone(), root_freqs: out.nodes[0].freqs.clone(), lines };
         history.push(info.clone());
         let done = match opts.settled_points { Some(points) => history.len() >= opts.min_rounds && settled(&history, points), None => false };
@@ -580,10 +585,10 @@ fn fit_offsets(cp: &[f64], eq: &[f64], reach: &[Vec<f64>; 2], vals: &[Vec<f64>; 
     [up, down]
 }
 
-pub fn solve(spec: &PreSpec) -> Result<Preflop, String> { solve_with(spec, &Default::default(), None) }
+pub fn solve(spec: &PreSpec) -> Result<Preflop, String> { solve_with(spec, &Default::default(), None, 0.0) }
 
 /// `blend`: the previous strategy and how far to move from it toward the new solve (1 = all the way).
-fn solve_with(spec: &PreSpec, solved: &std::collections::HashMap<usize, [Vec<f64>; 2]>, blend: Option<(&[Vec<f64>], f64)>) -> Result<Preflop, String> {
+fn solve_with(spec: &PreSpec, solved: &std::collections::HashMap<usize, [Vec<f64>; 2]>, blend: Option<(&[Vec<f64>], f64)>, soft: f64) -> Result<Preflop, String> {
     if !(spec.stack > 1.5 && spec.stack <= 250.0) { return Err("stack must be more than 1.5 and at most 250 big blinds".into()); }
     if !(spec.small_blind > 0.0 && spec.small_blind < 1.0) { return Err("small blind must be between 0 and 1 big blind".into()); }
     if !(spec.ante >= 0.0 && spec.ante < spec.stack - 1.0) { return Err("ante must be zero or more, and leave chips behind".into()); }
@@ -606,9 +611,30 @@ fn solve_with(spec: &PreSpec, solved: &std::collections::HashMap<usize, [Vec<f64
     let mut ids: Vec<i64> = vec![-1; g.nodes.len()]; let mut nodes = vec![]; let mut lines = vec![];
     let share_of = |rc: &[Vec<f64>; 2]| -> f64 { let mut t = 0.0; for i in 0..N { if rc[0][i] <= 0.0 { continue; } for j in 0..N { t += combos(i) * g.cp[i * N + j] * rc[0][i] * rc[1][j]; } } t / (1326.0 * 1225.0) };
     let mut sigmas: Vec<Vec<f64>> = vec![vec![]; g.nodes.len()];
+    // this solve's own answer; with a soft choice, the point where every hand weights its actions
+    // by what they are worth against the other player doing the same (found by repeated smoothed replies)
+    let mut own: Vec<Vec<f64>> = (0..g.nodes.len()).map(|i| if matches!(g.nodes[i].kind, Kind::Decision) { g.sigma(i, true) } else { vec![] }).collect();
+    if soft > 0.0 {
+        // 2,000 steps: with 200 the fold and all-in totals were still 3 to 5 points off where they end up
+        for k in 1..=2000 {
+            let mut av: Vec<Vec<Vec<f64>>> = vec![vec![]; g.nodes.len()];
+            for hero in 0..2 { g.value_under(&own, 0, hero, &ones, &mut av); }
+            let step = 1.0 / (k as f64 + 1.0);
+            for i in 0..g.nodes.len() {
+                let na = av[i].len(); if na == 0 { continue; }
+                for h in 0..N {
+                    if av[i].iter().all(|v| v[h] == 0.0) { continue; }
+                    let top = (0..na).map(|a| av[i][a][h]).fold(f64::MIN, f64::max);
+                    let w: Vec<f64> = (0..na).map(|a| ((av[i][a][h] - top) / soft).exp()).collect();
+                    let tot: f64 = w.iter().sum();
+                    for a in 0..na { let x = &mut own[i][a * N + h]; *x += step * (w[a] / tot - *x); }
+                }
+            }
+        }
+    }
     for i in 0..g.nodes.len() {
         if !matches!(g.nodes[i].kind, Kind::Decision) { continue; }
-        let new = g.sigma(i, true);
+        let new = own[i].clone();
         sigmas[i] = match blend { Some((old, step)) if old.len() == g.nodes.len() && old[i].len() == new.len() => new.iter().zip(&old[i]).map(|(n, o)| o + step * (n - o)).collect(), _ => new };
     }
     // what each action is worth to each hand under the strategies being reported
