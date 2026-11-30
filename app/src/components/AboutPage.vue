@@ -23,7 +23,7 @@
           <p>Pontiac works out how no-limit hold'em hands should be played after the flop, and how the answer changes against a player with a known habit. You describe a spot, it plays that spot against itself until neither player can gain by changing strategy, and then it shows the result hand by hand.</p>
           <p>Everything runs on this computer. Nothing is sent anywhere, and there is no account.</p>
           <ul>
-            <li><b>Two players after the flop</b>: exact solves from the flop on, with every turn and river card.</li>
+            <li><b>Two players after the flop</b>: exact solves from the flop, the turn or the river, with every later card.</li>
             <li><b>Three players after the flop</b>: flop, turn and river spots, with a sample of later cards on the earlier streets.</li>
             <li><b>Before the flop</b>: heads-up push or fold, heads-up limps and raises at short stacks, and three-handed push or fold with prize money.</li>
           </ul>
@@ -35,10 +35,11 @@
             <li><b>The table.</b> On <i>Study a spot</i>, choose cash game or tournament, the number of players, and the usual stack.</li>
             <li><b>What each player did.</b> Mark your own seat, then set each seat's action before the flop: fold, call, raise and so on. Give opponents a player type if you know one.</li>
             <li><b>Who sees the flop.</b> Each remaining player gets a starting range. Change it with the Tighter and Wider buttons, by typing (“TT+, AJs+, KQo”), by loading a built-in range, or by clicking the small grid and painting hands in and out.</li>
-            <li><b>The board.</b> Click the three flop cards. Turn and river cards are all solved, and you pick them while reading the result. With three players you can also click four or five cards to start on the turn or the river.</li>
+            <li><b>The board.</b> Click the three flop cards. Turn and river cards are all solved, and you pick them while reading the result. Click a fourth or fifth card to start on the turn or the river instead: a much smaller solve, for which the ranges should be the ones that reach that street.</li>
             <li><b>Solve.</b> The box on the right shows the pot, the stacks, how much memory the solve needs and roughly how long it takes. Press <i>Solve this spot</i>. The result opens by itself.</li>
           </ol>
           <p>Shortcuts at the top of the page fill in common spots, and <i>Paste a hand history</i> fills everything in from a hand you played.</p>
+          <p>The page opens the way you left it. <i>My spots</i> saves the setup on screen under a name and lists the spots you solved lately. <i>Save this range</i> under a player's range keeps that range by name for any seat.</p>
         </section>
 
         <section id="result">
@@ -51,7 +52,8 @@
             <li><b>Range details</b> has the equity graph (who has the stronger range), play by type of hand (top pair, flush draw and so on) and blockers.</li>
             <li><b>Every hand</b> lists each exact hand with its frequencies, value and equity. Click a column to sort.</li>
           </ul>
-          <p>Type your own cards under <i>Your hand</i> (like AhKd) to follow one hand through the line.</p>
+          <p>Type your own cards under <i>Your hand</i> (like AhKd) to follow one hand through the line. At that hand's own decisions a roll from 1 to 100 picks one action in proportion to the frequencies, for playing a mix the way the solver does.</p>
+          <p><i>Copy as range text</i> under the chart copies the hands a player holds here, or the hands taking one action, to paste into a range box.</p>
           <h2>Words used on the result</h2>
           <dl>
             <dt>Accurate to within x% of the pot</dt><dd>The most either player could still gain by changing strategy. The usual setting, 0.5%, is enough for study; lower it under Extras in step 5 for a closer answer.</dd>
@@ -116,7 +118,7 @@
                         <li>Each extra bet size or raise multiplies the size. One or two sizes a street is usually enough to learn from. <i>Pick the bet sizes for me</i> finds the two that matter on a board.</li>
             <li>Deeper stacks allow more raises, so they need more.</li>
             <li>If a solve is bigger than the free memory but smaller than what is installed, you can start it anyway. Windows moves other programs to disk to make room, which can make the solve many times slower. Closing other programs helps at once, even after the solve has started.</li>
-            <li>A solve bigger than the installed memory cannot run. Use fewer bet sizes or fewer raises.</li>
+            <li>A solve bigger than the installed memory cannot run. Use fewer bet sizes or fewer raises, or start on the turn: a turn spot is a small fraction of the size of its flop.</li>
           </ul>
           <p>Speed depends mostly on the number of processor cores. Stopping a solve early keeps the answer so far, with its accuracy shown.</p>
         </section>

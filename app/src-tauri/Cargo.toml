@@ -16,7 +16,7 @@ tauri-build = { version = "1.5.0", features = [] }
 [dependencies]
 serde_json = "1.0.107"
 serde = { version = "1.0.188", features = ["derive"] }
-tauri = { version = "1.5.0", features = ["dialog-open", "dialog-save", "fs-read-file", "fs-write-file", "shell-open"] }
+tauri = { version = "1.5.0", features = ["dialog-open", "dialog-save", "fs-read-file", "fs-write-file", "shell-open", "window-request-user-attention"] }
 # NOTE(nodelock dev branch): switched to local engine clone so engine patches apply.
 # Revert to the git dependency before merging upstream. For a fresh clone of this fork use:
 #   postflop-solver = { git = "https://github.com/tonyet/postflop-solver", branch = "nodelock", features = ["custom-alloc"] }

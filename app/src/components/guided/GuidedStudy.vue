@@ -10,7 +10,7 @@
       <!-- ================= SOLVING ================= -->
       <div v-if="step === 'solving'" class="max-w-xl mx-auto mt-20">
         <div class="flex gap-2 justify-center">
-          <PlayingCard v-for="i in 3" :key="i" :card="boardCards[i - 1] ?? ''" size="lg" />
+          <PlayingCard v-for="i in Math.max(3, board.length)" :key="i" :card="boardCards[i - 1] ?? ''" size="lg" />
         </div>
         <h1 class="font-display font-extrabold text-2xl text-center mt-6">Solving</h1>
         <p class="text-muted text-center mt-1">{{ phaseText }}</p>
@@ -46,7 +46,7 @@
             <div v-if="saveOpen" class="flex items-center gap-2">
               <input v-model="saveName" class="input !w-72" aria-label="Name for this solve" @keyup.enter="saveNow" />
               <button class="btn-quiet" :disabled="saveBusy || !saveName.trim()" title="Keeps the whole solve: every turn and river as solved. A large file." @click="saveNow">{{ saveBusy ? "Saving…" : "Save whole" }}</button>
-              <button class="btn-quiet" :disabled="saveBusy || !saveName.trim()" title="Keeps the flop only, in a file small enough to send to someone. Turn and river are solved again in a few seconds when a card is picked." @click="shareNow">Save small, to share</button>
+              <button v-if="board.length === 3" class="btn-quiet" :disabled="saveBusy || !saveName.trim()" title="Keeps the flop only, in a file small enough to send to someone. Turn and river are solved again in a few seconds when a card is picked." @click="shareNow">Save small, to share</button>
               <button class="text-xs text-muted underline" @click="saveOpen = false">Cancel</button>
             </div>
             <span v-else-if="fromFile" class="text-xs text-muted">Library file: the flop is stored, each turn is solved when you pick its card.</span>
@@ -75,7 +75,7 @@
         </div>
 
         <!-- line -->
-        <ActionBar class="mt-2 shrink-0" start="Flop" :board="displayBoard" :steps="steps" :now="nowText" :pot="node ? fmt(node.pot) : ''" @goto="goTo" />
+        <ActionBar class="mt-2 shrink-0" :start="['Flop', 'Turn', 'River'][Math.max(0, board.length - 3)] ?? 'Flop'" :board="displayBoard" :steps="steps" :now="nowText" :pot="node ? fmt(node.pot) : ''" @goto="goTo" />
 
         <div class="res-grid mt-3 flex-1 min-h-0">
           <!-- left: the chart, or the card to deal -->
@@ -94,6 +94,12 @@
                 </div>
                 <div class="mt-2 mx-auto" style="max-width: max(380px, calc(100vh - 19rem))">
                   <HandGrid :grid="node.grid" :colors="colors" :actions="node.actions.map((_x, a) => shortAction(a))" :selected="selectedCell" :mine="myCell" :marks="suitMarks" :mode="chartMode" :fmt-ev="fmt" :lit="typeLit ?? undefined" @select="selectCell" />
+                  <div class="flex flex-wrap items-center gap-1.5 mt-2 text-xs">
+                    <span class="font-bold">Copy as range text:</span>
+                    <button class="chip" title="Every hand this player still holds here, with how much of each is left" @click="copyRange(-1)">all hands here</button>
+                    <button v-for="(a, i) in node.actions" :key="i" class="chip" :title="`The hands that ${shortAction(i).toLowerCase()} here, each with how often`" @click="copyRange(i)"><span class="inline-block w-2 h-2 rounded-sm mr-1" :style="{ background: colors[i] }"></span>{{ shortAction(i) }}</button>
+                    <span v-if="rangeCopied" class="text-felt font-bold" role="status">{{ rangeCopied }}</span>
+                  </div>
                   <p class="hint mt-1.5">The fill height shows how much of each hand is still in the range here. A sliver means that hand rarely reaches this point. A dot in the corner marks squares where the suits play differently; click one to see each suit.</p>
                 </div>
                 <details v-if="otherGrid" class="mt-3 rounded-lg border border-rule px-3 py-2" :open="otherOn" @toggle="setOther(($event.target as HTMLDetailsElement).open)">
@@ -334,6 +340,10 @@
                     </div>
                   </div>
                   <div v-else class="text-muted">Waiting on the other player.</div>
+                  <p v-if="myView.acting && rollPick >= 0" class="mt-2 text-xs">
+                    <button class="chip" title="A number from 1 to 100, new at every decision. It picks one action in proportion to the frequencies, for playing a mixed strategy the way the solver does. Click for a new number." @click="reroll">Roll {{ roll }}</button>
+                    <span class="ml-1.5">→ <b>{{ actionLabel(rollPick) }}</b></span>
+                  </p>
                   <p class="mt-2 text-muted">
                     Wins {{ pct(myView.equity) }} at showdown against their range right now · average result {{ fmt(myView.ev) }}
                   </p>
@@ -493,6 +503,7 @@
 import { computed, nextTick, reactive, ref, watch, onMounted, onBeforeUnmount } from "vue";
 import HandGrid from "./HandGrid.vue";
 import RangeSlider from "./RangeSlider.vue";
+import { formatRange, rangePercent } from "../../guided/rangeTools";
 import ActionBar, { type Step } from "./ActionBar.vue";
 import SuitBreakdown from "./SuitBreakdown.vue";
 import EquityGraph from "./EquityGraph.vue";
@@ -845,8 +856,7 @@ const toggleBoard = (c: number) => {
   else if (board.value.length < 3) board.value.push(c);
 };
 const boardCards = computed(() =>
-  [...board.value].sort((a, b) => b - a).map((c) => RANK_CHARS[c >> 2] + SUIT_CHARS[c & 3])
-);
+  [...board.value.slice(0, 3).sort((a, b) => b - a), ...board.value.slice(3)].map((c) => RANK_CHARS[c >> 2] + SUIT_CHARS[c & 3]));
 
 const applyProfile = (id: string) => {
   exploitOn.value = true;
@@ -905,7 +915,7 @@ const specCore = computed<api.StudySpec>(() => {
 });
 const spec = computed<api.StudySpec>(() => ({ ...specCore.value, low_memory: lowMemory.value }));
 watch(specCore, async (sp) => {
-  if (sp.board.length !== 6) { memMb.value = 0; memLow.value = 0; return; }
+  if (sp.board.length < 6) { memMb.value = 0; memLow.value = 0; return; }
   try { [memMb.value, memLow.value] = await api.studyMemory(sp); error.value = ""; }
   catch (e) { memMb.value = 0; memLow.value = 0; error.value = String(e); }
 }, { immediate: true, deep: true });
@@ -1029,6 +1039,31 @@ const goTo = async (n: number) => {
   selectedCell.value = null;
   await load();
 };
+// the range at this decision as text, to paste into a range box or a note
+const rangeCopied = ref("");
+async function copyRange(action: number) {
+  const v = node.value; if (!v || v.kind !== "player") return;
+  const weights = new Map<string, number>();
+  v.grid.forEach((c, i) => {
+    const left = c.weight <= 0 ? 0 : c.full && c.reach !== undefined ? Math.min(1, c.reach / c.full) : 1; // share of this hand still in the range
+    const w = Math.round(left * (action < 0 ? 1 : c.freqs[action] ?? 0) * 100) / 100;
+    const r = Math.floor(i / 13), k = i % 13;
+    if (w >= 0.01) weights.set(r === k ? R[r] + R[k] : r < k ? R[r] + R[k] + "s" : R[k] + R[r] + "o", Math.min(1, w));
+  });
+  const text = formatRange({ weights, extras: [] });
+  try { await navigator.clipboard.writeText(text); rangeCopied.value = text ? `Copied (${rangePercent({ weights, extras: [] }).toFixed(1)}% of hands)` : "Nothing to copy: no hands take this action"; }
+  catch { rangeCopied.value = "Could not reach the clipboard"; }
+  window.setTimeout(() => { rangeCopied.value = ""; }, 2500);
+}
+// a roll of 1 to 100 for following a mixed strategy with the tracked hand
+const roll = ref(1 + Math.floor(Math.random() * 100));
+const reroll = () => { roll.value = 1 + Math.floor(Math.random() * 100); };
+const rollPick = computed(() => {
+  const f = myView.value?.acting ? myView.value.freqs : null; if (!f || !f.length) return -1;
+  let acc = 0;
+  for (let a = 0; a < f.length; a++) { acc += f[a] * 100; if (roll.value <= acc + 1e-6) return a; }
+  return f.indexOf(Math.max(...f));
+});
 /** Walks the line `h` from the start, in the solve on screen. */
 async function jumpTo(h: number[]) {
   await goTo(0);
@@ -1045,7 +1080,7 @@ watch(() => !!(review.value || reviewError.value), (on) => { sideTab.value = on 
 watch(selectedCell, (c) => { if (c !== null && sideTab.value === "ranges") sideTab.value = "overview"; });
 // keyboard movement through the line (results page only, and never while typing in a field)
 const kbd = ref(-1);
-watch(node, () => { kbd.value = -1; });
+watch(node, () => { kbd.value = -1; reroll(); });
 function onKey(ev: KeyboardEvent) {
   if (step.value !== "results" || busy.value || ev.ctrlKey || ev.metaKey || ev.altKey) return;
   const t = ev.target as HTMLElement | null;
@@ -1342,6 +1377,7 @@ const downloadNotebook = () => {
   .res-right-2 { display: grid; grid-template-columns: 440px minmax(0, 1fr); overflow: hidden; padding-right: 0; }
   .res-right-2 > .res-col { overflow-y: auto; height: 100%; padding-right: 0.25rem; }
 }
+.chip { @apply inline-flex items-center px-2 py-0.5 rounded-full border border-rule bg-surface font-bold hover:border-felt; }
 .tabs { @apply sticky top-0 z-10 flex flex-wrap gap-1 bg-paper pb-1 border-b border-rule; }
 .tabs > button { @apply px-3 py-1.5 rounded-t-lg text-sm font-bold text-muted border border-transparent hover:text-ink; }
 .tabs > .tab-on { @apply text-ink bg-surface border-rule border-b-transparent; }

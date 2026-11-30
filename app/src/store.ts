@@ -209,6 +209,8 @@ export const useStore = defineStore("app", {
     /** a heads-up preflop line handed to Study a spot */
     preflopLine: null as null | { stack: number; ante: number; path: string; button: string; bigBlind: string },
     /** "dark" or "light"; remembered between sessions when the browser allows it */
+    /** A chime when a long solve finishes. */
+    soundOn: ((() => { try { return localStorage.getItem("pontiac-sound") !== "off"; } catch { return true; } })()) as boolean,
     /** Pro mode: explanations hidden and panels packed tighter, for people who know the screens. */
     proMode: ((() => { try { return localStorage.getItem("pontiac-pro") === "on"; } catch { return false; } })()) as boolean,
     theme: ((() => { try { return localStorage.getItem("pontiac-theme") || "dark"; } catch { return "dark"; } })()) as "dark" | "light",

@@ -14,7 +14,8 @@
     "allowlist": {
       "dialog": { "open": true, "save": true },
       "fs": { "readFile": true, "writeFile": true },
-      "shell": { "open": "^https://github.com/" }
+      "shell": { "open": "^https://github.com/" },
+      "window": { "requestUserAttention": true }
     },
     "bundle": {
       "active": true,

@@ -9,6 +9,13 @@
 - **Solves bigger than the free memory can be started.** If a solve needs more than is free but less than the computer has, a warning explains the cost and a tick box lets it start. Windows makes room by moving other programs to disk, so it can be many times slower; closing other programs helps at once, also while it runs. A solve bigger than the computer's memory is still refused, because starting it would end the program.
 - **Pro mode.** The Pro switch at the right of the top bar hides the explanations on every page and packs the panels tighter. It is remembered.
 - **A guide in About.** How to set up a first solve, how to read the result, habits and node locks, three players, the preflop tools, pasted hands, the library, memory and speed, and the keyboard.
+- **Your own ranges, kept by name.** "Save this range" under any player's range keeps it; it then appears at the top of "Load a range…" for every seat. "Manage saved ranges" lists and deletes them.
+- **The page opens the way you left it, and My spots.** Study a spot remembers the whole setup between sessions. "My spots" at the top saves the setup on screen under a name and lists the last eight spots you solved; one click loads any of them.
+- **Two-player spots can start on the turn or the river.** Click a fourth or a fifth board card. A turn spot is a small fraction of the size of its flop, so it is also the way to study deep or many-size spots on a small computer. The ranges should be the ones that reach that street.
+- **Make it smaller.** When a spot is bigger than the free memory, one button cuts it to one bet size a street.
+- **Copy a range from the result.** Under the chart: all the hands a player still holds at this decision, or the hands that take any one action, as range text with how often each is played. Paste it into a range box or a note.
+- **A signal when a long solve ends.** A short chime, a mark in the window title and a flash of the taskbar button when the window is in the background. The chime can be turned off beside the progress bar.
+- **A roll for mixed strategies.** With a tracked hand at its own decision, a number from 1 to 100 picks one action in proportion to the frequencies.
 - **Smaller fixes.** The range controls in a three-player spot no longer run into the next player's box. A picked board card is now a tinted square with a clear edge instead of a bright block. Built-in ranges and presets have general names ("Tight open: button", "Loose recreational: big blind calls", "Typical recreational player").
 
 

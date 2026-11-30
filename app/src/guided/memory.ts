@@ -35,7 +35,7 @@ export function fit(needMb: number, freeMb: number): "ok" | "slow" | "no" {
 export const slowText = (needMb: number, freeMb: number) =>
   `This needs about ${gb(needMb)} of memory and ${gb(freeMb)} of your ${gb(memory.totalMb)} is free right now. It can still run: Windows makes room by moving other programs to disk, which can make the solve many times slower and the computer sluggish while it runs. Closing other programs helps at once, also after the solve has started.`;
 export const noFitText = (needMb: number) =>
-  `This needs about ${gb(needMb)} of memory, more than this computer can give a solve (${gb(memory.totalMb)} installed). Use fewer bet sizes or fewer raises, or a smaller stack.`;
+  `This needs about ${gb(needMb)} of memory, more than this computer can give a solve (${gb(memory.totalMb)} installed). Use fewer bet sizes or fewer raises, or start on the turn by adding a fourth board card.`;
 
 export async function refreshMemory() {
   try {

@@ -54,7 +54,7 @@ function classesOf(tok: string): string[] | null {
 
 export function parseRange(text: string): ParsedRange {
   const weights = new Map<string, number>(); const extras: string[] = [];
-  for (const raw of text.split(",")) {
+  for (const raw of (text ?? "").split(",")) {
     const t = raw.trim(); if (!t) continue;
     const [body, w] = t.split(":");
     const cls = classesOf(body.trim());

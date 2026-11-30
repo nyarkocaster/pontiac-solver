@@ -6,6 +6,7 @@
           <h1 class="font-display font-extrabold text-2xl leading-tight tracking-tight whitespace-nowrap">Study a spot</h1>
         <div class="flex gap-1.5">
             <button v-for="q in quickStarts" :key="q.id" class="pill" :title="q.help" @click="applyQuick(q.id)">{{ q.label }}</button>
+            <button class="pill" :class="mineOpen ? 'pill-on' : ''" title="Setups you saved, and the last spots you solved" @click="mineOpen = !mineOpen">My spots{{ user.setups.length + user.recent.length ? ` (${user.setups.length + user.recent.length})` : "" }}</button>
             <button class="pill" :class="hhOpen ? 'pill-on' : ''" title="Fill everything in from a hand you played" @click="hhOpen = !hhOpen">Paste a hand history</button>
           </div>
         </div>
@@ -14,6 +15,38 @@
       <div class="grid gap-5 mt-3 flex-1 min-h-0 grid-cols-[minmax(0,1fr)_350px]">
         <div ref="stepsCol" class="space-y-4 min-w-0 h-full overflow-y-auto pr-2 pb-2">
       <p v-if="fromPreflop" class="rounded-lg border border-mine bg-mine-light px-3 py-2 text-sm">Loaded from the heads-up preflop solver: both ranges in step 3 are its ranges for this line. Pick a flop in step 4 and solve. <button class="underline font-bold" @click="fromPreflop = ''">Dismiss</button></p>
+      <section v-if="mineOpen" class="panel">
+        <div class="flex flex-wrap items-end justify-between gap-3">
+          <h2 class="font-bold">My spots</h2>
+          <form class="flex items-center gap-2" @submit.prevent="keepSetup">
+            <input v-model="setupName" class="input w-72" placeholder="Name for the setup on screen" aria-label="Name for the setup on screen" />
+            <button class="btn-quiet" :disabled="!setupName.trim()">Save this setup</button>
+          </form>
+        </div>
+        <p class="hint mt-1">A saved setup keeps the table, every seat's action, the ranges as you changed them, the board and the extras. The page also opens the way you left it.</p>
+        <div class="grid gap-4 mt-3 md:grid-cols-2">
+          <div>
+            <h3 class="text-sm font-bold">Saved</h3>
+            <p v-if="!user.setups.length" class="text-sm text-muted mt-1">None yet.</p>
+            <ul class="mt-1 space-y-1 max-h-56 overflow-y-auto pr-1">
+              <li v-for="x in user.setups" :key="x.name" class="flex items-center gap-2 text-sm border-t border-rule pt-1">
+                <button class="flex-1 min-w-0 text-left truncate font-bold hover:text-felt" :title="`Load “${x.name}”`" @click="useSetup(x)">{{ x.name }}</button>
+                <button class="text-xs text-danger underline shrink-0" @click="removeSetup(x.name)">Delete</button>
+              </li>
+            </ul>
+          </div>
+          <div>
+            <h3 class="text-sm font-bold">Solved lately</h3>
+            <p v-if="!user.recent.length" class="text-sm text-muted mt-1">Spots you solve are listed here.</p>
+            <ul class="mt-1 space-y-1 max-h-56 overflow-y-auto pr-1">
+              <li v-for="x in user.recent" :key="x.at" class="flex items-center gap-2 text-sm border-t border-rule pt-1">
+                <button class="flex-1 min-w-0 text-left truncate hover:text-felt" :title="`Load this spot: ${x.name}`" @click="useSetup(x)">{{ x.name }}</button>
+                <span class="text-xs text-muted shrink-0">{{ new Date(x.at).toLocaleDateString() }}</span>
+              </li>
+            </ul>
+          </div>
+        </div>
+      </section>
       <section v-if="hhOpen" class="panel">
         <h2 class="font-bold">Load a hand you played, or a whole session</h2>
         <p class="hint mt-1">Paste the hand's text as the site saved it. PokerStars, GGPoker, Winamax, 888poker, partypoker, Americas Cardroom, Ignition and Bovada, iPoker sites and PokerNow logs are read. The table, each player's preflop action, the stacks, the flop and your cards are filled in below for you to check. Paste or open a whole session and you get a list of the hands worth studying, biggest first.</p>
@@ -206,9 +239,24 @@
                 <RangeSlider v-model="edits[p.seat]" :label="p.name" />
                 <div class="mt-1.5">
                   <select class="input w-full !py-1 text-xs" :aria-label="`Load a saved range for ${p.name}`" @change="loadPreset(p.seat, $event)">
-                    <option value="">Load a built-in range…</option>
-                    <option v-for="(r, k) in RANGES" :key="k" :value="k">{{ r.label }}</option>
+                    <option value="">Load a range…</option>
+                    <optgroup v-if="user.ranges.length" label="Your saved ranges">
+                      <option v-for="r in user.ranges" :key="r.name" :value="'mine:' + r.name">{{ r.name }} ({{ rangePercent(parseRange(r.range)).toFixed(1) }}%)</option>
+                    </optgroup>
+                    <optgroup label="Built in">
+                      <option v-for="(r, k) in RANGES" :key="k" :value="k">{{ r.label }}</option>
+                    </optgroup>
                   </select>
+                  <form v-if="saveAs.seat === p.seat" class="flex items-center gap-1.5 mt-1.5" @submit.prevent="keepRange(p.seat)">
+                    <input v-model="saveAs.name" class="input flex-1 min-w-0 !py-1 text-xs" placeholder="Name for this range" :aria-label="`Name to save ${p.name}'s range under`" />
+                    <button class="btn-quiet !py-1 !px-2 text-xs" :disabled="!saveAs.name.trim()">Save</button>
+                    <button type="button" class="text-xs underline text-muted" @click="saveAs.seat = ''">Cancel</button>
+                  </form>
+                  <div v-else class="flex items-center gap-3 mt-1 text-xs">
+                    <button class="text-felt underline font-bold" title="Keep this range under a name, to load into any seat later" @click="saveAs.seat = p.seat; saveAs.name = ''">Save this range</button>
+                    <span v-if="savedNote.seat === p.seat" class="text-muted" role="status">{{ savedNote.text }}</span>
+                    <button v-if="user.ranges.length" class="underline text-muted ml-auto" @click="rangesOpen = true">Manage saved ranges</button>
+                  </div>
                 </div>
                 <details class="mt-1.5 text-xs" :open="imp.seat === p.seat" @toggle="($event.target as HTMLDetailsElement).open ? (imp.seat = p.seat) : imp.seat === p.seat && (imp.seat = '')">
                   <summary class="cursor-pointer text-felt font-bold">Bring in a range from another program</summary>
@@ -410,12 +458,29 @@
             </div>
             <div class="h-2 bg-paper rounded mt-1.5 overflow-hidden"><div class="h-full bg-felt transition-all" :style="{ width: progressPct + '%' }"></div></div>
             <p class="hint fact mt-1.5">Step {{ progress[1] }} of up to {{ progress[2] }}, {{ elapsedText }} so far. {{ progress[3] >= 100 ? "Measuring accuracy…" : `Within ${progress[3].toFixed(2)}% of the pot so far.` }}</p>
+            <label class="flex items-center gap-2 text-sm mt-1.5 cursor-pointer"><input type="checkbox" :checked="store.soundOn" @change="setSound(($event.target as HTMLInputElement).checked)" /> Chime when a long solve finishes</label>
             <p class="hint mt-1">The result opens by itself when this finishes. You can keep reading this page meanwhile; changes made now apply to the next solve.</p>
           </div>
           <button v-else class="btn-solve mt-2" :disabled="!!problem || !!estimate.problem || reporting || (!!estimate.slow && !memory.allowSlow)" @click="go">Solve this spot</button>
           <p v-if="problem || estimate.problem || runError" class="mt-2 text-sm font-bold text-danger">{{ problem || estimate.problem || runError }}</p>
+          <div v-if="!problem && !solving && (estimate.problem || estimate.slow) && canShrink" class="mt-2 text-sm">
+            <button class="btn-quiet" @click="shrink">Make it smaller: one bet size per street</button>
+            <p class="hint mt-1">Keeps the first size typed for each street{{ spot.players.length === 3 ? " and a sample of later cards" : "" }}. Starting on the turn (a fourth board card) shrinks a spot far more.</p>
+          </div>
          </div>
         </aside>
+        <div v-if="rangesOpen" class="fixed inset-0 z-50 flex items-center justify-center bg-ink/40 p-4" @click.self="rangesOpen = false">
+          <div class="bg-surface text-ink rounded-xl border border-rule shadow-2xl p-4 w-[560px] max-w-full max-h-full overflow-y-auto" role="dialog" aria-modal="true" aria-label="Your saved ranges">
+            <div class="flex items-center justify-between"><h2 class="font-display font-extrabold text-lg">Your saved ranges</h2><button class="btn-quiet" @click="rangesOpen = false">Close</button></div>
+            <p v-if="!user.ranges.length" class="text-sm text-muted mt-2">None saved.</p>
+            <ul class="mt-2 space-y-1.5">
+              <li v-for="r in user.ranges" :key="r.name" class="border-t border-rule pt-1.5 text-sm">
+                <div class="flex items-center gap-2"><b class="flex-1 min-w-0 truncate">{{ r.name }}</b><span class="text-muted tabular-nums">{{ rangePercent(parseRange(r.range)).toFixed(1) }}%</span><button class="text-xs text-danger underline" @click="removeRange(r.name)">Delete</button></div>
+                <div class="text-xs text-muted break-words">{{ r.range }}</div>
+              </li>
+            </ul>
+          </div>
+        </div>
         <RangePaint v-if="paintSeat && edits[paintSeat] !== undefined" v-model="edits[paintSeat]" :name="spot.players.find((x) => x.seat === paintSeat)?.name ?? paintSeat" @close="paintSeat = ''" />
       </div>
     </div>
@@ -427,6 +492,8 @@ import { computed, nextTick, reactive, ref, watch } from "vue";
 import RangeSlider from "./RangeSlider.vue";
 import RangePaint from "./RangePaint.vue";
 import { memory } from "../../guided/memory";
+import { solveFinished } from "../../guided/done";
+import { user, saveRange, removeRange, saveSetup, removeSetup, noteRecent, lastSetup, type SavedSetup } from "../../guided/userData";
 import FlopReport, { type FlopRow } from "./FlopReport.vue";
 import { sessionStats, type PlayerStats, type SessionStats } from "../../guided/handStats";
 import { parseHandHistory, readSession, type LaterStep, type Session, type SessionHand } from "../../guided/handHistory";
@@ -563,15 +630,30 @@ async function importFile(ev: Event) {
   const f = (ev.target as HTMLInputElement).files?.[0]; if (!f) return;
   imp.text = (await f.text()).slice(0, 200000); imp.note = ""; (ev.target as HTMLInputElement).value = "";
 }
-const loadPreset = (s: string, ev: Event) => { const k = (ev.target as HTMLSelectElement).value; if (k && RANGES[k]) edits[s] = RANGES[k].range; (ev.target as HTMLSelectElement).value = ""; };
+const loadPreset = (s: string, ev: Event) => {
+  const k = (ev.target as HTMLSelectElement).value;
+  const mine = k.startsWith("mine:") ? user.ranges.find((r) => r.name === k.slice(5)) : undefined;
+  if (mine) edits[s] = mine.range; else if (k && RANGES[k]) edits[s] = RANGES[k].range;
+  (ev.target as HTMLSelectElement).value = "";
+};
+// the user's own named ranges
+const saveAs = reactive({ seat: "", name: "" });
+const savedNote = reactive({ seat: "", text: "" });
+const rangesOpen = ref(false);
+function keepRange(seatId: string) {
+  const replaced = user.ranges.some((r) => r.name.toLowerCase() === saveAs.name.trim().toLowerCase());
+  saveRange(saveAs.name, edits[seatId] ?? "");
+  savedNote.seat = seatId; savedNote.text = `${replaced ? "Replaced" : "Saved as"} “${saveAs.name.trim()}”.`;
+  saveAs.seat = "";
+}
 
 // board
 const board = ref<number[]>([47, 22, 1]);
-const maxBoard = computed(() => (spot.value.players.length === 3 ? 5 : 3));
+const maxBoard = computed(() => 5);
 watch(maxBoard, (m) => { if (board.value.length > m) board.value = board.value.slice(0, m); });
 const toggleCard = (c: number) => { const i = board.value.indexOf(c); if (i >= 0) board.value.splice(i, 1); else if (board.value.length < maxBoard.value) board.value.push(c); };
 const boardCards = computed(() => board.value.map(cardStr));
-const boardHint = computed(() => (spot.value.players.length === 3 ? "Three players: pick 3 cards for a flop, 4 to start on the turn, or 5 for a river spot." : "Two players: pick the three flop cards. Turn and river cards are all solved, and you choose them while reading the result."));
+const boardHint = computed(() => (spot.value.players.length === 3 ? "Three players: pick 3 cards for a flop, 4 to start on the turn, or 5 for a river spot." : "Two players: pick the three flop cards; turn and river cards are all solved, and you choose them while reading the result. Add a fourth card to start on the turn, or a fifth for a river spot: far smaller and faster, with ranges that should be the ones reaching that street."));
 const TEXTURES = [{ id: "any", label: "Random flop" }, { id: "dry", label: "Dry, high card" }, { id: "wet", label: "Wet and connected" }, { id: "paired", label: "Paired" }, { id: "mono", label: "One suit" }];
 function randomBoard(kind: string) {
   const rnd = (n: number) => Math.floor(Math.random() * n);
@@ -605,7 +687,7 @@ const advOverrides = () => ({
 });
 /** the spot as the tree editor needs it: everything but the hand-made changes */
 const treeSpec = computed<StudySpec | null>(() => {
-  if (pre.value.errors.length || spot.value.players.length !== 2 || board.value.length !== 3 || spot.value.players.some((p) => !(pctOf(p.seat) > 0))) return null;
+  if (pre.value.errors.length || spot.value.players.length !== 2 || board.value.length < 3 || spot.value.players.some((p) => !(pctOf(p.seat) > 0))) return null;
   const two = payload().two; if (!two) return null;
   const o = { ...two.overrides } as Record<string, unknown>; delete o.tree_edits; delete o.folded_ranges; delete o.icm;
   return { oop_range: two.res.oopRange, ip_range: two.res.ipRange, board: two.board.map(cardStr).join(""), pot: two.res.pot, stack: two.res.stack,
@@ -652,7 +734,7 @@ const problem = computed(() => {
   if (ps.length < 2) return "Keep at least one opponent in step 3.";
   if (icmActive.value && icmProblem.value && icmOthers.value.length) return icmProblem.value;
   if (ps.some((p) => !(pctOf(p.seat) > 0))) return "Every player needs at least one hand in their range.";
-  if (ps.length === 2 && board.value.length !== 3) return "Pick the three flop cards in step 4.";
+  if (ps.length === 2 && board.value.length < 3) return "Pick the three flop cards in step 4.";
   if (ps.length === 2 && autoSizes.value && adv.edits.length) return "\"Pick the bet sizes for me\" changes the sizes your tree changes were made for. Turn one of the two off.";
   if (ps.length === 2 && adv.folded.some((r) => r.trim()) && icmActive.value && icmOthers.value.length) return "Folded players' cards cannot be combined with prize money. Clear one of the two.";
   if (ps.length === 3 && board.value.length < 3) return "Pick at least three board cards in step 4.";
@@ -673,7 +755,7 @@ function payload(): { two?: Solve2; three?: Solve3 } {
         stack: Math.max(1, Math.round(Math.min(oop.behind, ip.behind) * k)), pfrIsOop: oop.raisedLast,
         description: pre.value.story + left, oopName: oop.name, ipName: ip.name,
       },
-      format: tourney ? "hu" : "live", chips: k, board: [...board.value], profile, heroHand: heroHand.value, line: reviewLine(oop.seat, ip.seat, k), autoSizes: autoSizes.value,
+      format: tourney ? "hu" : "live", chips: k, board: [...board.value], profile, heroHand: heroHand.value, line: board.value.length === 3 ? reviewLine(oop.seat, ip.seat, k) : undefined, autoSizes: autoSizes.value,
       overrides: { oop_flop_bet: oop.raisedLast ? sizes.pfrFlop : sizes.callerFlop, ip_flop_bet: oop.raisedLast ? sizes.callerFlop : sizes.pfrFlop, turn_bet: sizes.turn, river_bet: sizes.river, raise: sizes.raise, accuracy_pct: accuracyPct.value, ...advOverrides(),
         ...(icmActive.value && icmOthers.value.length && numList(icmPayouts.value).length ? { icm: { payouts: numList(icmPayouts.value), oop_stack: Math.round(oop.behind * k), ip_stack: Math.round(ip.behind * k), others: icmOthers.value.map((x) => Math.round(x * k)) } } : {}) },
     } };
@@ -783,6 +865,57 @@ watch(() => (problem.value ? "" : JSON.stringify(payload())), (key) => {
   }, 500);
 }, { immediate: true });
 
+// ---- the setup as one value: remembered between sessions, saved by name, listed after each solve
+const mineOpen = ref(false); const setupName = ref("");
+interface Setup { v: 1; table: TableSetup; blindId: string; seats: SeatInput[]; hero: string; keep: string[]; edits: Record<string, string>; board: number[]; exploitSeat: string;
+  sizes: typeof sizes; adv: typeof adv; accuracyPct: number; autoSizes: boolean; sizing3: string; later3: string; touched3: boolean; rakePct: number; rakeCap: number; icmOn: boolean; icmPayouts: string; icmExtra: string }
+const snapshot = (): Setup => JSON.parse(JSON.stringify({ v: 1, table, blindId: blindId.value, seats, hero: hero.value, keep: keep.value, edits, board: board.value, exploitSeat: exploitSeat.value,
+  sizes, adv, accuracyPct: accuracyPct.value, autoSizes: autoSizes.value, sizing3: sizing3.value, later3: later3.value, touched3: touched3.value, rakePct: rakePct.value, rakeCap: rakeCap.value,
+  icmOn: icmOn.value, icmPayouts: icmPayouts.value, icmExtra: icmExtra.value }));
+let restoring = false;
+async function restore(d: unknown): Promise<boolean> {
+  const x = d as Partial<Setup> | null;
+  if (!x || x.v !== 1 || !x.table || !Array.isArray(x.seats) || !x.seats.length || x.seats.some((q) => !q || typeof q.seat !== "string" || typeof q.act !== "string")) return false;
+  restoring = true;
+  try {
+    Object.assign(table, x.table); blindId.value = x.blindId ?? blindId.value;
+    seats.splice(0, seats.length, ...x.seats); hero.value = x.hero ?? hero.value;
+    // every player needs a range before the next draw, also when this runs before the page is first shown
+    for (const p of pre.value.players) { if (edits[p.seat] === undefined) edits[p.seat] = x.edits?.[p.seat] ?? p.range; }
+    await nextTick(); await nextTick();
+    if (Array.isArray(x.keep)) keep.value = [...x.keep];
+    await nextTick();
+    for (const [k, v] of Object.entries(x.edits ?? {})) edits[k] = v;
+    touched3.value = !!x.touched3;
+    board.value = Array.isArray(x.board) ? [...x.board] : board.value;
+    if (x.sizes) Object.assign(sizes, x.sizes);
+    if (x.adv) Object.assign(adv, x.adv);
+    accuracyPct.value = x.accuracyPct ?? 0.5; autoSizes.value = !!x.autoSizes;
+    rakePct.value = x.rakePct ?? 0; rakeCap.value = x.rakeCap ?? 0;
+    icmOn.value = !!x.icmOn; icmPayouts.value = x.icmPayouts ?? icmPayouts.value; icmExtra.value = x.icmExtra ?? "";
+    await nextTick();
+    if (x.sizing3) sizing3.value = x.sizing3; if (x.later3) later3.value = x.later3;
+    exploitSeat.value = x.exploitSeat ?? "";
+    heroHand.value = ""; hhDone.value = false; fromPreflop.value = "";
+    return true;
+  } catch { return false; }
+  finally { await nextTick(); restoring = false; }
+}
+function keepSetup() { saveSetup(setupName.value, snapshot()); setupName.value = ""; }
+async function useSetup(x: SavedSetup) { if (await restore(x.data)) mineOpen.value = false; }
+// open the way it was left, unless another page is handing a spot over
+if (!store.preflopLine) void restore(lastSetup.read());
+let keepTimer: number | undefined;
+watch(() => JSON.stringify(snapshot()), () => { if (restoring) return; window.clearTimeout(keepTimer); keepTimer = window.setTimeout(() => lastSetup.write(snapshot()), 800); });
+
+// a spot that does not fit: the cheapest cut is one bet size a street
+const firstSize = (t: string) => t.split(",")[0].trim();
+const canShrink = computed(() => (spot.value.players.length === 3 ? sizing3.value !== "simple" || later3.value !== "fast" : [sizes.pfrFlop, sizes.callerFlop, sizes.turn, sizes.river].some((t) => t.includes(",")) || autoSizes.value));
+function shrink() {
+  if (spot.value.players.length === 3) { touched3.value = true; sizing3.value = "simple"; later3.value = "fast"; return; }
+  sizes.pfrFlop = firstSize(sizes.pfrFlop); sizes.callerFlop = firstSize(sizes.callerFlop); sizes.turn = firstSize(sizes.turn); sizes.river = firstSize(sizes.river); autoSizes.value = false;
+}
+
 // solving stays on this page; the result opens when it is ready
 const solving = ref<"" | "two" | "three">("");
 const runError = ref("");
@@ -795,7 +928,7 @@ const phaseText = computed(() => (!withHabit.value ? "Solving…" : progress.val
 const stopEarly = () => (solving.value === "two" ? studyCancel() : mwCancel());
 async function go() {
   if (solving.value || problem.value) return;
-  const p = payload(); const kind = p.two ? "two" : "three";
+  const p = payload(); const kind = p.two ? "two" : "three"; const snap = snapshot();
   solving.value = kind; runError.value = ""; progress.value = [0, 0, 1, 100]; withHabit.value = !!(p.two?.profile || (p.three && p.three.habitSeat >= 0));
   const began = Date.now(); elapsed.value = 0;
   const timer = window.setInterval(async () => {
@@ -804,10 +937,11 @@ async function go() {
   }, 400);
   try {
     const r = p.two ? await props.run2(p.two) : await props.run3(p.three!);
-    if (r.ok) emit("done", kind === "two" ? "guided" : "threeway"); else runError.value = r.error || "The solve was stopped before it produced a result.";
+    if (r.ok) { noteRecent(`${pre.value.story} ${boardCards.value.map((c) => (c[0] === "T" ? "10" : c[0]) + SUIT_SYMBOL[c[1]]).join(" ")}`.trim(), snap); emit("done", kind === "two" ? "guided" : "threeway"); } else runError.value = r.error || "The solve was stopped before it produced a result.";
   } catch (e) { runError.value = String((e as Error).message ?? e); }
-  finally { window.clearInterval(timer); solving.value = ""; }
+  finally { window.clearInterval(timer); solving.value = ""; void solveFinished((Date.now() - began) / 1000, !runError.value); }
 }
+function setSound(on: boolean) { store.soundOn = on; try { localStorage.setItem("pontiac-sound", on ? "on" : "off"); } catch { /* not remembered */ } }
 </script>
 
 <style scoped>
