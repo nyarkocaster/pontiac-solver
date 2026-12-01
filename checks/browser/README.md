@@ -32,8 +32,9 @@ Set `PONTIAC_FAKE_FREE_MB` before starting the server to pretend a given amount 
 | `ui28.py [late]` | Three-player result, less common paths: a habit, tournament amounts, a cash flop start (about 18 minutes on two cores), a simpler result saved and reopened, light colours and Pro mode, the short-window switch on Range against range |
 | `ui29.py` | Three-player flop start with tournament stacks: a turn card from the sample, one outside it solved exactly, the result hidden behind another tab and brought back |
 | `ui30.py` | A pasted three-player hand: its cards are tracked on the result |
-| `ui31.py` | The finished-solve sound: the choice, that it is remembered, and each sound rendered off-line with its loudness printed |
+| `ui31.py` | The finished-solve sound: the menu-bar button steps through chime, engine and nothing, the choice is remembered, and each sound is rendered off-line with its loudness printed |
 | `ui32.py` | Hand review on a three-player result: a pasted three-way hand priced decision by decision, then on through an exact turn solve (about 5 minutes on two cores) |
 | `ui33.py` | The leak finder: a file of many hands opened, read as one player's, the biggest reviewed one after another and the report read. Arguments: the file, the player, how many, the size limit in MB. Needs a hand file of your own; none ships with the repository |
+| `ui34.py` | How the app feels: every wait on the backend is timed and checked for a visible sign that the app is working (status line, the bar under the menu, a progress bar); prints each kind of call with its longest wait. A wait over 0.4 s with no sign counts as a fault. About two minutes |
 | `cont.py` | Backend only: a continued solve against one solved straight through |
 | `simp.py` | Backend only: rare lines, the simpler tree, the cost of rounding |

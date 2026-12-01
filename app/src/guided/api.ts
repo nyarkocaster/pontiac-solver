@@ -1,5 +1,6 @@
 // Thin wrapper over the Study backend. Inside the desktop app it uses Tauri's
 // invoke; in a plain browser (development/testing) it talks to a local dev server.
+import { tracked } from "./activity";
 import { invoke } from "@tauri-apps/api";
 import * as me from "./api";
 
@@ -10,7 +11,8 @@ const DEV_URL = "http://127.0.0.1:8765";
 // that is not shown in a tab. `apiFor` sets it around a call, and `call` reads it before its first
 // wait, so calls from different tabs cannot get mixed up.
 let slotNow = 0;
-async function call<T>(cmd: string, args0: Record<string, unknown> = {}): Promise<T> {
+const call = <T>(cmd: string, args0: Record<string, unknown> = {}): Promise<T> => tracked(cmd, () => call0<T>(cmd, args0));
+async function call0<T>(cmd: string, args0: Record<string, unknown> = {}): Promise<T> {
   const args = { slot: slotNow, ...args0 };
   if (inTauri()) return (await invoke(cmd, args)) as T;
   const res = await fetch(`${DEV_URL}/${cmd}`, { method: "POST", body: JSON.stringify(args) });

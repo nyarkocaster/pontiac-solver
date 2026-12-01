@@ -550,23 +550,18 @@
             <b>This solve is bigger than the free memory.</b> <span class="explain">{{ estimate.slow }}</span>
             <label class="flex items-start gap-2 mt-1.5 font-bold cursor-pointer"><input v-model="memory.allowSlow" type="checkbox" class="mt-1" /> Solve anyway; it may take a long time</label>
           </div>
-          <div v-if="solving" class="mt-2" role="status">
-            <div class="flex justify-between text-sm font-bold">
-              <span>{{ phaseText }}</span>
-              <button class="text-felt underline" @click="stopEarly">Stop early</button>
+          <div v-if="solving" class="mt-2 rounded-lg border border-felt bg-felt-light p-3" role="status" aria-live="polite">
+            <div class="flex items-center gap-2">
+              <span class="thinking" aria-hidden="true"><i></i><i></i><i></i></span>
+              <b class="flex-1 min-w-0">{{ phaseText }}</b>
+              <span class="text-sm tabular-nums font-bold">{{ elapsedText }}</span>
             </div>
-            <div class="h-2 bg-paper rounded mt-1.5 overflow-hidden"><div class="h-full bg-felt transition-all" :style="{ width: progressPct + '%' }"></div></div>
-            <p class="hint fact mt-1.5">Step {{ progress[1] }} of up to {{ progress[2] }}, {{ elapsedText }} so far. {{ progress[3] >= 100 ? "Measuring accuracy…" : `Within ${progress[3].toFixed(2)}% of the pot so far.` }}</p>
-            <div class="flex items-center gap-2 text-sm mt-1.5">
-              <label for="done-sound">When a long solve finishes, play</label>
-              <select id="done-sound" class="input !py-1 !w-auto" :value="store.soundKind" @change="setSound(($event.target as HTMLSelectElement).value as SoundKind)">
-                <option value="chime">a chime</option>
-                <option value="engine">an engine starting up</option>
-                <option value="off">nothing</option>
-              </select>
-              <button v-if="store.soundKind !== 'off'" class="text-xs text-felt font-bold underline" @click="playSound(store.soundKind)">Hear it</button>
+            <div class="h-3 bg-paper rounded-full mt-2 overflow-hidden" role="progressbar" aria-valuemin="0" aria-valuemax="100" :aria-valuenow="Math.round(solvePct)">
+              <div class="h-full bg-felt bar-live rounded-full" style="transition: width 0.5s" :style="{ width: Math.max(3, solvePct) + '%' }"></div>
             </div>
-            <p class="hint mt-1">The result opens by itself when this finishes. You can keep reading this page meanwhile; changes made now apply to the next solve.</p>
+            <p class="text-sm mt-1.5 fact">{{ stageText }}</p>
+            <button class="btn-quiet w-full mt-2" :disabled="stopping" @click="stopNow">{{ stopping ? "Stopping…" : "Stop early" }}</button>
+            <p class="hint mt-1.5">The result opens by itself when this finishes. The rest of the app stays usable meanwhile; changes made on this page apply to the next solve.</p>
           </div>
           <div v-else class="flex items-stretch gap-2 mt-2">
             <button class="btn-solve" :disabled="!!problem || !!estimate.problem || reporting || queueRunning || leaksRunning || (!!estimate.slow && !memory.allowSlow)" @click="go">Solve this spot</button>
@@ -605,7 +600,7 @@ import { computed, nextTick, reactive, ref, watch } from "vue";
 import RangeSlider from "./RangeSlider.vue";
 import RangePaint from "./RangePaint.vue";
 import { memory } from "../../guided/memory";
-import { solveFinished, playSound, type SoundKind } from "../../guided/done";
+import { solveFinished } from "../../guided/done";
 import { user, saveRange, removeRange, saveSetup, removeSetup, noteRecent, lastSetup, type SavedSetup } from "../../guided/userData";
 import FlopReport, { type FlopRow } from "./FlopReport.vue";
 import { sessionStats, type PlayerStats, type SessionStats } from "../../guided/handStats";
@@ -616,6 +611,7 @@ import type { ReviewStep } from "../../guided/api";
 import { useStore } from "../../store";
 import { RANGES, RANK_CHARS, SUIT_CHARS, SUIT_COLOR, SUIT_SYMBOL, cardStr, PROFILES, type ScenarioResult } from "../../guided/data";
 import { importRange, parseRange, rangePercent } from "../../guided/rangeTools";
+import { activity, solvePercent } from "../../guided/activity";
 import { studyCancel, studyProgress } from "../../guided/api";
 import type { StudySpec } from "../../guided/api";
 import TreeLines from "./TreeLines.vue";
@@ -1084,6 +1080,28 @@ const progressPct = computed(() => Math.min(100, Math.round((progress.value[1] /
 const elapsedText = computed(() => (elapsed.value < 60 ? `${elapsed.value}s` : `${Math.floor(elapsed.value / 60)}m ${elapsed.value % 60}s`));
 const phaseText = computed(() => (!withHabit.value ? "Solving…" : progress.value[0] >= 2 ? "Step 2 of 2: your best counter to the habit" : "Step 1 of 2: balanced play"));
 const stopEarly = () => (solving.value === "two" ? studyCancel() : mwCancel());
+// what the solve is doing, in words, and how far along it is
+const stopping = ref(false);
+function stopNow() { stopping.value = true; void stopEarly(); }
+let first = { step: 0, gap: 0 }; let last = { step: 0, gap: 0 }; const solvePct = ref(0);
+const targetGap = computed(() => (solving.value === "two" ? accuracyPct.value : 0));
+const stageText = computed(() => {
+  const [, step, , gap] = progress.value;
+  if (stopping.value) return "Finishing the step under way, then opening what there is.";
+  if (step === 0) return "Building the tree of every line and setting up the ranges…";
+  if (gap >= 100) return `Step ${step}. Measuring how close to balanced play it is…`;
+  return `Step ${step}. Within ${gap.toFixed(2)}% of the pot of balanced play${targetGap.value ? `; it stops at ${targetGap.value}%` : ""}.`;
+});
+watch(() => [solving.value, progress.value, elapsed.value] as const, ([on, g]) => {
+  if (!on) { first = { step: 0, gap: 0 }; last = { step: 0, gap: 0 }; solvePct.value = 0; stopping.value = false; activity.solve = null; return; }
+  if (g[1] === 0 || g[1] < first.step) { first = { step: 0, gap: 0 }; last = { step: 0, gap: 0 }; solvePct.value = 0; } // a new solve, or the second of two
+  const read = g[1] > 0 && g[3] !== 100; // 100 stands for "no reading yet"
+  if (!first.gap && read) first = { step: g[1], gap: g[3] };
+  if (read && g[3] !== last.gap) last = { step: g[1], gap: g[3] }; // the reading is taken every few steps and stands until the next
+  solvePct.value = Math.max(solvePct.value, solvePercent(first, last, g[1], targetGap.value, g[2]));
+  const what = leaksRunning.value ? `Leak finder, hand ${leakAt.value} of ${leakGoal.value}` : queueRunning.value ? "Queue" : "Solving";
+  activity.solve = { label: what, pct: solvePct.value, clock: elapsedText.value, detail: stageText.value };
+});
 /** Solves the spot on screen. With `saveAs` the result is also saved to the library and the page stays here. */
 async function solveNow(saveAs?: string): Promise<{ ok: boolean; error: string }> {
   if (solving.value) return { ok: false, error: "A solve is already running." };
@@ -1224,7 +1242,6 @@ async function runLeaks() {
 }
 function stopLeaks() { leakStop = true; stopEarly(); }
 async function studyLeak(no: number) { const h = session.value?.hands.find((x) => x.no === no); if (h) await studyFromSession(h); }
-function setSound(kind: SoundKind) { store.soundKind = kind; store.soundOn = kind !== "off"; try { localStorage.setItem("pontiac-sound", kind === "chime" ? "on" : kind); } catch { /* not remembered */ } }
 </script>
 
 <style scoped>

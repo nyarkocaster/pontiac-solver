@@ -1,4 +1,5 @@
 // Three-way river solver API. Same transport as api.ts (Tauri in the app, dev server in a browser).
+import { tracked } from "./activity";
 import { invoke } from "@tauri-apps/api";
 import * as me from "./api3";
 
@@ -7,7 +8,8 @@ const DEV_URL = "http://127.0.0.1:8765";
 
 // Which result tab a call is for (see api.ts): each tab holds its own solve in the backend.
 let slotNow = 0;
-async function call<T>(cmd: string, args0: Record<string, unknown> = {}): Promise<T> {
+const call = <T>(cmd: string, args0: Record<string, unknown> = {}): Promise<T> => tracked(cmd, () => call0<T>(cmd, args0));
+async function call0<T>(cmd: string, args0: Record<string, unknown> = {}): Promise<T> {
   const args = { slot: slotNow, ...args0 };
   if (inTauri()) return (await invoke(cmd, args)) as T;
   const res = await fetch(`${DEV_URL}/${cmd}`, { method: "POST", body: JSON.stringify(args) });

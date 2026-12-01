@@ -43,7 +43,7 @@
           <span v-if="node.exact" class="self-center ml-2 text-xs font-bold bg-felt-light border border-felt rounded px-1.5 py-0.5 whitespace-nowrap" title="This turn card was solved on its own with every river card, starting from the ranges the flop solve sends here">exact turn solve</span>
         </ActionBar>
 
-        <div class="res-grid mt-3 flex-1 min-h-0" :class="wide ? 'res-wide' : ''">
+        <div class="res-grid mt-3 flex-1 min-h-0" :class="[wide ? 'res-wide' : '', slow ? 'stale' : '']" :aria-busy="slow">
           <!-- left: the chart, or the card to deal -->
           <div class="res-col">
             <div class="bg-surface rounded-xl border border-rule p-4">
@@ -233,7 +233,7 @@
               </div>
               <div v-if="node.folded[i]" class="text-sm text-muted">Folded</div>
               <div v-else class="text-sm tabular-nums">
-                <span title="Average amount of the pot this player ends up with">EV {{ node.has_ev ? money1(node.ev[i]) : "…" }}</span>
+                <span title="Average amount of the pot this player ends up with">EV <template v-if="node.has_ev">{{ money1(node.ev[i]) }}</template><span v-else class="thinking align-middle" style="height: 9px" title="Working out the values below this point" role="status" aria-label="Working out the values"><i></i><i></i><i></i></span></span>
                 <span class="text-muted"> · wins {{ pct(node.equity[i]) }} at showdown</span>
               </div>
               <div class="text-xs text-muted tabular-nums">{{ node.range_combos[i].toFixed(0) }} hands left<span v-if="node.invested[i] > 0"> · {{ money(node.invested[i]) }} in</span><span v-if="!node.folded[i]"> · {{ node.stacks[i] > 0.5 ? money(node.stacks[i]) + " behind" : "all-in" }}</span></div>
@@ -462,6 +462,7 @@
 </template>
 
 <script setup lang="ts">
+import { lingering } from "../../guided/activity";
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import * as api from "../../guided/api3";
 import { studyRangeGrid } from "../../guided/api";
@@ -793,13 +794,14 @@ const node = ref<api.NodeView3 | null>(null);
 const other = ref<api.NodeView3 | null>(null);
 const selected = ref<number | null>(null);
 let loadToken = 0;
+const loadingNow = ref(false); const slow = lingering(loadingNow); // what is on screen is dimmed while a slow load replaces it
 let loading = false; // clicks are ignored until the screen shows the point they would act on
 async function load() {
   const token = ++loadToken; const w = which.value; const h = [...history.value];
   // strategies first (fast), then the EVs, which need a walk of everything below this point
-  loading = true;
+  loading = true; loadingNow.value = true;
   const hand = myHand.value ? { player: heroSolved.value, hand: myHand.value } : null;
-  try { node.value = await sapi.mwNode(w, h, false, hand); } finally { loading = false; }
+  try { node.value = await sapi.mwNode(w, h, false, hand); } finally { loading = false; loadingNow.value = false; }
   other.value = summary.value?.locked ? await sapi.mwNode(w === "base" ? "locked" : "base", h, false, hand).catch(() => null) : null;
   sapi.mwNode(w, h, true, hand).then((full) => { if (token === loadToken) node.value = full; }).catch(() => undefined);
 }

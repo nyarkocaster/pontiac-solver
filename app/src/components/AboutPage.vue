@@ -141,6 +141,8 @@
             <dt>Home</dt><dd>Back to the start of the hand.</dd>
           </dl>
           <p><b>Pro</b>, at the right of the top bar, hides the explanations on every page and packs the panels tighter. <b>Light</b> and <b>Dark</b> next to it switch the look.</p>
+          <p>The <b>speaker</b> beside them sets the sound played when a solve of more than a few seconds finishes: a chime, an engine starting up, or nothing. Each click moves to the next and plays it once.</p>
+          <p>While the solver is working, a thin line moves under the top bar. A solve in progress also shows there, on every page, with how far along it is; clicking it goes to the solve.</p>
         </section>
 
         <section id="headless">

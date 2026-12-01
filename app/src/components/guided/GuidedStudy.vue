@@ -85,7 +85,7 @@
         <!-- line -->
         <ActionBar class="mt-2 shrink-0" :start="['Flop', 'Turn', 'River'][Math.max(0, board.length - 3)] ?? 'Flop'" :board="displayBoard" :steps="steps" :now="nowText" :pot="node ? fmt(node.pot) : ''" @goto="goTo" />
 
-        <div class="res-grid mt-3 flex-1 min-h-0" :class="wide ? 'res-wide' : ''">
+        <div class="res-grid mt-3 flex-1 min-h-0" :class="[wide ? 'res-wide' : '', slow ? 'stale' : '']" :aria-busy="slow">
           <!-- left: the chart, or the card to deal -->
           <div class="res-col">
             <div class="bg-surface rounded-xl border border-rule p-4">
@@ -532,6 +532,7 @@
 </template>
 
 <script setup lang="ts">
+import { lingering } from "../../guided/activity";
 import { computed, nextTick, reactive, ref, watch, onMounted, onBeforeUnmount } from "vue";
 import HandGrid from "./HandGrid.vue";
 import RangeSlider from "./RangeSlider.vue";
@@ -1116,7 +1117,7 @@ const takeaway = ref("");
 const copied = ref(false);
 const saved = ref(false);
 const compareOn = ref(true);
-const busy = ref(false);
+const busy = ref(false); const slow = lingering(busy);
 const introDismissed = ref(store("ns-intro") === "1");
 const dismissIntro = () => { introDismissed.value = true; persist("ns-intro", "1"); };
 
