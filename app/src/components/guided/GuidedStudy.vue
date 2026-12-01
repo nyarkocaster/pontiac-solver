@@ -527,28 +527,7 @@
       <div v-if="error" class="shrink-0 mt-2 bg-danger/10 border border-danger/40 text-danger rounded-lg p-3" role="alert">{{ error }}</div>
     </div>
 
-    <!-- notebook drawer -->
-    <div v-if="notebookOpen" class="fixed inset-0 z-40 flex justify-end bg-ink/30" @click.self="notebookOpen = false">
-      <aside class="w-[440px] h-full bg-surface shadow-xl p-6 overflow-y-auto" aria-label="Notebook">
-        <div class="flex items-center justify-between">
-          <h2 class="font-display font-extrabold text-xl">Notebook</h2>
-          <button class="btn-quiet" @click="notebookOpen = false">Close</button>
-        </div>
-        <p class="hint mt-1">Takeaways you've saved. They stay on this computer.</p>
-        <div class="flex gap-2 mt-3">
-          <button class="btn-quiet" :disabled="!notebook.length" @click="copyText(notebookText)">{{ copied ? 'Copied' : 'Copy all' }}</button>
-          <button class="btn-quiet" :disabled="!notebook.length" @click="downloadNotebook">Download as text</button>
-        </div>
-        <p v-if="!notebook.length" class="mt-6 text-muted">Nothing saved yet. Solve a spot and press "Save to notebook".</p>
-        <ul class="mt-4 space-y-3">
-          <li v-for="(n, i) in notebook" :key="n.at" class="border border-rule rounded-lg p-3">
-            <div class="text-xs text-muted">{{ new Date(n.at).toLocaleString() }}</div>
-            <p class="text-sm mt-1 whitespace-pre-wrap">{{ n.text }}</p>
-            <button class="text-xs text-danger underline mt-2" @click="removeNote(i)">Delete</button>
-          </li>
-        </ul>
-      </aside>
-    </div>
+    <NotebookDrawer v-model:open="notebookOpen" />
   </div>
 </template>
 
@@ -567,6 +546,8 @@ import HandTypes from "./HandTypes.vue";
 import { classify } from "../../guided/handClass";
 import HandsTable from "./HandsTable.vue";
 import TableView from "./TableView.vue";
+import NotebookDrawer from "./NotebookDrawer.vue";
+import { notebook, addNote } from "../../guided/notebook";
 import CardReport, { type CardRow } from "./CardReport.vue";
 import PlayingCard from "./PlayingCard.vue";
 import RangePreview from "./RangePreview.vue";
@@ -1464,24 +1445,11 @@ async function suggestTakeaway(): Promise<string> {
 const copyText = async (t: string) => {
   try { await navigator.clipboard.writeText(t); copied.value = true; setTimeout(() => (copied.value = false), 1500); } catch { /* ignore */ }
 };
-interface Note { at: number; text: string }
-const notebook = ref<Note[]>(JSON.parse(store("ns-notebook") ?? "[]"));
 const notebookOpen = ref(false);
-watch(notebook, (n) => persist("ns-notebook", JSON.stringify(n)), { deep: true });
 const saveTakeaway = () => {
-  if (!takeaway.value.trim()) return;
-  notebook.value = [{ at: Date.now(), text: takeaway.value.trim() }, ...notebook.value];
+  if (!addNote(takeaway.value)) return;
   saved.value = true;
   setTimeout(() => (saved.value = false), 1800);
-};
-const removeNote = (i: number) => { notebook.value = notebook.value.filter((_, j) => j !== i); };
-const notebookText = computed(() => notebook.value.map((n) => `${new Date(n.at).toLocaleDateString()}\n${n.text}`).join("\n\n"));
-const downloadNotebook = () => {
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([notebookText.value], { type: "text/plain" }));
-  a.download = "pontiac-solver-notebook.txt";
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 };
 </script>
 

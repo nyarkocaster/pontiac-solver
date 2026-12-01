@@ -14,6 +14,11 @@
           <button class="btn-quiet" @click="newSpot">New spot</button>
           <button class="btn-quiet ml-2" :disabled="saveState === 'busy'" title="Keeps this solve, so it opens again without solving." @click="saveSpot">{{ saveState === "done" ? "Saved to library ✓" : "Save to library" }}</button>
           <span v-if="saveError" class="ml-2 text-xs font-bold text-danger">{{ saveError }}</span>
+          <button class="btn-quiet ml-2" :aria-pressed="tableOn" title="Draws the spot as a table in place of the three boxes" @click="toggleTable">{{ tableOn ? "Hide the table" : "Show the table" }}</button>
+          <button class="btn-quiet ml-2" @click="notebookOpen = true">
+            Notebook<span v-if="notebook.length" class="ml-1.5 inline-flex min-w-[1.25rem] justify-center rounded-full bg-felt text-white text-xs px-1.5">{{ notebook.length }}</span>
+          </button>
+          <span class="flex-1"></span>
           <div v-if="summary.locked" class="seg" role="group" aria-label="Which solution to show">
             <button :class="which === 'base' ? 'seg-on' : ''" @click="setWhich('base')">Normal strategy</button>
             <button :class="which === 'locked' ? 'seg-on' : ''" @click="setWhich('locked')">{{ lockedLabel }}</button>
@@ -29,7 +34,8 @@
           Amounts won and lost on this screen are prize money in chip-sized units, so the three shares of the pot add up to less than the pot: players outside the hand gain when these three clash, and a player who folds still gains or loses by how the others finish.
         </div>
 
-        <div class="panel shrink-0 mt-2 !py-2 flex flex-wrap items-center gap-6">
+        <TableView3 v-if="tableOn" class="shrink-0 mt-2" :board="node.board" :pot="node.pot" :invested="node.invested" :stacks="node.stacks" :folded="node.folded" :acting="node.kind === 'player' ? node.player : -1" :names="players.map((p) => p.name)" :hero="heroSolved" :ev="node.ev" :equity="node.equity" :has-ev="node.has_ev" :fmt="money" :fmt-ev="money1" />
+        <div v-else class="panel shrink-0 mt-2 !py-2 flex flex-wrap items-center gap-6">
           <div>
             <div class="text-xs text-muted">Pot now</div>
             <div class="font-display font-extrabold text-2xl tabular-nums">{{ money(node.pot) }}</div>
@@ -245,6 +251,15 @@
                 <template v-if="roundedAt">Your hands dropped the actions they take less than {{ Math.round(roundedAt * 100) }}% of the time, and both others were solved again against that: it costs you <b>{{ money1(Math.max(0, summary.base_ev[heroSolved] - summary.locked_ev[heroSolved])) }}</b> a hand at most, the worst case against opponents who know exactly how you simplified.</template>
               </p>
             </div>
+            <div class="panel text-sm">
+              <h3 class="font-bold">Takeaway</h3>
+              <textarea v-model="takeaway" rows="4" class="input w-full mt-2 text-sm" aria-label="Takeaway from this result"></textarea>
+              <div class="flex flex-wrap gap-2 mt-2">
+                <button class="btn-solve !w-auto px-4 !py-1.5 !text-sm" :disabled="!takeaway.trim()" @click="saveTakeaway">{{ noteSaved ? "Saved to notebook" : "Save to notebook" }}</button>
+                <button class="btn-quiet" :disabled="!takeaway.trim()" @click="copyTakeaway">{{ noteCopied ? "Copied" : "Copy" }}</button>
+                <button class="btn-quiet" title="Replaces the text with a summary of the point on screen" @click="takeaway = suggestTakeaway()">Write it for this point</button>
+              </div>
+            </div>
           </div>
 
           <div v-if="node.kind === 'player'" class="col-span-7 min-[1500px]:col-span-6 min-h-0 overflow-y-auto pr-1">
@@ -256,7 +271,7 @@
                 </div>
               </div>
               <ChartMode v-model="chartMode" class="mt-2" />
-              <HandGrid class="mt-3 mx-auto" style="max-width: max(380px, calc(100vh - 24rem))" :grid="node.grid" :colors="colors" :values="node.has_ev" :selected="selected" :marks="suitMarks" :mode="node.has_ev ? chartMode : chartMode === 'ev' ? 'strategy' : chartMode" :fmt-ev="money" :lit="typeLit ?? undefined" @select="selected = selected === $event ? null : $event" />
+              <HandGrid class="mt-3 mx-auto" :style="{ maxWidth: `max(380px, calc(100vh - ${tableOn ? 32 : 24}rem))` }" :grid="node.grid" :colors="colors" :values="node.has_ev" :selected="selected" :marks="suitMarks" :mode="node.has_ev ? chartMode : chartMode === 'ev' ? 'strategy' : chartMode" :fmt-ev="money" :lit="typeLit ?? undefined" @select="selected = selected === $event ? null : $event" />
               <div class="flex flex-wrap items-center gap-1.5 mt-2 text-xs">
                 <span class="font-bold">Copy as range text:</span>
                 <button class="chip" title="Every hand this player still holds here, with how much of each is left" @click="copyRange(-1)">all hands here</button>
@@ -277,6 +292,7 @@
         </div>
       </div>
     </div>
+    <NotebookDrawer v-model:open="notebookOpen" />
   </div>
 </template>
 
@@ -300,6 +316,9 @@ import HandTypes from "./HandTypes.vue";
 import { classify } from "../../guided/handClass";
 import CardReport, { type CardRow } from "./CardReport.vue";
 import PlayingCard from "./PlayingCard.vue";
+import TableView3 from "./TableView3.vue";
+import NotebookDrawer from "./NotebookDrawer.vue";
+import { notebook, addNote } from "../../guided/notebook";
 
 interface Seat3 { name: string; preset: string; range: string }
 const SCENARIOS3: { id: string; label: string; help: string; hero: number; pot: number; stack: number; seats: [string, string][] }[] = [
@@ -569,6 +588,7 @@ async function showSolved(s: api.Summary3, locks: api.ManualLock3[] = []) {
   which.value = s.locked ? "locked" : "base";
   history.value = []; line.value = []; selected.value = null; exactAt.value = null; exactSummary.value = null; resolveError.value = "";
   await load();
+  takeaway.value = suggestTakeaway(); noteSaved.value = false;
   step.value = "results";
 }
 async function saveNamed(): Promise<{ ok: boolean; error: string }> { await saveSpot(); return { ok: saveState.value === "done", error: saveError.value }; }
@@ -890,6 +910,39 @@ const notes = computed(() => {
   }
   return out;
 });
+
+// ---------- table drawing, takeaway and notebook ----------
+// The table takes the place of the three boxes. Off until asked for: on a result that fills the window it costs chart height.
+const tableOn = ref(false);
+try { tableOn.value = localStorage.getItem("pontiac.table3") === "on"; } catch { /* no storage: keep it off */ }
+function toggleTable() { tableOn.value = !tableOn.value; try { localStorage.setItem("pontiac.table3", tableOn.value ? "on" : "off"); } catch { /* not remembered */ } }
+
+const takeaway = ref(""); const noteSaved = ref(false); const noteCopied = ref(false); const notebookOpen = ref(false);
+/** A note about the point on screen: the spot, the line so far and what the player to act does. */
+function suggestTakeaway(): string {
+  const v = node.value; if (!v) return "";
+  const spot = `Three players (${players.map((p) => p.name).join(", ")}), pot ${money(pot.value * solvedScale.value)} at the start, ${sameStacks.value ? `${money(stacks[0] * solvedScale.value)} behind each` : `stacks ${players.map((_p, i) => money(stacks[i] * solvedScale.value)).join(" / ")}`}.`;
+  const sofar = steps.value.map((s) => (s.card ? `${s.who} ${s.card}` : `${s.who} ${s.text.charAt(0).toLowerCase()}${s.text.slice(1)}`)).join(", ");
+  let text = `${spot} On ${v.board.join(" ")}${sofar ? ` after ${sofar}` : ""}: `;
+  if (v.kind === "player") {
+    const name = players[v.player].name;
+    const mix = v.actions.map((a, i) => ({ a: actionText(a).toLowerCase(), f: v.action_freqs[i] })).filter((x) => x.f >= 0.005).sort((x, y) => y.f - x.f).map((x) => `${x.a} ${pct(x.f)}`).join(", ");
+    text += `${which.value === "locked" && summary.value?.locked ? `${lockedLabel.value.toLowerCase()}, ` : "game-theory play, "}${name}: ${mix}.`;
+    if (other.value && other.value.kind === "player" && summary.value?.locked) {
+      const o = other.value;
+      const omix = o.actions.map((a, i) => ({ a: actionText(a).toLowerCase(), f: o.action_freqs[i] })).filter((x) => x.f >= 0.005).sort((x, y) => y.f - x.f).map((x) => `${x.a} ${pct(x.f)}`).join(", ");
+      text += ` ${which.value === "locked" ? "Normal strategy" : lockedLabel.value}: ${omix}.`;
+    }
+  } else if (v.kind === "chance") {
+    text += `the ${v.street} betting is over with ${money(v.pot)} in the pot.`;
+  } else {
+    text += v.result === "fold" ? `${players[v.winner].name} wins the ${money(v.pot)} pot.` : `${stillIn.value} go to showdown for ${money(v.pot)}.`;
+  }
+  if (v.has_ev) text += ` Average result: ${evLine(v.ev)}.`;
+  return text + " [Pontiac Solver solve]";
+}
+function saveTakeaway() { if (!addNote(takeaway.value)) return; noteSaved.value = true; setTimeout(() => (noteSaved.value = false), 1800); }
+async function copyTakeaway() { try { await navigator.clipboard.writeText(takeaway.value); noteCopied.value = true; setTimeout(() => (noteCopied.value = false), 1500); } catch { /* clipboard refused: nothing copied */ } }
 
 onMounted(() => {
   pickScenario("open_two");

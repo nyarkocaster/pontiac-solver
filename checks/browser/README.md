@@ -25,5 +25,6 @@ Set `PONTIAC_FAKE_FREE_MB` before starting the server to pretend a given amount 
 | `ui21.py` | Picture of the chart |
 | `ui22.py` | Fewer sizes and less mixing |
 | `ui23.py` | Three-player tabs, side by side, solve further, less mixing |
+| `ui24.py` | Three-player table drawing, takeaway and the notebook shared with two-player results |
 | `cont.py` | Backend only: a continued solve against one solved straight through |
 | `simp.py` | Backend only: rare lines, the simpler tree, the cost of rounding |
