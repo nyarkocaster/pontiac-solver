@@ -1,13 +1,17 @@
 <template>
-  <div>
-    <p class="text-muted mt-3 max-w-[78ch]">
+  <div class="h-full grid gap-5" :style="{ gridTemplateColumns: res ? '340px minmax(0, 1fr) minmax(0, 1.05fr)' : '340px minmax(0, 1fr)' }">
+    <div class="tools-side">
+    <p class="explain text-muted text-sm">
       Heads-up before the flop with every option open: the small blind (the button) can fold, limp, raise or move all-in, and the big blind
       can check, call, re-raise or move all-in. Use it for stacks where push-or-fold is too blunt, roughly 12 big blinds and up.
     </p>
-    <div class="panel mt-4 flex flex-wrap items-end gap-x-6 gap-y-3">
-      <label class="block"><span class="lbl">Shorter stack (big blinds)</span><input v-model.number="stack" type="number" min="2" max="250" step="1" class="input w-28" /></label>
-      <div class="flex gap-1.5">
-        <button v-for="n in [12, 15, 20, 25, 30, 40]" :key="n" class="pill" :class="stack === n ? 'pill-on' : ''" @click="stack = n">{{ n }} bb</button>
+    <div class="panel mt-3 space-y-3">
+      <div class="grid grid-cols-2 gap-3">
+        <label class="block"><span class="lbl">Shorter stack, in bb</span><input v-model.number="stack" type="number" min="2" max="250" step="1" class="input w-full" /></label>
+        <label class="block"><span class="lbl">Ante, each</span><input v-model.number="ante" type="number" min="0" step="0.05" class="input w-full" /></label>
+      </div>
+      <div class="flex flex-wrap gap-1.5" role="group" aria-label="Set the stack in big blinds">
+        <button v-for="n in [12, 15, 20, 25, 30, 40]" :key="n" class="pill !px-2.5" :class="stack === n ? 'pill-on' : ''" @click="stack = n">{{ n }} bb</button>
       </div>
       <div>
         <span class="lbl">Button may open to</span>
@@ -15,20 +19,22 @@
           <button v-for="s in [2, 2.5, 3]" :key="s" class="pill" :class="opens.includes(s) ? 'pill-on' : ''" :aria-pressed="opens.includes(s)" @click="toggleOpen(s)">{{ s }} bb</button>
         </div>
       </div>
-      <label class="flex items-center gap-2 text-sm pb-2"><input v-model="limp" type="checkbox" class="rounded text-felt" />Button may limp</label>
+      <label class="flex items-center gap-2 text-sm"><input v-model="limp" type="checkbox" class="rounded text-felt" />Button may limp</label>
       <label class="block"><span class="lbl">Re-raise size</span>
-        <select v-model.number="reraise" class="input w-36"><option :value="2.5">2.5 × the raise</option><option :value="3">3 × the raise</option><option :value="3.5">3.5 × the raise</option></select>
+        <select v-model.number="reraise" class="input w-full"><option :value="2.5">2.5 × the raise</option><option :value="3">3 × the raise</option><option :value="3.5">3.5 × the raise</option></select>
       </label>
-      <label class="block"><span class="lbl">Ante, each</span><input v-model.number="ante" type="number" min="0" step="0.05" class="input w-24" /></label>
-      <button class="btn-solve" :disabled="busy || !opens.length && !limp" @click="run">{{ busy ? "Solving…" : res ? "Solve again" : "Solve" }}</button>
+      <button class="btn-solve w-full" :disabled="busy || !opens.length && !limp" @click="run">{{ busy ? "Solving…" : res ? "Solve again" : "Solve" }}</button>
     </div>
     <div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
       <label class="text-felt font-bold underline cursor-pointer">Open a result file<input type="file" accept=".json,application/json" class="hidden" @change="openFile" /></label>
     </div>
-    <p v-if="error" class="mt-3 text-sm font-bold text-danger">{{ error }}</p>
+    <p v-if="error" class="mt-3 text-sm font-bold text-danger" role="alert">{{ error }}</p>
+
+    </div>
 
     <template v-if="res">
-      <div v-if="res.accurate" class="mt-4 rounded-xl border border-danger p-3 text-sm">
+      <div class="tools-main">
+      <div v-if="res.accurate" class="rounded-xl border border-danger p-3 text-sm">
         <b>Experimental result from the command line's flop-solving mode. Do not study from it.</b> It values each hand on a small sample of flops
         ({{ res.accurate[0]?.lines[0]?.flops ?? 0 }} per line), and hands that happen to connect with that sample come out too strong (72o limping while 93o folds, for example).
         The overall percentages are less affected but are not reliable either.
@@ -39,17 +45,15 @@
           </tbody></table>
         </details>
       </div>
-      <div v-else class="mt-4 rounded-xl border border-mine bg-mine-light p-3 text-sm">
+      <div v-else class="rounded-xl border border-mine bg-mine-light p-3 text-sm">
         <b>This is an estimate, not a solution.</b> Pots where all the chips go in before the flop are exact. Pots that see a flop are estimated, not solved:
         each hand gets its all-in share of the pot, shifted toward the button (who acts last), the last raiser, and hands that play well after the flop.
         Treat these ranges as a rough starting point, check them against a published chart if the exact hands matter, and solve the flops that matter with the buttons under "Ways to see a flop".
       </div>
-      <p class="text-sm text-muted mt-3">
+      <p class="text-sm text-muted mt-2 mb-3">
         Button averages <b class="text-ink">{{ signed(res.ev_button_bb) }} bb</b> a hand, big blind <b class="text-ink">{{ signed(res.ev_big_blind_bb) }} bb</b>.
         Inside this model neither player can gain more than {{ res.max_gain_bb.toFixed(3) }} bb by changing strategy.
       </p>
-
-      <div class="grid gap-5 mt-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-start">
         <section class="panel">
           <div class="flex flex-wrap items-center gap-1.5 text-sm">
             <button class="crumb" :class="trail.length ? '' : 'crumb-on'" @click="trail = []">Start</button>
@@ -71,6 +75,27 @@
           </ul>
         </section>
 
+      <section class="panel mt-4">
+        <h3 class="font-bold">Ways to see a flop</h3>
+        <p class="hint">Each line with both players' ranges. "Study on a flop" loads it into Study a spot, where the flop is solved properly.</p>
+        <ul class="mt-2 text-sm">
+          <li v-for="l in res.lines" :key="l.path" class="border-t border-rule py-1.5">
+            <div class="flex items-baseline justify-between gap-2">
+              <span class="font-bold">{{ plain(l.path) }} <span v-if="res.accurate" class="text-xs font-normal" :class="l.solved ? 'text-felt font-bold' : 'text-muted'">{{ l.solved ? "solved" : "estimated" }}</span></span>
+              <span class="tabular-nums shrink-0">{{ pc(l.freq) }} of hands</span>
+            </div>
+            <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 mt-0.5">
+              <span class="text-xs text-muted tabular-nums">pot {{ l.pot_bb }} bb · {{ l.behind_bb }} bb behind · <span title="The model's estimate of the button's share of the pot">button's share {{ pc(l.button_share) }}</span></span>
+              <span class="whitespace-nowrap">
+                <button class="btn-quiet" @click="study(l)">Study on a flop</button>
+                <button class="text-xs text-felt font-bold underline ml-2" @click="copy(l)">{{ copied === l.path ? "Copied" : "Copy ranges" }}</button>
+              </span>
+            </div>
+          </li>
+        </ul>
+      </section>
+      </div>
+      <div class="tools-main">
         <section class="panel">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <h3 class="font-bold">{{ node.player }}'s hands here</h3>
@@ -78,7 +103,7 @@
               <li v-for="(act, a) in node.actions" :key="a" class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm" :style="{ background: colors[a] }"></span>{{ act }}</li>
             </ul>
           </div>
-          <div class="grid gap-[2px] mt-2 select-none" style="grid-template-columns: repeat(13, minmax(0, 1fr))">
+          <div class="grid gap-[2px] mt-2 mx-auto select-none" style="grid-template-columns: repeat(13, minmax(0, 1fr)); max-width: max(300px, calc(100vh - 14.5rem))">
             <div v-for="(name, i) in res.classes" :key="i" class="relative aspect-square rounded-[3px] overflow-hidden bg-paper" :title="tip(i)">
               <div v-if="node.range[i] > 0.005" class="absolute inset-x-0 bottom-0 flex" :style="{ height: Math.max(6, node.range[i] * 100) + '%' }">
                 <div v-for="(_act, a) in node.actions" :key="a" :style="{ width: node.strategy[a][i] * 100 + '%', background: colors[a] }"></div>
@@ -89,25 +114,6 @@
           <p class="hint mt-1.5">Split colours mean the hand mixes. The fill height shows how much of the hand is still in the range at this point.</p>
         </section>
       </div>
-
-      <section class="panel mt-5">
-        <h3 class="font-bold">Ways to see a flop</h3>
-        <p class="hint">Each line with both players' ranges. "Study on a flop" loads it into Study a spot, where the flop is solved properly.</p>
-        <div class="overflow-x-auto mt-2">
-          <table class="w-full text-sm tabular-nums">
-            <thead><tr class="text-left text-xs text-muted"><th class="font-normal py-1">Line</th><th class="font-normal text-right">How often</th><th class="font-normal text-right">Pot</th><th class="font-normal text-right">Behind</th><th class="font-normal text-right" title="The model's estimate of the button's share of the pot">Button's share</th><th></th></tr></thead>
-            <tbody>
-              <tr v-for="l in res.lines" :key="l.path" class="border-t border-rule">
-                <td class="py-1.5">{{ plain(l.path) }} <span v-if="res.accurate" class="text-xs" :class="l.solved ? 'text-felt font-bold' : 'text-muted'">{{ l.solved ? "solved" : "estimated" }}</span></td><td class="text-right">{{ pc(l.freq) }}</td><td class="text-right">{{ l.pot_bb }} bb</td><td class="text-right">{{ l.behind_bb }} bb</td><td class="text-right">{{ pc(l.button_share) }}</td>
-                <td class="text-right whitespace-nowrap">
-                  <button class="btn-quiet" @click="study(l)">Study on a flop</button>
-                  <button class="text-xs text-felt font-bold underline ml-2" @click="copy(l)">{{ copied === l.path ? "Copied" : "Copy ranges" }}</button>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </section>
     </template>
   </div>
 </template>

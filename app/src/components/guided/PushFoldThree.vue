@@ -1,73 +1,84 @@
 <template>
-  <div>
-    <p class="text-muted mt-3 max-w-[72ch]">
+  <div class="tools-two">
+    <div class="tools-side">
+    <p class="explain text-muted text-sm">
       Three players left at the table: button, small blind and big blind. Each may only move all-in (or call all-in)
       or fold. Add the prizes to play for prize money rather than chips, which is what makes players call tighter near
       the money.
     </p>
 
-    <div class="panel mt-5">
-      <div class="flex flex-wrap items-end gap-5">
-        <label class="field"><span>Button's stack</span><input v-model.number="stacks[0]" type="number" min="0" step="any" class="input w-28" /></label>
-        <label class="field"><span>Small blind's stack</span><input v-model.number="stacks[1]" type="number" min="0" step="any" class="input w-28" /></label>
-        <label class="field"><span>Big blind's stack</span><input v-model.number="stacks[2]" type="number" min="0" step="any" class="input w-28" /></label>
-        <label class="field"><span>Big blind</span><input v-model.number="bb" type="number" min="0" step="any" class="input w-24" /></label>
-        <label class="field"><span>Small blind</span><input v-model.number="sb" type="number" min="0" step="any" class="input w-24" /></label>
+    <div class="panel mt-3">
+      <div class="grid grid-cols-3 gap-2">
+        <label class="field"><span>Button</span><input v-model.number="stacks[0]" type="number" min="0" step="any" class="input w-full" aria-label="Button's stack" /></label>
+        <label class="field"><span>Small blind</span><input v-model.number="stacks[1]" type="number" min="0" step="any" class="input w-full" aria-label="Small blind's stack" /></label>
+        <label class="field"><span>Big blind</span><input v-model.number="stacks[2]" type="number" min="0" step="any" class="input w-full" aria-label="Big blind's stack" /></label>
       </div>
-      <div class="flex flex-wrap items-end gap-5 mt-4">
-        <label class="field">
+      <p class="text-xs text-muted mt-1">The three stacks. In big blinds: {{ stackBb.map((x) => (isFinite(x) ? x.toFixed(1) : "…")).join(" / ") }}</p>
+      <div class="grid grid-cols-2 gap-3 mt-3 items-end">
+        <label class="field"><span>Big blind size</span><input v-model.number="bb" type="number" min="0" step="any" class="input w-full" /></label>
+        <label class="field"><span>Small blind size</span><input v-model.number="sb" type="number" min="0" step="any" class="input w-full" /></label>
+        <label class="field" :class="anteKind === 'none' ? 'col-span-2' : ''">
           <span>Antes</span>
-          <select v-model="anteKind" class="input w-56">
+          <select v-model="anteKind" class="input w-full">
             <option value="none">None</option>
             <option value="bb">Big-blind ante (big blind pays one)</option>
             <option value="each">Everyone pays an ante</option>
           </select>
         </label>
-        <label v-if="anteKind !== 'none'" class="field"><span>{{ anteKind === "bb" ? "Ante size" : "Ante, each" }}</span><input v-model.number="ante" type="number" min="0" step="any" class="input w-24" /></label>
+        <label v-if="anteKind !== 'none'" class="field"><span>{{ anteKind === "bb" ? "Ante size" : "Ante, each" }}</span><input v-model.number="ante" type="number" min="0" step="any" class="input w-full" /></label>
         <label class="field">
           <span>Play for</span>
-          <select v-model="playFor" class="input w-44">
+          <select v-model="playFor" class="input w-full">
             <option value="prizes">Prize money</option>
             <option value="chips">Chips only</option>
           </select>
         </label>
-        <label v-if="playFor === 'prizes'" class="field"><span>Prizes, first place first</span><input v-model="payoutText" class="input w-44" placeholder="50, 30, 20" /></label>
-        <label v-if="playFor === 'prizes'" class="field"><span>Other players' stacks (not in this hand)</span><input v-model="othersText" class="input w-56" placeholder="none, or e.g. 1800, 2400" /></label>
+        <label v-if="playFor === 'prizes'" class="field"><span>Prizes, first first</span><input v-model="payoutText" class="input w-full" placeholder="50, 30, 20" /></label>
+        <label v-if="playFor === 'prizes'" class="field col-span-2"><span>Other players' stacks (not in this hand)</span><input v-model="othersText" class="input w-full" placeholder="none, or e.g. 1800, 2400" /></label>
       </div>
-      <div class="flex flex-wrap items-center gap-4 mt-4">
-        <button class="btn-go" :disabled="busy || !!problem" @click="run">{{ busy ? "Working…" : "Find the ranges" }}</button>
-        <span v-if="problem" class="text-sm font-bold text-danger">{{ problem }}</span>
-        <span v-else-if="busy" class="text-sm text-muted">Usually 5 to 20 seconds.</span>
-        <span v-else class="text-sm text-muted">Stacks in big blinds: {{ stackBb.map((x) => x.toFixed(1)).join(" / ") }}</span>
+      <button class="btn-go w-full mt-4" :disabled="busy || !!problem" @click="run">{{ busy ? "Working…" : "Find the ranges" }}</button>
+      <p v-if="problem" class="text-sm font-bold text-danger mt-2" role="alert">{{ problem }}</p>
+      <p v-else-if="busy" class="text-sm text-muted mt-2">Usually 5 to 20 seconds.</p>
+    </div>
+    <p v-if="error" class="mt-3 text-sm font-bold text-danger" role="alert">{{ error }}</p>
+
+    <template v-if="res">
+      <div class="panel mt-3">
+        <h2 class="font-display font-extrabold text-lg">{{ res.playing_for === "chips" ? "Average result per hand" : "What each stack is worth" }}</h2>
+        <div class="grid grid-cols-3 gap-2 mt-2">
+          <div v-for="(n, i) in ['Button', 'Small blind', 'Big blind']" :key="n">
+            <div class="text-xs text-muted">{{ n }}<br />{{ res.stacks_bb[i].toFixed(1) }} bb</div>
+            <div class="font-display font-extrabold text-xl tabular-nums">{{ res.playing_for === "chips" ? signed(res.value[i]) + " bb" : res.value[i].toFixed(2) }}</div>
+            <div v-if="res.value_before" class="text-xs text-muted tabular-nums">before: {{ res.value_before[i].toFixed(2) }}<br />({{ signed(res.value[i] - res.value_before[i]) }})</div>
+          </div>
+        </div>
+        <p v-if="res.value_before" class="hint fact mt-2">Figures are expected prize money, in the units you typed the prizes in. "Before" is the value of the stack before antes and blinds; the difference is what this seat costs or earns on average.</p>
       </div>
-      <p class="hint mt-3 max-w-[85ch]">
+
+      <div class="panel mt-3 text-sm">
+        <h3 class="font-bold">Reading this</h3>
+        <ul class="mt-2 space-y-1.5">
+          <li class="flex gap-2"><span class="text-felt font-bold">•</span><span>No player can gain more than {{ gainText }} by changing only their own ranges, so this is as close to balanced play as the model gets.</span></li>
+          <li v-if="res.playing_for !== 'chips'" class="flex gap-2"><span class="text-felt font-bold">•</span><span>Prize values use the Independent Chip Model: your chance of each finishing place follows from chip counts alone. It ignores skill, position and rising blinds, and it tends to make very short stacks a little too tight.</span></li>
+          <li class="flex gap-2"><span class="text-felt font-bold">•</span><span>All-in results are exact: every board was counted for every pair and trio of hands, with split pots handled as split pots.</span></li>
+          <li class="flex gap-2"><span class="text-felt font-bold">•</span><span>A call is treated as all-in for the caller's whole stack. Limps and small raises are not part of this calculation.</span></li>
+        </ul>
+      </div>
+    </template>
+    <p class="hint mt-3">
         Use chips or big blinds, as long as stacks, blinds and antes share the unit. Stacks are counted before antes and
         blinds go in. Prizes can be percentages or money. List other stacks when more players are left than the three
         in the hand, for example a fourth player who already folded on the bubble.
       </p>
     </div>
-    <p v-if="error" class="mt-3 text-sm font-bold text-danger">{{ error }}</p>
-
-    <template v-if="res">
-      <div class="panel mt-5">
-        <h2 class="font-display font-extrabold text-lg">{{ res.playing_for === "chips" ? "Average result per hand" : "What each stack is worth" }}</h2>
-        <div class="grid grid-cols-3 gap-4 mt-2">
-          <div v-for="(n, i) in ['Button', 'Small blind', 'Big blind']" :key="n">
-            <div class="text-sm text-muted">{{ n }} · {{ res.stacks_bb[i].toFixed(1) }} bb</div>
-            <div class="font-display font-extrabold text-xl tabular-nums">{{ res.playing_for === "chips" ? signed(res.value[i]) + " bb" : res.value[i].toFixed(2) }}</div>
-            <div v-if="res.value_before" class="text-xs text-muted tabular-nums">before the hand: {{ res.value_before[i].toFixed(2) }} ({{ signed(res.value[i] - res.value_before[i]) }})</div>
-          </div>
-        </div>
-        <p v-if="res.value_before" class="hint fact mt-2">Figures are expected prize money, in the units you typed the prizes in. "Before the hand" is the value of the stack before antes and blinds; the difference is what this seat costs or earns on average.</p>
-      </div>
-
-      <div class="grid grid-cols-2 gap-5 mt-5">
+    <div class="tools-main">
+      <div v-if="res" class="grid grid-cols-3 gap-4">
         <div v-for="(d, di) in res.decisions" :key="d.id" class="panel">
           <div class="flex items-baseline justify-between gap-3">
             <h2 class="font-display font-extrabold text-base leading-snug">{{ d.title }}</h2>
             <span class="font-display font-extrabold text-xl tabular-nums">{{ (d.pct * 100).toFixed(1) }}%</span>
           </div>
-          <div class="grid gap-[2px] mt-3 select-none" style="grid-template-columns: repeat(13, minmax(0, 1fr))">
+          <div class="grid gap-[2px] mt-2 mx-auto select-none" style="grid-template-columns: repeat(13, minmax(0, 1fr)); max-width: max(250px, calc((100vh - 29.5rem) / 2))">
             <div
               v-for="(f, i) in d.freq" :key="i"
               class="relative aspect-square rounded-[3px] overflow-hidden cursor-pointer border"
@@ -80,7 +91,7 @@
               <div class="absolute inset-0 flex items-center justify-center text-[10px] font-bold font-display" :class="f > 0.5 ? 'text-white' : 'text-muted'">{{ res.classes[i] }}</div>
             </div>
           </div>
-          <p class="mt-3 text-sm min-h-[2.5rem]">
+          <p class="mt-2 text-sm min-h-[2.5rem]">
             <template v-if="picked && picked.d === di">
               <b>{{ res.classes[picked.i] }}</b>: {{ d.id.includes("jam") ? "moves all-in" : "calls" }} {{ Math.round(d.freq[picked.i] * 100) }}% of the time.
               Doing so {{ d.edge[picked.i] >= 0 ? "gains" : "loses" }} {{ edgeText(d.edge[picked.i]) }} compared with folding.
@@ -94,16 +105,7 @@
         </div>
       </div>
 
-      <div class="panel mt-5 text-sm">
-        <h3 class="font-bold">Reading this</h3>
-        <ul class="mt-2 space-y-1.5">
-          <li class="flex gap-2"><span class="text-felt font-bold">•</span><span>No player can gain more than {{ gainText }} by changing only their own ranges, so this is as close to balanced play as the model gets.</span></li>
-          <li v-if="res.playing_for !== 'chips'" class="flex gap-2"><span class="text-felt font-bold">•</span><span>Prize values use the Independent Chip Model: your chance of each finishing place follows from chip counts alone. It ignores skill, position and rising blinds, and it tends to make very short stacks a little too tight.</span></li>
-          <li class="flex gap-2"><span class="text-felt font-bold">•</span><span>All-in results are exact: every board was counted for every pair and trio of hands, with split pots handled as split pots.</span></li>
-          <li class="flex gap-2"><span class="text-felt font-bold">•</span><span>A call is treated as all-in for the caller's whole stack. Limps and small raises are not part of this calculation.</span></li>
-        </ul>
-      </div>
-    </template>
+    </div>
   </div>
 </template>
 

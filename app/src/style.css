@@ -119,3 +119,7 @@ html, body { background: rgb(var(--paper)); }
 /* pro mode: explanations go, facts stay (class "fact"), panels pack tighter */
 .pro .hint:not(.fact), .pro .explain { display: none !important; }
 .pro .bg-paper .panel { padding: 0.625rem 0.75rem; }
+
+/* Tools pages: what you set on the left, what comes out on the right; each side scrolls on its own, the page never does */
+.tools-two { height: 100%; display: grid; gap: 1.25rem; grid-template-columns: 340px minmax(0, 1fr); }
+.tools-side, .tools-main { min-height: 0; overflow-y: auto; padding-right: 0.25rem; }

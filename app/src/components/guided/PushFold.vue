@@ -1,6 +1,6 @@
 <template>
   <div class="h-full overflow-hidden bg-paper text-ink font-body">
-    <div class="h-full mx-auto px-6 pt-4 pb-3 flex flex-col" :class="mode === 'equity' ? 'max-w-[1560px]' : 'max-w-[1180px]'">
+    <div class="h-full mx-auto px-6 pt-4 pb-3 flex flex-col max-w-[1560px]">
      <div class="shrink-0 flex items-center justify-between gap-4 flex-wrap">
       <h1 class="font-display font-extrabold text-2xl leading-tight tracking-tight">{{ mode === "equity" ? "Range against range" : mode === "pre" ? "Heads-up preflop" : "Push or fold" }}</h1>
       <div class="flex gap-1.5" role="tablist">
@@ -10,43 +10,54 @@
         <button class="pill" :class="mode === 'equity' ? 'pill-on' : ''" role="tab" :aria-selected="mode === 'equity'" @click="mode = 'equity'">Range against range</button>
       </div>
      </div>
-     <div class="flex-1 min-h-0 overflow-y-auto pr-1 mt-1">
+     <div class="flex-1 min-h-0 mt-2">
       <EquityPage v-if="mode === 'equity'" />
       <PushFoldThree v-else-if="mode === 'three'" />
       <PreflopHU v-else-if="mode === 'pre'" />
-      <template v-else>
-      <p class="explain text-muted mt-3 max-w-[70ch]">
+      <div v-else class="tools-two">
+      <div class="tools-side">
+      <p class="explain text-muted text-sm">
         For short stacks heads-up: the small blind (the button) either moves all-in or folds, and the big blind calls
         or folds. These are the ranges where neither player can do better by changing their own.
       </p>
 
-      <div class="panel mt-5 flex flex-wrap items-end gap-5">
-        <label class="field"><span>Shorter stack</span><input v-model.number="stack" type="number" min="0" step="any" class="input w-28" /></label>
-        <label class="field"><span>Big blind</span><input v-model.number="bb" type="number" min="0" step="any" class="input w-24" /></label>
-        <label class="field"><span>Small blind</span><input v-model.number="sb" type="number" min="0" step="any" class="input w-24" /></label>
-        <label class="field"><span>Ante, each</span><input v-model.number="ante" type="number" min="0" step="any" class="input w-24" /></label>
-        <div class="flex flex-wrap gap-1.5 pb-0.5">
-          <button v-for="n in [5, 8, 10, 12, 15, 20]" :key="n" class="pill" :class="Math.abs(stackBb - n) < 0.005 ? 'pill-on' : ''" @click="setBb(n)">{{ n }} bb</button>
+      <div class="panel mt-3">
+        <div class="grid grid-cols-2 gap-3">
+          <label class="field"><span>Shorter stack</span><input v-model.number="stack" type="number" min="0" step="any" class="input w-full" /></label>
+          <label class="field"><span>Big blind</span><input v-model.number="bb" type="number" min="0" step="any" class="input w-full" /></label>
+          <label class="field"><span>Small blind</span><input v-model.number="sb" type="number" min="0" step="any" class="input w-full" /></label>
+          <label class="field"><span>Ante, each</span><input v-model.number="ante" type="number" min="0" step="any" class="input w-full" /></label>
         </div>
-        <div class="ml-auto text-right">
-          <div class="text-xs text-muted">Stack in big blinds</div>
-          <div class="font-display font-extrabold text-2xl tabular-nums">{{ isFinite(stackBb) ? stackBb.toFixed(1) : "…" }}</div>
+        <div class="flex flex-wrap gap-1.5 mt-3" role="group" aria-label="Set the stack in big blinds">
+          <button v-for="n in [5, 8, 10, 12, 15, 20]" :key="n" class="pill !px-2.5" :class="Math.abs(stackBb - n) < 0.005 ? 'pill-on' : ''" @click="setBb(n)">{{ n }} bb</button>
+        </div>
+        <div class="flex items-baseline justify-between mt-3 border-t border-rule pt-2">
+          <span class="text-xs text-muted">Stack in big blinds</span>
+          <span class="font-display font-extrabold text-2xl tabular-nums">{{ isFinite(stackBb) ? stackBb.toFixed(1) : "…" }}</span>
         </div>
       </div>
-      <p class="hint mt-2 max-w-[80ch]">
+      <p class="hint mt-2">
         Use chips or big blinds, as long as all four boxes use the same unit. The stack is the smaller of the two
         stacks, counted before the blinds go in. Heads-up a sit-and-go pays the winner only, so no prize adjustment is needed.
       </p>
-      <p v-if="error" class="mt-3 text-sm font-bold text-danger">{{ error }}</p>
+      <p v-if="error" class="mt-3 text-sm font-bold text-danger" role="alert">{{ error }}</p>
+      <div v-if="res" class="panel mt-3 text-sm">
+        <h3 class="font-bold">What this means</h3>
+        <ul class="mt-2 space-y-1.5">
+          <li v-for="(t, i) in meaning" :key="i" class="flex gap-2"><span class="text-felt font-bold">•</span><span>{{ t }}</span></li>
+        </ul>
+      </div>
+      </div>
 
-      <div v-if="res" class="grid grid-cols-2 gap-5 mt-5">
+      <div class="tools-main">
+      <div v-if="res" class="grid grid-cols-2 gap-5">
         <div v-for="side in sides" :key="side.id" class="panel">
           <div class="flex items-baseline justify-between">
             <h2 class="font-display font-extrabold text-lg">{{ side.title }}</h2>
             <span class="font-display font-extrabold text-xl tabular-nums">{{ (side.pct * 100).toFixed(1) }}%</span>
           </div>
           <p class="hint">{{ side.help }}</p>
-          <div class="grid gap-[2px] mt-3 mx-auto select-none" style="grid-template-columns: repeat(13, minmax(0, 1fr)); max-width: max(340px, calc(100vh - 27rem))">
+          <div class="grid gap-[2px] mt-3 mx-auto select-none" style="grid-template-columns: repeat(13, minmax(0, 1fr)); max-width: max(300px, calc(100vh - 20rem))">
             <div
               v-for="(f, i) in side.freqs"
               :key="i"
@@ -74,16 +85,8 @@
         </div>
       </div>
 
-      <div v-if="res" class="panel mt-5 text-sm">
-        <h3 class="font-bold">What this means</h3>
-        <ul class="mt-2 space-y-1.5">
-          <li class="flex gap-2"><span class="text-felt font-bold">•</span><span>On average the small blind {{ res.ev_small_blind_bb >= 0 ? "wins" : "loses" }} {{ Math.abs(res.ev_small_blind_bb).toFixed(3) }} big blinds per hand playing this way{{ res.ev_small_blind_bb < -0.02 ? ". When that loss grows, push-or-fold is leaving money behind and smaller raises or limps start to do better; that usually begins somewhere past 10 to 13 big blinds" : "" }}.</span></li>
-          <li class="flex gap-2"><span class="text-felt font-bold">•</span><span>Partly filled squares are mixed: the hand is almost break-even, so either choice is fine.</span></li>
-          <li class="flex gap-2"><span class="text-felt font-bold">•</span><span>These ranges assume the other player also plays this way. Against someone who calls too tight, jam wider; against someone who calls too loose, jam tighter and stick to hands that do well when called.</span></li>
-          <li class="flex gap-2"><span class="text-felt font-bold">•</span><span>Limping and small raises are not part of this calculation.</span></li>
-        </ul>
       </div>
-      </template>
+      </div>
      </div>
     </div>
   </div>
@@ -114,6 +117,16 @@ const sides = computed(() => {
   return [
     { id: "jam", title: "Small blind moves all-in with", help: "Everything else folds.", verb: "jams", edgeWord: "Jamming", pct: r.jam_pct, freqs: r.jam, edges: r.jam_edge_bb, color: "rgb(var(--felt))", text: text(r, r.jam) },
     { id: "call", title: "Big blind calls the all-in with", help: "Everything else folds.", verb: "calls", edgeWord: "Calling", pct: r.call_pct, freqs: r.call, edges: r.call_edge_bb, color: "#2F5FB3", text: text(r, r.call) },
+  ];
+});
+
+const meaning = computed(() => {
+  const r = res.value; if (!r) return [];
+  return [
+    `On average the small blind ${r.ev_small_blind_bb >= 0 ? "wins" : "loses"} ${Math.abs(r.ev_small_blind_bb).toFixed(3)} big blinds per hand playing this way${r.ev_small_blind_bb < -0.02 ? ". When that loss grows, push-or-fold is leaving money behind and smaller raises or limps start to do better; that usually begins somewhere past 10 to 13 big blinds" : ""}.`,
+    "Partly filled squares are mixed: the hand is almost break-even, so either choice is fine.",
+    "These ranges assume the other player also plays this way. Against someone who calls too tight, jam wider; against someone who calls too loose, jam tighter and stick to hands that do well when called.",
+    "Limping and small raises are not part of this calculation.",
   ];
 });
 

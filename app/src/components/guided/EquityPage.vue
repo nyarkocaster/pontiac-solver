@@ -1,9 +1,9 @@
 <template>
   <!-- Range against range on a board: who is ahead, by how much, and with what. No solving. -->
-  <div class="mt-3">
-    <p class="explain text-muted max-w-[85ch]">Two ranges and a board of three to five cards. Each side's chance to win at showdown is counted over every card still to come, with ties as half. Nothing is solved here: it is the plain count, shown at once.</p>
-    <div class="grid gap-4 mt-3 grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(320px,0.9fr)]">
-      <section v-for="(s, i) in sides" :key="i" class="panel">
+  <div class="h-full flex flex-col">
+    <p class="explain text-muted text-sm max-w-[110ch] shrink-0">Two ranges and a board of three to five cards. Each side's chance to win at showdown is counted over every card still to come, with ties as half. Nothing is solved here: it is the plain count, shown at once.</p>
+    <div class="grid gap-4 mt-2 flex-1 min-h-0 grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(320px,0.9fr)]">
+      <section v-for="(s, i) in sides" :key="i" class="panel min-h-0 overflow-y-auto">
         <div class="flex items-baseline justify-between gap-2">
           <input v-model="s.name" class="input !py-1 font-bold w-40" :aria-label="`Name of player ${i + 1}`" />
           <div v-if="out" class="text-right"><span class="font-display font-extrabold text-2xl tabular-nums">{{ (out[i].equity * 100).toFixed(1) }}%</span><div class="text-[11px] text-muted tabular-nums">{{ Math.round(out[i].combos) }} hands · {{ rangePercent(parseRange(s.range)).toFixed(1) }}% of all</div></div>
@@ -43,7 +43,7 @@
         </template>
       </section>
 
-      <section class="panel self-start">
+      <section class="panel min-h-0 overflow-y-auto">
         <div class="flex items-baseline justify-between gap-2">
           <h2 class="font-bold">The board</h2>
           <button class="text-xs underline text-muted" @click="board = []">Clear</button>
