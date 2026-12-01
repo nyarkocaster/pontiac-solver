@@ -17,6 +17,7 @@
 - **The page opens the way you left it, and My spots.** Study a spot remembers the whole setup between sessions. "My spots" at the top saves the setup on screen under a name and lists the last eight spots you solved; one click loads any of them.
 - **Two-player spots can start on the turn or the river.** Click a fourth or a fifth board card. A turn spot is a small fraction of the size of its flop, so it is also the way to study deep or many-size spots on a small computer. The ranges should be the ones that reach that street.
 - **Make it smaller.** When a spot is bigger than the free memory, one button cuts it to one bet size a street.
+- **A picture of the chart.** Under the chart, "copy" puts the chart on the clipboard as a picture with its title and colour key, and "save" writes it as a PNG file.
 - **Copy a range from the result.** Under the chart: all the hands a player still holds at this decision, or the hands that take any one action, as range text with how often each is played. Paste it into a range box or a note.
 - **A signal when a long solve ends.** A short chime, a mark in the window title and a flash of the taskbar button when the window is in the background. The chime can be turned off beside the progress bar.
 - **A roll for mixed strategies.** With a tracked hand at its own decision, a number from 1 to 100 picks one action in proportion to the frequencies.

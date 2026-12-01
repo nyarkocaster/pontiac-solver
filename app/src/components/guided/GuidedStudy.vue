@@ -106,6 +106,9 @@
                     <span class="font-bold">Copy as range text:</span>
                     <button class="chip" title="Every hand this player still holds here, with how much of each is left" @click="copyRange(-1)">all hands here</button>
                     <button v-for="(a, i) in node.actions" :key="i" class="chip" :title="`The hands that ${shortAction(i).toLowerCase()} here, each with how often`" @click="copyRange(i)"><span class="inline-block w-2 h-2 rounded-sm mr-1" :style="{ background: colors[i] }"></span>{{ shortAction(i) }}</button>
+                    <span class="font-bold ml-2">Picture of this chart:</span>
+                    <button class="chip" title="Copy the chart as a picture, to paste into a chat or a document" @click="chartPicture('copy')">copy</button>
+                    <button class="chip" title="Save the chart as a PNG file" @click="chartPicture('save')">save</button>
                     <span v-if="rangeCopied" class="text-felt font-bold" role="status">{{ rangeCopied }}</span>
                   </div>
                   <p class="hint mt-1.5">The fill height shows how much of each hand is still in the range here. A sliver means that hand rarely reaches this point. A dot in the corner marks squares where the suits play differently; click one to see each suit.</p>
@@ -512,6 +515,7 @@ import { computed, nextTick, reactive, ref, watch, onMounted, onBeforeUnmount } 
 import HandGrid from "./HandGrid.vue";
 import RangeSlider from "./RangeSlider.vue";
 import { formatRange, rangePercent } from "../../guided/rangeTools";
+import { drawChart, copyPicture, savePicture } from "../../guided/chartPicture";
 import ActionBar, { type Step } from "./ActionBar.vue";
 import SuitBreakdown from "./SuitBreakdown.vue";
 import EquityGraph from "./EquityGraph.vue";
@@ -1098,6 +1102,19 @@ async function copyRange(action: number) {
   const text = formatRange({ weights, extras: [] });
   try { await navigator.clipboard.writeText(text); rangeCopied.value = text ? `Copied (${rangePercent({ weights, extras: [] }).toFixed(1)}% of hands)` : "Nothing to copy: no hands take this action"; }
   catch { rangeCopied.value = "Could not reach the clipboard"; }
+  window.setTimeout(() => { rangeCopied.value = ""; }, 2500);
+}
+async function chartPicture(how: "copy" | "save") {
+  const v = node.value; if (!v || v.kind !== "player") return;
+  const where = crumbs.value.length ? crumbs.value.join(" › ") : "First decision";
+  const cv = drawChart({
+    title: `${actorName.value} on ${boardText(v.board)}`, sub: `${built.value.description} ${where}. Pot ${fmt(v.pot)}.`,
+    grid: v.grid, actions: v.actions.map((_x, a) => shortAction(a)), freqs: v.action_freqs, colors: colors.value, dark: document.documentElement.classList.contains("dark"),
+  });
+  try {
+    if (how === "copy") { await copyPicture(cv); rangeCopied.value = "Picture copied"; }
+    else if (await savePicture(cv, `${actorName.value} ${v.board.join("")}.png`.replace(/[^\w .-]+/g, " "))) rangeCopied.value = "Picture saved";
+  } catch (e) { rangeCopied.value = how === "copy" ? "Could not copy a picture here; use save" : String((e as Error).message ?? e); }
   window.setTimeout(() => { rangeCopied.value = ""; }, 2500);
 }
 // a roll of 1 to 100 for following a mixed strategy with the tracked hand
