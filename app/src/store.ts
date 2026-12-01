@@ -216,6 +216,14 @@ export const useStore = defineStore("app", {
     theme: ((() => { try { return localStorage.getItem("pontiac-theme") || "dark"; } catch { return "dark"; } })()) as "dark" | "light",
     /** which screen holds the result of the last solve started from the builder */
     lastResult: "" as "" | "guided" | "threeway",
+    /** two-player results open as tabs; each has its own solve in the backend, numbered by `id` */
+    tabs: [] as { id: number; title: string; ready: boolean }[],
+    activeTab: 0,
+    /** the tab shown beside the active one, or 0 for a single view */
+    splitTab: 0,
+    nextTab: 1,
+    /** a three-player result is open (it has one place of its own beside the tabs) */
+    threeOpen: false,
     /** Set by the node-lock editor to ask RunSolver to re-init + re-solve with locks. */
     nodelockResolveRequested: false,
     sideView: "oop-range" as SideView,

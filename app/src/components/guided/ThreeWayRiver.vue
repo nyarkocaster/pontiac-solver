@@ -541,7 +541,8 @@ async function showSolved(s: api.Summary3, locks: api.ManualLock3[] = []) {
   await load();
   step.value = "results";
 }
-defineExpose({ loadCustom, previewCustom, openSaved });
+async function saveNamed(): Promise<{ ok: boolean; error: string }> { await saveSpot(); return { ok: saveState.value === "done", error: saveError.value }; }
+defineExpose({ loadCustom, previewCustom, openSaved, saveNamed });
 async function solve() {
   await refreshMemory();
   if (memoryProblem.value) return;

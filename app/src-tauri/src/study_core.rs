@@ -9,12 +9,12 @@ use postflop_solver::*;
 use plib::Solved;
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use std::time::Instant;
 use std::collections::HashMap;
 use std::io::{BufReader, BufWriter, Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[cfg(feature = "zstd")]
 const SAVE_LEVEL: Option<i32> = Some(3);
@@ -42,6 +42,49 @@ pub struct StudyState {
     pub confidence: f32,
     /// a library file on screen: the flop read from the file, turns solved when asked for
     pub lib: Option<plib::LibGame>,
+    /// which result tab this solve belongs to; its files on disk live in a folder of their own
+    pub slot: u32,
+}
+
+/// Every two-player solve the app holds: one per result tab, plus slot 0 for work that is not
+/// shown (the flop report, quick estimates). Each slot is locked on its own, so reading one result
+/// never waits on another being solved.
+#[derive(Default)]
+pub struct Slots { map: Mutex<HashMap<u32, Arc<Mutex<StudyState>>>> }
+
+impl Slots {
+    pub fn get(&self, slot: Option<u32>) -> Arc<Mutex<StudyState>> {
+        let n = slot.unwrap_or(0);
+        self.map.lock().unwrap().entry(n).or_insert_with(|| Arc::new(Mutex::new(StudyState { slot: n, ..Default::default() }))).clone()
+    }
+    /// Frees a slot's solve and its files.
+    pub fn drop_slot(&self, slot: u32) {
+        let st = self.map.lock().unwrap().remove(&slot);
+        if let Some(st) = st { st.lock().unwrap().reset(); }
+    }
+    pub fn reset_all(&self) {
+        let all: Vec<_> = self.map.lock().unwrap().drain().map(|(_, v)| v).collect();
+        for st in all { st.lock().unwrap().reset(); }
+    }
+    /// Memory held by every slot that is not busy right now.
+    pub fn held_bytes(&self) -> u64 {
+        let all: Vec<_> = self.map.lock().unwrap().values().cloned().collect();
+        all.iter().map(|st| st.try_lock().map(|s| s.held_bytes()).unwrap_or(0)).sum()
+    }
+    /// (slot, bytes held in memory, parked on disk) for every slot with a solve.
+    pub fn status(&self) -> Vec<(u32, u64, bool)> {
+        let all: Vec<_> = self.map.lock().unwrap().iter().map(|(k, v)| (*k, v.clone())).collect();
+        let mut out: Vec<(u32, u64, bool)> = all.iter().filter_map(|(k, st)| st.try_lock().ok().filter(|s| s.summary.is_some()).map(|s| (*k, s.held_bytes(), s.parked()))).collect();
+        out.sort();
+        out
+    }
+}
+
+/// The folder for one slot's files on disk (a parked solve, the working numbers for continuing).
+pub fn slot_dir(slot: u32) -> PathBuf {
+    let d = work_dir().join(format!("slot-{slot}"));
+    let _ = std::fs::create_dir_all(&d);
+    d
 }
 
 /// What `view` answers when a library file's turn card has not been solved yet. The screen then
@@ -88,11 +131,37 @@ impl StudyState {
         self.swap_mode = false;
         self.lib = None;
         self.cache.clear();
-        if let Ok(rd) = std::fs::read_dir(work_dir()) {
+        if let Ok(rd) = std::fs::read_dir(slot_dir(self.slot)) {
             for e in rd.flatten() {
                 let _ = std::fs::remove_file(e.path());
             }
         }
+    }
+
+    /// Whether the solve is on disk and not in memory (a hidden tab put aside to free memory).
+    pub fn parked(&self) -> bool { self.summary.is_some() && self.lib.is_none() && self.base.is_none() && self.base_file.is_some() && !self.swap_mode }
+
+    /// Writes the solves held in memory to this slot's folder and frees them. They come back by
+    /// themselves the next time the slot is read. A library file is small and stays in memory.
+    pub fn park(&mut self) -> Result<(), String> {
+        if self.lib.is_some() || self.summary.is_none() { return Ok(()); }
+        let dir = slot_dir(self.slot);
+        if let Some(g) = self.base.take() {
+            if self.base_file.is_none() {
+                let path = dir.join("base.bin");
+                if let Err(e) = save_data_to_file(&g, "", &path, None) { self.base = Some(g); return Err(format!("Could not put the solve aside on disk: {e}")); }
+                self.base_file = Some(path);
+            }
+        }
+        if let Some(g) = self.locked.take() {
+            if self.locked_file.is_none() {
+                let path = dir.join("locked.bin");
+                if let Err(e) = save_data_to_file(&g, "", &path, None) { self.locked = Some(g); return Err(format!("Could not put the solve aside on disk: {e}")); }
+                self.locked_file = Some(path);
+            }
+        }
+        self.cache.clear();
+        Ok(())
     }
 
     pub fn install(&mut self, out: SolveOutcome) {
@@ -118,7 +187,7 @@ impl StudyState {
                 if let Some(g) = other {
                     let other_file = if locked { &mut self.base_file } else { &mut self.locked_file };
                     if other_file.is_none() {
-                        let path = work_dir().join(if locked { "base.bin" } else { "locked.bin" });
+                        let path = slot_dir(self.slot).join(if locked { "base.bin" } else { "locked.bin" });
                         save_data_to_file(&g, "", &path, None).map_err(|e| format!("Could not park a solve on disk: {e}"))?;
                         *other_file = Some(path);
                     }
@@ -285,6 +354,15 @@ pub struct StudySummary {
     /// set when the locks sit on one turn of a library file: that turn solved normally and with the locks
     #[serde(default)]
     pub turn_lock: Option<TurnLockNote>,
+    /// iterations the normal solve has run
+    #[serde(default)]
+    pub base_iters: u32,
+    /// the normal solve was stopped by the user before reaching its accuracy target
+    #[serde(default)]
+    pub stopped: bool,
+    /// the solver's working numbers are on disk, so the normal solve can be taken further
+    #[serde(default)]
+    pub can_continue: bool,
 }
 
 /// A turn of a library file solved again with locks. Values are each player's average over their
@@ -513,26 +591,52 @@ pub fn build_game(spec: &StudySpec) -> Result<PostFlopGame, String> {
 }
 
 fn run_solve(game: &PostFlopGame, spec: &StudySpec, prog: &StudyProgress) -> f32 {
-    let target = spec.pot as f32 * spec.accuracy_pct / 100.0;
-    prog.max_iter.store(spec.max_iter, Ordering::Relaxed);
+    run_solve_from(game, spec.pot, spec.accuracy_pct, 0, spec.max_iter, prog)
+}
+
+/// Runs iterations `start..end`, stopping early at the accuracy target or when asked to. The
+/// iteration number matters to the solver's discounting, so a continued solve passes where it
+/// stopped. Returns the last measured exploitability in chips (`f32::MAX` if never measured).
+fn run_solve_from(game: &PostFlopGame, pot: i32, accuracy_pct: f32, start: u32, end: u32, prog: &StudyProgress) -> f32 {
+    let target = pot as f32 * accuracy_pct / 100.0;
+    prog.max_iter.store(end, Ordering::Relaxed);
     prog.expl_milli_pct.store(u32::MAX, Ordering::Relaxed); // "not measured yet"
     let mut expl = f32::MAX;
-    for i in 0..spec.max_iter {
+    for i in start..end {
         if prog.cancel.load(Ordering::Relaxed) {
             break;
         }
         solve_step(game, i);
         prog.iter.store(i + 1, Ordering::Relaxed);
-        if (i + 1) % 10 == 0 || i + 1 == spec.max_iter {
+        if (i + 1) % 10 == 0 || i + 1 == end {
             expl = compute_exploitability(game);
             prog.expl_milli_pct
-                .store((expl / spec.pot as f32 * 100_000.0).max(0.0) as u32, Ordering::Relaxed);
+                .store((expl / pot as f32 * 100_000.0).max(0.0) as u32, Ordering::Relaxed);
             if expl <= target {
                 break;
             }
         }
     }
     expl
+}
+
+/// Name of the file holding a solve's working numbers, so it can be continued later.
+const REGRET_FILE: &str = "base-regrets.bin";
+/// Above this the working numbers are not kept: writing them would take too long and too much disk.
+const REGRET_LIMIT: u64 = 12 << 30;
+
+/// Writes the solver's working numbers for `game` (not yet finalized) to the run's work folder.
+/// Returns whether they were kept; failing only means the solve cannot be continued later.
+fn keep_regrets(game: &PostFlopGame, dir: &Path) -> bool {
+    if game.regrets_bytes() > REGRET_LIMIT { return false; }
+    let path = dir.join(REGRET_FILE);
+    let ok = (|| -> std::io::Result<()> {
+        let mut w = BufWriter::with_capacity(4 << 20, std::fs::File::create(&path)?);
+        game.save_regrets(&mut w)?;
+        w.flush()
+    })().is_ok();
+    if !ok { let _ = std::fs::remove_file(&path); }
+    ok
 }
 
 fn root_ev(game: &mut PostFlopGame) -> [f64; 2] {
@@ -852,7 +956,10 @@ pub fn pick_sizes(spec: &StudySpec, offered: &[f64], keep: usize, max_memory_mb:
     })
 }
 
-pub fn solve_inner(spec: &StudySpec, prog: &StudyProgress) -> Result<SolveOutcome, String> {
+pub fn solve_inner(spec: &StudySpec, prog: &StudyProgress) -> Result<SolveOutcome, String> { solve_inner_in(spec, prog, &slot_dir(0)) }
+
+/// As `solve_inner`, keeping its files on disk in `dir` (the folder of the result tab it is for).
+pub fn solve_inner_in(spec: &StudySpec, prog: &StudyProgress, dir: &Path) -> Result<SolveOutcome, String> {
     prog.cancel.store(false, Ordering::Relaxed);
     prog.iter.store(0, Ordering::Relaxed);
     prog.phase.store(1, Ordering::Relaxed);
@@ -867,10 +974,18 @@ pub fn solve_inner(spec: &StudySpec, prog: &StudyProgress) -> Result<SolveOutcom
         summary.memory_mb = mem as f64 / 1_048_576.0;
         base.allocate_memory(true);
         let t = Instant::now();
-        let expl = run_solve(&base, spec, prog);
-        if prog.cancel.load(Ordering::Relaxed) {
-            return Err("Solve cancelled".into());
+        let mut expl = run_solve(&base, spec, prog);
+        summary.base_iters = prog.iter.load(Ordering::Relaxed);
+        // Stopped by the user: the work so far is a usable answer, so it is kept and its accuracy
+        // measured, unless nothing was done yet.
+        let stopped = prog.cancel.load(Ordering::Relaxed);
+        if stopped {
+            if summary.base_iters == 0 { return Err("Solve cancelled".into()); }
+            if summary.base_iters % 10 != 0 { expl = compute_exploitability(&base); }
+            summary.stopped = true;
         }
+        // with a habit the first solve is only a step on the way, and memory is tighter
+        summary.can_continue = spec.leaks.is_empty() && keep_regrets(&base, dir);
         finalize(&mut base);
         summary.base_secs = t.elapsed().as_secs_f64();
         summary.base_expl_pct = (expl / spec.pot as f32 * 100.0) as f64;
@@ -881,7 +996,7 @@ pub fn solve_inner(spec: &StudySpec, prog: &StudyProgress) -> Result<SolveOutcom
             summary.icm = Some(IcmView { base_share: sh, locked_share: sh, split: [icm.split_pct(0), icm.split_pct(1)], give_up: [icm.give_up_pct(0), icm.give_up_pct(1)] });
         }
 
-        if spec.leaks.is_empty() {
+        if spec.leaks.is_empty() || stopped {
             return Ok(SolveOutcome { confidence: 1.0, base: Some(base), locked: None, base_file: None, summary });
         }
         prog.phase.store(2, Ordering::Relaxed);
@@ -891,7 +1006,6 @@ pub fn solve_inner(spec: &StudySpec, prog: &StudyProgress) -> Result<SolveOutcom
         if spec.low_memory {
             // 1) stream the lock targets to disk, 2) park the baseline on disk and free it,
             // 3) build the exploit game and read the locks back in
-            let dir = work_dir();
             let lock_path = dir.join("locks.bin");
             let base_path = dir.join("base.bin");
             {
@@ -1549,6 +1663,63 @@ pub fn relock_any(state: &Mutex<StudyState>, spec: &StudySpec, locks: &[ManualLo
     Ok(state.lock().unwrap().finish_relock(base, out))
 }
 
+/// Takes the normal solve on screen further: to `accuracy_pct` of the pot, or `more_iters` more
+/// iterations, whichever comes first. Needs the working numbers kept at the end of the last run
+/// (`can_continue`). Any locked solve is dropped, since it was built on the answer being replaced.
+pub fn continue_any(state: &Mutex<StudyState>, spec: &StudySpec, accuracy_pct: f32, more_iters: u32, prog: &StudyProgress) -> Result<StudySummary, String> {
+    let dir = slot_dir(state.lock().unwrap().slot);
+    let path = dir.join(REGRET_FILE);
+    let (mut base, mut summary) = {
+        let mut st = state.lock().unwrap();
+        if st.parked() { st.game(false)?; } // a tab that was put aside comes back into memory first
+        if st.lib.is_some() { return Err("A library file stores the flop only and cannot be solved further. Solve the spot from Study a spot to continue it.".into()); }
+        let summary = st.summary.clone().ok_or("No solved game yet")?;
+        if !summary.can_continue || !path.exists() { return Err("This solve's working numbers were not kept, so it cannot be taken further. Solve it again with a tighter accuracy.".into()); }
+        if st.swap_mode || st.base.is_none() { return Err("The normal solve is parked on disk to save memory and cannot be taken further.".into()); }
+        st.locked = None; st.locked_file = None; st.base_file = None; st.cache.clear();
+        (st.base.take().unwrap(), summary)
+    };
+    prog.cancel.store(false, Ordering::Relaxed);
+    prog.iter.store(summary.base_iters, Ordering::Relaxed);
+    prog.phase.store(1, Ordering::Relaxed);
+    let out = (|| -> Result<(), String> {
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(spec.threads.max(1)).build().map_err(|e| e.to_string())?;
+        pool.install(|| -> Result<(), String> {
+            let t = Instant::now();
+            let read = (|| -> std::io::Result<()> { let mut r = BufReader::with_capacity(4 << 20, std::fs::File::open(&path)?); base.restore_regrets(&mut r) })();
+            if let Err(e) = read {
+                // the strategy is untouched: put the values back and keep the solve as it was
+                if !base.is_solved() { finalize(&mut base); }
+                let _ = std::fs::remove_file(&path);
+                summary.can_continue = false;
+                return Err(format!("Could not read the solve's working numbers back ({e}). The solve is unchanged."));
+            }
+            let start = summary.base_iters;
+            let mut expl = run_solve_from(&base, spec.pot, accuracy_pct, start, start.saturating_add(more_iters.max(1)), prog);
+            summary.base_iters = prog.iter.load(Ordering::Relaxed).max(start);
+            summary.stopped = prog.cancel.load(Ordering::Relaxed);
+            if expl == f32::MAX { expl = compute_exploitability(&base); }
+            summary.can_continue = keep_regrets(&base, &dir);
+            finalize(&mut base);
+            summary.base_secs += t.elapsed().as_secs_f64();
+            summary.base_expl_pct = (expl / spec.pot as f32 * 100.0) as f64;
+            summary.base_ev = root_ev(&mut base);
+            summary.locked = false; summary.locked_nodes = 0; summary.turn_lock = None; summary.error = None;
+            if let (Some(icm), Some(v)) = (pot_icm(spec)?, summary.icm.as_mut()) {
+                let sh = [icm.share_pct(0, summary.base_ev[0]), icm.share_pct(1, summary.base_ev[1])];
+                v.base_share = sh; v.locked_share = sh;
+            }
+            Ok(())
+        })
+    })();
+    let mut st = state.lock().unwrap();
+    st.base = Some(base);
+    st.cache.clear();
+    st.summary = Some(summary.clone());
+    prog.phase.store(if out.is_ok() { 4 } else { 5 }, Ordering::Relaxed);
+    match out { Ok(()) => Ok(summary), Err(e) => { summary.error = Some(e); Ok(summary) } }
+}
+
 // ---------- saved solves ----------
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -1764,7 +1935,9 @@ impl StudyState {
     pub fn library_open(&mut self, id: &str) -> Result<LibraryEntry, String> {
         let dir = safe_id(id)?;
         let text = std::fs::read_to_string(dir.join("entry.json")).map_err(|_| "That saved solve is missing.".to_string())?;
-        let e: LibraryEntry = serde_json::from_str(&text).map_err(|x| x.to_string())?;
+        let mut e: LibraryEntry = serde_json::from_str(&text).map_err(|x| x.to_string())?;
+        // a file holds the finished answer only, never the working numbers needed to solve further
+        if let Some(s) = e.summary.as_mut() { s.can_continue = false; }
         let mut summary = e.summary.clone().ok_or("That entry has no solve stored.")?;
         if e.kind == "flop" {
             let lib = plib::LibGame::open(&dir.join("flop.plib").to_string_lossy()).map_err(|x| format!("That library file could not be opened: {x}"))?;

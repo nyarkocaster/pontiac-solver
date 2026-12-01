@@ -50,6 +50,8 @@ The bundled solver program is for Linux x86-64. On Windows or a Mac, download th
 ## What the desktop app shows
 
 - **Study a spot**: describe the table and the preflop action seat by seat; the app picks the two-player or three-player solver and solves on that page. Ranges can be typed, widened and tightened with a slider, loaded from another program, or painted by hand on a grid. Your own ranges and setups are kept by name, and two-player spots can start on the flop, the turn or the river.
+- **Tabs and side by side**: each two-player solve opens in its own tab; two results can be shown beside each other. Results not on screen wait on disk.
+- **Solve further**: a finished or stopped solve can be carried on to a tighter accuracy from where it stopped. **Queue**: line spots up and have them solved one after another into the library.
 - **Result**: the page never scrolls as a whole: the board and the line so far stay at the top, the chart and the decision sit side by side, and the rest is in tabs. Click a step in the line to go back to that decision. Each decision has the hand chart, a by-suit breakdown, play by type of hand (top pair, flush draw and so on), an equity graph of every player's range with a plain-language reading of it, and coach notes.
 - **Which cards matter**: at each turn or river card choice, one click compares every card: how often the next player bets on it and who it helps.
 - **Flop report**: solves the same two-player preflop spot on 8, 16 or 24 representative flops and lines the answers up, with averages by kind of flop.

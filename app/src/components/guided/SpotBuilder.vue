@@ -6,6 +6,7 @@
           <h1 class="font-display font-extrabold text-2xl leading-tight tracking-tight whitespace-nowrap">Study a spot</h1>
         <div class="flex gap-1.5">
             <button v-for="q in quickStarts" :key="q.id" class="pill" :title="q.help" @click="applyQuick(q.id)">{{ q.label }}</button>
+            <button v-if="user.queue.length" class="pill" :class="queueOpen ? 'pill-on' : ''" title="Spots lined up to be solved one after another" @click="queueOpen = !queueOpen">Queue ({{ waiting }} waiting)</button>
             <button class="pill" :class="mineOpen ? 'pill-on' : ''" title="Setups you saved, and the last spots you solved" @click="mineOpen = !mineOpen">My spots{{ user.setups.length + user.recent.length ? ` (${user.setups.length + user.recent.length})` : "" }}</button>
             <button class="pill" :class="hhOpen ? 'pill-on' : ''" title="Fill everything in from a hand you played" @click="hhOpen = !hhOpen">Paste a hand history</button>
           </div>
@@ -15,6 +16,25 @@
       <div class="grid gap-5 mt-3 flex-1 min-h-0 grid-cols-[minmax(0,1fr)_350px]">
         <div ref="stepsCol" class="space-y-4 min-w-0 h-full overflow-y-auto pr-2 pb-2">
       <p v-if="fromPreflop" class="rounded-lg border border-mine bg-mine-light px-3 py-2 text-sm">Loaded from the heads-up preflop solver: both ranges in step 3 are its ranges for this line. Pick a flop in step 4 and solve. <button class="underline font-bold" @click="fromPreflop = ''">Dismiss</button></p>
+      <section v-if="queueOpen && user.queue.length" class="panel">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <h2 class="font-bold">Queue</h2>
+          <div class="flex items-center gap-2">
+            <button v-if="!queueRunning" class="btn-quiet" :disabled="!waiting || !!solving" @click="runQueue">Solve the {{ waiting }} waiting</button>
+            <button v-else class="btn-quiet" @click="stopQueue">Stop the queue</button>
+            <button class="text-xs underline text-muted" :disabled="queueRunning" @click="user.queue = user.queue.filter((q) => q.state === 'waiting')">Clear finished</button>
+            <button class="text-xs underline text-danger" :disabled="queueRunning" @click="user.queue = []">Clear all</button>
+          </div>
+        </div>
+        <p class="hint mt-1">Each spot is solved in turn and saved to the library under its name, so the queue can run while you are away. The page shows each spot while it is solved and comes back to the one you had when the queue ends.</p>
+        <ol class="mt-2 space-y-1 max-h-56 overflow-y-auto pr-1">
+          <li v-for="(q, i) in user.queue" :key="i" class="flex items-start gap-2 text-sm border-t border-rule pt-1">
+            <span class="w-16 shrink-0 text-xs font-bold" :class="q.state === 'saved' ? 'text-felt' : q.state === 'failed' || q.state === 'skipped' ? 'text-danger' : 'text-muted'">{{ q.state === "solving" ? "Solving…" : q.state.charAt(0).toUpperCase() + q.state.slice(1) }}</span>
+            <span class="flex-1 min-w-0"><span class="block truncate" :title="q.name">{{ q.name }}</span><span v-if="q.note" class="block text-xs text-muted">{{ q.note }}</span></span>
+            <button v-if="q.state !== 'solving'" class="text-xs underline text-muted shrink-0" :disabled="queueRunning" @click="user.queue = user.queue.filter((_x, j) => j !== i)">Remove</button>
+          </li>
+        </ol>
+      </section>
       <section v-if="mineOpen" class="panel">
         <div class="flex flex-wrap items-end justify-between gap-3">
           <h2 class="font-bold">My spots</h2>
@@ -461,7 +481,10 @@
             <label class="flex items-center gap-2 text-sm mt-1.5 cursor-pointer"><input type="checkbox" :checked="store.soundOn" @change="setSound(($event.target as HTMLInputElement).checked)" /> Chime when a long solve finishes</label>
             <p class="hint mt-1">The result opens by itself when this finishes. You can keep reading this page meanwhile; changes made now apply to the next solve.</p>
           </div>
-          <button v-else class="btn-solve mt-2" :disabled="!!problem || !!estimate.problem || reporting || (!!estimate.slow && !memory.allowSlow)" @click="go">Solve this spot</button>
+          <div v-else class="flex items-stretch gap-2 mt-2">
+            <button class="btn-solve" :disabled="!!problem || !!estimate.problem || reporting || queueRunning || (!!estimate.slow && !memory.allowSlow)" @click="go">Solve this spot</button>
+            <button class="btn-quiet shrink-0 !px-2.5" :disabled="!!problem || !!estimate.problem || queueRunning" title="Line this spot up to be solved later with others, one after another, each saved to the library" @click="addToQueue">Queue</button>
+          </div>
           <p v-if="problem || estimate.problem || runError" class="mt-2 text-sm font-bold text-danger">{{ problem || estimate.problem || runError }}</p>
           <div v-if="!problem && !solving && (estimate.problem || estimate.slow) && canShrink" class="mt-2 text-sm">
             <button class="btn-quiet" @click="shrink">Make it smaller: one bet size per street</button>
@@ -511,7 +534,7 @@ import { PLAYER_TYPES, SEAT_NAME, TABLE_SIZES, buildPreflop, fmtAmt, routeFor, s
 type Outcome = { ok: boolean; error: string };
 type Preview = { text: string; problem: string; slow?: string };
 const props = defineProps<{
-  run2: (p: Solve2) => Promise<Outcome>; run3: (p: Solve3) => Promise<Outcome>;
+  run2: (p: Solve2, saveAs?: string) => Promise<Outcome>; run3: (p: Solve3, saveAs?: string) => Promise<Outcome>;
   preview2: (p: Solve2) => Promise<Preview>; preview3: (p: Solve3) => Promise<Preview>;
   quickFlop: (p: Solve2, flop: number[]) => Promise<FlopRow>;
 }>();
@@ -926,8 +949,10 @@ const progressPct = computed(() => Math.min(100, Math.round((progress.value[1] /
 const elapsedText = computed(() => (elapsed.value < 60 ? `${elapsed.value}s` : `${Math.floor(elapsed.value / 60)}m ${elapsed.value % 60}s`));
 const phaseText = computed(() => (!withHabit.value ? "Solving…" : progress.value[0] >= 2 ? "Step 2 of 2: your best counter to the habit" : "Step 1 of 2: balanced play"));
 const stopEarly = () => (solving.value === "two" ? studyCancel() : mwCancel());
-async function go() {
-  if (solving.value || problem.value) return;
+/** Solves the spot on screen. With `saveAs` the result is also saved to the library and the page stays here. */
+async function solveNow(saveAs?: string): Promise<{ ok: boolean; error: string }> {
+  if (solving.value) return { ok: false, error: "A solve is already running." };
+  if (problem.value || estimate.problem) return { ok: false, error: problem.value || estimate.problem };
   const p = payload(); const kind = p.two ? "two" : "three"; const snap = snapshot();
   solving.value = kind; runError.value = ""; progress.value = [0, 0, 1, 100]; withHabit.value = !!(p.two?.profile || (p.three && p.three.habitSeat >= 0));
   const began = Date.now(); elapsed.value = 0;
@@ -935,12 +960,45 @@ async function go() {
     elapsed.value = Math.round((Date.now() - began) / 1000);
     try { const g = kind === "two" ? await studyProgress() : await mwProgress(); progress.value = [g[0], g[1], g[2] || 1, g[3] > 1e5 || g[1] === 0 ? 100 : g[3]]; } catch { /* keep the last reading */ }
   }, 400);
+  let out = { ok: false, error: "" };
   try {
-    const r = p.two ? await props.run2(p.two) : await props.run3(p.three!);
-    if (r.ok) { noteRecent(`${pre.value.story} ${boardCards.value.map((c) => (c[0] === "T" ? "10" : c[0]) + SUIT_SYMBOL[c[1]]).join(" ")}`.trim(), snap); emit("done", kind === "two" ? "guided" : "threeway"); } else runError.value = r.error || "The solve was stopped before it produced a result.";
-  } catch (e) { runError.value = String((e as Error).message ?? e); }
-  finally { window.clearInterval(timer); solving.value = ""; void solveFinished((Date.now() - began) / 1000, !runError.value); }
+    const r = p.two ? await props.run2(p.two, saveAs) : await props.run3(p.three!, saveAs);
+    out = { ok: r.ok, error: r.ok ? "" : r.error || "The solve was stopped before it produced a result." };
+    if (r.ok) { noteRecent(spotName(), snap); if (!saveAs) emit("done", kind === "two" ? "guided" : "threeway"); }
+  } catch (e) { out = { ok: false, error: String((e as Error).message ?? e) }; }
+  finally { window.clearInterval(timer); solving.value = ""; if (!saveAs) void solveFinished((Date.now() - began) / 1000, out.ok); }
+  return out;
 }
+const spotName = () => `${pre.value.story} ${boardCards.value.map((c) => (c[0] === "T" ? "10" : c[0]) + SUIT_SYMBOL[c[1]]).join(" ")}`.trim();
+async function go() { const r = await solveNow(); runError.value = r.error; }
+
+// ---- the queue: setups lined up to be solved one after another, each saved to the library
+const queueOpen = ref(false); const queueRunning = ref(false); let queueStop = false;
+const waiting = computed(() => user.queue.filter((q) => q.state === "waiting").length);
+function addToQueue() { user.queue = [...user.queue, { name: spotName(), data: snapshot(), state: "waiting", note: "" }]; queueOpen.value = true; }
+const settle = (ms: number) => new Promise((r) => window.setTimeout(r, ms));
+async function runQueue() {
+  if (queueRunning.value || solving.value) return;
+  queueRunning.value = true; queueStop = false; const mine = snapshot(); const began = Date.now(); let saved = 0;
+  try {
+    for (const q of user.queue) {
+      if (queueStop) break;
+      if (q.state !== "waiting") continue;
+      q.state = "solving"; q.note = "";
+      if (!(await restore(q.data))) { q.state = "skipped"; q.note = "This setup could not be read."; continue; }
+      await settle(1500); // the size estimate for the spot now on screen
+      if (problem.value || estimate.problem) { q.state = "skipped"; q.note = problem.value || estimate.problem; continue; }
+      if (estimate.slow && !memory.allowSlow) { q.state = "skipped"; q.note = "Bigger than the free memory. Tick “Solve anyway” before running the queue to include it."; continue; }
+      const r = await solveNow(q.name);
+      if (r.ok) { q.state = "saved"; q.note = "Saved to the library."; saved++; } else if (queueStop) { q.state = "waiting"; q.note = "Stopped."; } else { q.state = "failed"; q.note = r.error; }
+    }
+  } finally {
+    await restore(mine);
+    queueRunning.value = false;
+    void solveFinished((Date.now() - began) / 1000, saved > 0);
+  }
+}
+function stopQueue() { queueStop = true; stopEarly(); }
 function setSound(on: boolean) { store.soundOn = on; try { localStorage.setItem("pontiac-sound", on ? "on" : "off"); } catch { /* not remembered */ } }
 </script>
 

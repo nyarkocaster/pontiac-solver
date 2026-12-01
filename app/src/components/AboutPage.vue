@@ -54,6 +54,10 @@
           </ul>
           <p>Type your own cards under <i>Your hand</i> (like AhKd) to follow one hand through the line. At that hand's own decisions a roll from 1 to 100 picks one action in proportion to the frequencies, for playing a mix the way the solver does.</p>
           <p><i>Copy as range text</i> under the chart copies the hands a player holds here, or the hands taking one action, to paste into a range box.</p>
+          <h2>Several results at once</h2>
+          <p>Each two-player solve opens in its own tab above the result, up to six. A tab keeps its place in the hand, its locks and its tracked hand. The ◫ button on a tab puts it beside the result on screen, to compare two boards or two versions of a spot; click in either result to give it the keyboard. Results that are not on screen wait on disk and come back when you return to them. Closing a tab drops the solve, so save it to the library first if you want it later.</p>
+          <h2>Solving further</h2>
+          <p><i>Solve further</i>, beside the accuracy figure, carries a solve on to a tighter accuracy from where it stopped. This also works after <i>Stop early</i>, which keeps the answer so far.</p>
           <h2>Words used on the result</h2>
           <dl>
             <dt>Accurate to within x% of the pot</dt><dd>The most either player could still gain by changing strategy. The usual setting, 0.5%, is enough for study; lower it under Extras in step 5 for a closer answer.</dd>
@@ -120,7 +124,8 @@
             <li>If a solve is bigger than the free memory but smaller than what is installed, you can start it anyway. Windows moves other programs to disk to make room, which can make the solve many times slower. Closing other programs helps at once, even after the solve has started.</li>
             <li>A solve bigger than the installed memory cannot run. Use fewer bet sizes or fewer raises, or start on the turn: a turn spot is a small fraction of the size of its flop.</li>
           </ul>
-          <p>Speed depends mostly on the number of processor cores. Stopping a solve early keeps the answer so far, with its accuracy shown.</p>
+          <p>Speed depends mostly on the number of processor cores. Stopping a solve early keeps the answer so far, with its accuracy shown, and <i>Solve further</i> on the result picks it up again.</p>
+          <p><i>Queue</i>, beside the Solve button, lines spots up; they are then solved one after another and each is saved to the library.</p>
         </section>
 
         <section id="keys">

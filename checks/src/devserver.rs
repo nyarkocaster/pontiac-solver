@@ -8,7 +8,7 @@ use multiway::study as mw;
 
 fn main() {
     let server = Arc::new(tiny_http::Server::http("127.0.0.1:8765").unwrap());
-    let state = Arc::new(Mutex::new(StudyState::default()));
+    let state = Arc::new(Slots::default());
     let prog = Arc::new(StudyProgress::default());
     let mstate = Arc::new(std::sync::RwLock::new(mw::State3::default()));
     let mprog = Arc::new(mw::Progress3::default());
@@ -19,7 +19,7 @@ fn main() {
     }
 }
 
-fn handle(mut req: tiny_http::Request, state: Arc<Mutex<StudyState>>, prog: Arc<StudyProgress>, mstate: Arc<std::sync::RwLock<mw::State3>>, mprog: Arc<mw::Progress3>) {
+fn handle(mut req: tiny_http::Request, slots: Arc<Slots>, prog: Arc<StudyProgress>, mstate: Arc<std::sync::RwLock<mw::State3>>, mprog: Arc<mw::Progress3>) {
     let cors = tiny_http::Header::from_bytes(&b"Access-Control-Allow-Origin"[..], &b"*"[..]).unwrap();
     if req.method() == &tiny_http::Method::Options {
         let h2 = tiny_http::Header::from_bytes(&b"Access-Control-Allow-Headers"[..], &b"*"[..]).unwrap();
@@ -30,6 +30,8 @@ fn handle(mut req: tiny_http::Request, state: Arc<Mutex<StudyState>>, prog: Arc<
     let mut body = String::new();
     let _ = req.as_reader().read_to_string(&mut body);
     let args: Value = serde_json::from_str(&body).unwrap_or(json!({}));
+    let slot = args["slot"].as_u64().map(|x| x as u32);
+    let state = slots.get(slot);
     let result: Result<Value, String> = (|| match cmd.as_str() {
         "mw_progress" => Ok(json!([mprog.phase.load(Ordering::Relaxed), mprog.iter.load(Ordering::Relaxed), mprog.max_iter.load(Ordering::Relaxed), mprog.gain_milli_pct.load(Ordering::Relaxed) as f64 / 1000.0])),
         "mw_cancel" => { mprog.cancel.store(true, Ordering::Relaxed); Ok(Value::Null) }
@@ -77,8 +79,8 @@ fn handle(mut req: tiny_http::Request, state: Arc<Mutex<StudyState>>, prog: Arc<
         "icm_values" => { let st: Vec<f64> = serde_json::from_value(args["stacks"].clone()).unwrap_or_default(); let pay: Vec<f64> = serde_json::from_value(args["payouts"].clone()).unwrap_or_default(); Ok(json!(pushfold::icm::icm(&st, &pay))) }
         "cpu_threads" => Ok(json!(2)),
         "memory" => Ok(json!([6u64<<30, 8u64<<30])),
-        "memory_status" => { let free = std::env::var("PONTIAC_FAKE_FREE_MB").ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(2048) << 20; Ok(json!([free, 8u64<<30, state.try_lock().map(|s| s.held_bytes()).unwrap_or(0), mstate.try_read().map(|s| s.held_bytes()).unwrap_or(0), 4u64<<30])) }
-        "release_solve" => { if args["which"].as_str() == Some("guided") { state.lock().unwrap().reset(); } else { *mstate.write().unwrap() = mw::State3::default(); } Ok(Value::Null) }
+        "memory_status" => { let free = std::env::var("PONTIAC_FAKE_FREE_MB").ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(2048) << 20; Ok(json!([free, 8u64<<30, slots.held_bytes(), mstate.try_read().map(|s| s.held_bytes()).unwrap_or(0), 4u64<<30])) }
+        "release_solve" => { if args["which"].as_str() == Some("guided") { slots.reset_all(); } else { *mstate.write().unwrap() = mw::State3::default(); } Ok(Value::Null) }
         "study_progress" => Ok(json!([prog.phase.load(Ordering::Relaxed), prog.iter.load(Ordering::Relaxed), prog.max_iter.load(Ordering::Relaxed), prog.expl_milli_pct.load(Ordering::Relaxed) as f64 / 1000.0])),
         "study_cancel" => { prog.cancel.store(true, Ordering::Relaxed); Ok(Value::Null) }
         "study_memory_estimate" => {
@@ -93,7 +95,7 @@ fn handle(mut req: tiny_http::Request, state: Arc<Mutex<StudyState>>, prog: Arc<
         "study_solve" => {
             let spec: StudySpec = serde_json::from_value(args["spec"].clone()).map_err(|e| e.to_string())?;
             state.lock().unwrap().reset();
-            match solve_inner(&spec, &prog) {
+            match solve_inner_in(&spec, &prog, &slot_dir(slot.unwrap_or(0))) {
                 Ok(out) => { let s = out.summary.clone(); state.lock().unwrap().install(out); prog.phase.store(4, Ordering::Relaxed); Ok(serde_json::to_value(s).unwrap()) }
                 Err(e) => { prog.phase.store(5, Ordering::Relaxed); Ok(json!({"error": e, "base_ev":[0,0],"base_expl_pct":0,"base_secs":0,"locked":false,"locked_ev":[0,0],"locked_expl_pct":0,"locked_secs":0,"locked_nodes":0,"memory_mb":0})) }
             }
@@ -104,6 +106,14 @@ fn handle(mut req: tiny_http::Request, state: Arc<Mutex<StudyState>>, prog: Arc<
             state.lock().unwrap().reset();
             Ok(serde_json::to_value(pick_sizes(&spec, &offered, args["keep"].as_u64().unwrap_or(2) as usize, args["maxMemoryMb"].as_f64().unwrap_or(0.0), &prog)?).unwrap())
         }
+        "study_continue" => {
+            let spec: StudySpec = serde_json::from_value(args["spec"].clone()).map_err(|e| e.to_string())?;
+            let s = continue_any(&state, &spec, args["accuracyPct"].as_f64().unwrap_or(0.1) as f32, args["moreIters"].as_u64().unwrap_or(500) as u32, &prog)?;
+            Ok(serde_json::to_value(s).unwrap())
+        }
+        "slot_park" => { state.lock().unwrap().park()?; Ok(Value::Null) }
+        "slot_drop" => { slots.drop_slot(slot.unwrap_or(0)); Ok(Value::Null) }
+        "slots_status" => Ok(json!(slots.status())),
         "study_relock" => {
             let spec: StudySpec = serde_json::from_value(args["spec"].clone()).map_err(|e| e.to_string())?;
             let locks: Vec<ManualLock> = serde_json::from_value(args["locks"].clone()).map_err(|e| e.to_string())?;

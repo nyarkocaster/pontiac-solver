@@ -1,11 +1,17 @@
 // Thin wrapper over the Study backend. Inside the desktop app it uses Tauri's
 // invoke; in a plain browser (development/testing) it talks to a local dev server.
 import { invoke } from "@tauri-apps/api";
+import * as me from "./api";
 
 const inTauri = () => typeof window !== "undefined" && "__TAURI_IPC__" in window;
 const DEV_URL = "http://127.0.0.1:8765";
 
-async function call<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
+// Which result tab a call is for. Each tab holds its own solve in the backend; slot 0 is for work
+// that is not shown in a tab. `apiFor` sets it around a call, and `call` reads it before its first
+// wait, so calls from different tabs cannot get mixed up.
+let slotNow = 0;
+async function call<T>(cmd: string, args0: Record<string, unknown> = {}): Promise<T> {
+  const args = { slot: slotNow, ...args0 };
   if (inTauri()) return (await invoke(cmd, args)) as T;
   const res = await fetch(`${DEV_URL}/${cmd}`, { method: "POST", body: JSON.stringify(args) });
   const text = await res.text();
@@ -36,6 +42,8 @@ export interface StudySummary {
   base_ev: [number, number]; base_expl_pct: number; base_secs: number;
   locked: boolean; locked_ev: [number, number]; locked_expl_pct: number; locked_secs: number;
   locked_nodes: number; memory_mb: number; swap_mode: boolean; error: string | null;
+  /** iterations the normal solve has run; whether the user stopped it early; whether it can be taken further */
+  base_iters?: number; stopped?: boolean; can_continue?: boolean;
   /** set when the solve played for prize money: shares of the prize pool in percent, [out of position, in position] */
   icm?: { base_share: [number, number]; locked_share: [number, number]; split: [number, number]; give_up: [number, number] } | null;
   /** set when the locks sit on one turn of a library file: that turn's values (file chips, at the start of the turn) normally and with the locks */
@@ -58,6 +66,7 @@ export const studySolve = (spec: StudySpec) => call<StudySummary>("study_solve",
 /** Bet sizes chosen by a first, rough solve with a wide menu. `used`: per player [first to act, other], [size in percent of pot, how often used]. */
 export interface SizePick { street: string; overrides: Partial<StudySpec>; used: [number, number][][]; chosen: number[][]; secs: number; expl_pct: number; memory_mb: number }
 export const studyPickSizes = (spec: StudySpec, offered: number[], keep: number, maxMemoryMb: number) => call<SizePick>("study_pick_sizes", { spec, offered, keep, maxMemoryMb });
+export const studyContinue = (spec: StudySpec, accuracyPct: number, moreIters: number) => call<StudySummary>("study_continue", { spec, accuracyPct, moreIters });
 export const studyProgress = () => call<[number, number, number, number]>("study_progress");
 export const studyCancel = () => call<void>("study_cancel");
 export const studyMemory = (spec: StudySpec) => call<[number, number]>("study_memory_estimate", { spec });
@@ -100,3 +109,18 @@ export const libraryImportFile = (bytes: number[], fileName: string) => call<Lib
 export const studyTurn = (history: number[], accuracyPct: number, maxSeconds: number, threads: number) => call<TurnSolve | null>("study_turn", { history, accuracyPct, maxSeconds, threads });
 export const studyCards = (history: number[]) => call<CardNote[]>("study_cards", { history });
 export const studyTurnNote = (history: number[]) => call<TurnSolve | null>("study_turn_note", { history });
+
+// ---- result tabs
+type Fns = typeof import("./api");
+/** The same functions as this module, each addressed to one result tab's solve. */
+export function apiFor(slot: number): Fns {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(me)) {
+    out[k] = typeof v !== "function" ? v : (...a: unknown[]) => { const before = slotNow; slotNow = slot; try { return (v as (...x: unknown[]) => unknown)(...a); } finally { slotNow = before; } };
+  }
+  return out as Fns;
+}
+/** Puts a tab's solve aside on disk to free its memory; it comes back by itself when read. */
+export const slotPark = (slot: number) => call<void>("slot_park", { slot });
+/** Frees a tab's solve and deletes its files. */
+export const slotDrop = (slot: number) => call<void>("slot_drop", { slot });

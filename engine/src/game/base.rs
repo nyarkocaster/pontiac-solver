@@ -128,6 +128,55 @@ impl Game for PostFlopGame {
 }
 
 impl PostFlopGame {
+    /// Bytes `save_regrets` writes: what keeping a solve open for more work costs on disk.
+    pub fn regrets_bytes(&self) -> u64 {
+        16 + self.storage2.len() as u64 + 4 * self.node_arena.len() as u64
+    }
+
+    /// Writes the solver's working numbers (the regrets and their per-node scales) to `w`.
+    ///
+    /// `finalize` writes each hand's value over the regrets to save memory, after which the solve
+    /// cannot be taken further. Calling this just before `finalize`, and `restore_regrets` later,
+    /// lets a finished solve be continued without holding a second copy in memory.
+    pub fn save_regrets<W: std::io::Write>(&self, w: &mut W) -> std::io::Result<()> {
+        if self.state != State::MemoryAllocated {
+            return Err(std::io::Error::new(std::io::ErrorKind::Other, "regrets can only be saved before the solve is finalized"));
+        }
+        w.write_all(&(self.storage2.len() as u64).to_le_bytes())?;
+        w.write_all(&(self.node_arena.len() as u64).to_le_bytes())?;
+        w.write_all(&self.storage2)?;
+        for node in self.node_arena.iter() {
+            w.write_all(&node.lock().scale2.to_le_bytes())?;
+        }
+        Ok(())
+    }
+
+    /// Puts back what `save_regrets` wrote for this same game and marks the game as not yet
+    /// finalized, so `solve_step` can go on from the iteration it stopped at. Refuses data written
+    /// for a different tree. The strategy storage is left as it is. After any error the game must
+    /// be finalized again before it is read.
+    pub fn restore_regrets<R: std::io::Read>(&mut self, r: &mut R) -> std::io::Result<()> {
+        let bad = |m: &str| std::io::Error::new(std::io::ErrorKind::InvalidData, m.to_string());
+        if self.state != State::Solved && self.state != State::MemoryAllocated {
+            return Err(bad("the game holds no solve to continue"));
+        }
+        let mut n = [0u8; 8];
+        r.read_exact(&mut n)?;
+        if u64::from_le_bytes(n) != self.storage2.len() as u64 { return Err(bad("the saved regrets are for a different tree")); }
+        r.read_exact(&mut n)?;
+        if u64::from_le_bytes(n) != self.node_arena.len() as u64 { return Err(bad("the saved regrets are for a different tree")); }
+        // Read straight into place: a second copy would double the memory for a moment. If the read
+        // fails half way the regrets are unusable, but the strategy is untouched, so the caller can
+        // still call `finalize` and keep the solve as it was.
+        self.state = State::MemoryAllocated;
+        r.read_exact(&mut self.storage2)?;
+        let mut f = [0u8; 4];
+        for node in self.node_arena.iter() { r.read_exact(&mut f)?; node.lock().scale2 = f32::from_le_bytes(f); }
+        self.state = State::MemoryAllocated;
+        self.back_to_root();
+        Ok(())
+    }
+
     /// Every distinct amount a player can have bet when the hand ends (fold or showdown).
     pub fn terminal_amounts(&self) -> Vec<i32> {
         let mut out = vec![];

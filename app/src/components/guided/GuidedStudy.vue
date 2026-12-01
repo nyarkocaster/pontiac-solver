@@ -1,6 +1,6 @@
 <template>
   <div class="h-full overflow-hidden bg-paper text-ink font-body">
-    <div class="mx-auto px-6 pt-3 pb-3 h-full flex flex-col" :class="step === 'results' ? 'max-w-[1760px]' : 'max-w-[1180px]'">
+    <div class="mx-auto pt-3 pb-3 h-full flex flex-col" :class="[step === 'results' ? 'max-w-[1760px]' : 'max-w-[1180px]', narrow ? 'px-3' : 'px-6']">
       <!-- nothing solved yet -->
       <div v-if="step === 'setup'" class="max-w-xl mx-auto mt-24 text-center">
         <h1 class="font-display font-extrabold text-2xl">No result yet</h1>
@@ -38,8 +38,16 @@
             <p v-if="fromFile" class="text-xs text-muted truncate">
               From a library file.<template v-if="summary?.base_expl_pct"> Its flop was solved to within {{ summary.base_expl_pct.toFixed(2) }}% of the pot.</template>
             </p>
-            <p v-else class="text-xs text-muted truncate">
-              Accurate to within {{ summary?.base_expl_pct.toFixed(2) }}% of the pot. Solved in {{ secs(summary?.base_secs ?? 0) }}<template v-if="summary?.locked">, exploit solve {{ secs(summary.locked_secs) }}</template>.
+            <p v-else class="text-xs text-muted">
+              <template v-if="furthering">Solving further: step {{ iter }}<template v-if="expl < 100">, within {{ expl.toFixed(2) }}% of the pot</template>. <button class="underline font-bold text-felt" @click="cancel">Stop</button></template>
+              <template v-else>
+                {{ summary?.stopped ? "Stopped early, accurate" : "Accurate" }} to within {{ summary?.base_expl_pct.toFixed(2) }}% of the pot. Solved in {{ secs(summary?.base_secs ?? 0) }}<template v-if="summary?.locked">, exploit solve {{ secs(summary.locked_secs) }}</template>.
+                <template v-if="summary?.can_continue && !relocking">
+                  <button v-if="!furtherOpen" class="underline font-bold text-felt" title="Carry this solve on to a tighter accuracy, from where it stopped" @click="openFurther">Solve further</button>
+                  <span v-else class="inline-flex items-center gap-1.5 align-middle">to within <input v-model.number="furtherPct" type="number" min="0.02" step="0.05" class="input !w-16 !py-0 !px-1 text-xs" aria-label="Accuracy to reach, percent of the pot" @keyup.enter="solveFurther" />% <button class="underline font-bold text-felt" :disabled="!(furtherPct > 0)" @click="solveFurther">Go</button> <button class="underline" @click="furtherOpen = false">Cancel</button></span>
+                </template>
+              </template>
+              <span v-if="furtherNote" class="font-bold" :class="furtherBad ? 'text-danger' : 'text-felt'" role="status"> {{ furtherNote }}</span>
             </p>
           </div>
           <div class="shrink-0 text-right">
@@ -77,7 +85,7 @@
         <!-- line -->
         <ActionBar class="mt-2 shrink-0" :start="['Flop', 'Turn', 'River'][Math.max(0, board.length - 3)] ?? 'Flop'" :board="displayBoard" :steps="steps" :now="nowText" :pot="node ? fmt(node.pot) : ''" @goto="goTo" />
 
-        <div class="res-grid mt-3 flex-1 min-h-0">
+        <div class="res-grid mt-3 flex-1 min-h-0" :class="wide ? 'res-wide' : ''">
           <!-- left: the chart, or the card to deal -->
           <div class="res-col">
             <div class="bg-surface rounded-xl border border-rule p-4">
@@ -142,7 +150,7 @@
             </div>
           </div>
 
-          <div class="res-right" :class="node.kind === 'player' ? 'res-right-2' : ''">
+          <div class="res-right" :class="wide && node.kind === 'player' ? 'res-right-2' : ''">
             <!-- middle: the decision -->
             <div v-if="node.kind === 'player'" class="res-col">
               <div class="bg-surface rounded-xl border border-rule p-4">
@@ -576,7 +584,16 @@ const custom = ref<{ res: ScenarioResult; format: "live" | "hu" } | null>(null);
 const override = ref<Record<string, unknown>>({});
 const built = computed(() => custom.value?.res ?? scenario.value.build(seat.value, opponent.value, openSize.value, stackIn.value));
 const emit = defineEmits<{ (e: "new"): void }>();
-const newSpot = () => { step.value = "setup"; };
+// `slot`: which backend solve this screen shows. `active`: it is the result on screen that takes the
+// keyboard. `narrow`: it shares the window with another result, side by side.
+const props = withDefaults(defineProps<{ slot?: number; active?: boolean; narrow?: boolean }>(), { slot: 0, active: true, narrow: false });
+const sapi = api.apiFor(props.slot);
+const wideNow = ref(window.innerWidth >= 1500);
+const onResize = () => { wideNow.value = window.innerWidth >= 1500; };
+onMounted(() => window.addEventListener("resize", onResize));
+onBeforeUnmount(() => window.removeEventListener("resize", onResize));
+const wide = computed(() => wideNow.value && !props.narrow);
+const newSpot = () => emit("new"); // the result stays open in its tab
 watch(step, (v) => { if (v === "setup" && custom.value) emit("new"); });
 type Custom2 = { res: ScenarioResult; format: "live" | "hu"; board: number[]; profile: string | null; overrides: Record<string, unknown>; heroHand?: string; line?: api.ReviewStep[]; autoSizes?: boolean; /** chips per big blind for "hu" spots; 10 when missing (spots saved before 0.13.13) */ chips?: number };
 /** "Pick the bet sizes for me": a rough first solve tries these sizes (percent of pot) and keeps each player's two most used */
@@ -598,7 +615,7 @@ const pickedText = computed(() => {
 async function previewCustom(p: Custom2): Promise<{ text: string; problem: string; slow?: string }> {
   const sp = { ...specCore.value, oop_range: p.res.oopRange, ip_range: p.res.ipRange, board: p.board.map((c) => RANK_CHARS[c >> 2] + SUIT_CHARS[c & 3]).join(""), pot: p.res.pot, stack: p.res.stack, leaks: [], ...p.overrides } as api.StudySpec;
   try {
-    const [mb] = await api.studyMemory(sp);
+    const [mb] = await sapi.studyMemory(sp);
     const need = p.profile ? mb * 2 : mb;
     const size = (x: number) => (x >= 1024 ? (x / 1024).toFixed(1) + " GB" : x.toFixed(0) + " MB");
     const free = freeMb.value;
@@ -610,7 +627,7 @@ async function previewCustom(p: Custom2): Promise<{ text: string; problem: strin
 /** Takes a spot from the spot builder and solves it. Resolves when the solve is over. */
 async function loadCustom(p: Custom2): Promise<{ ok: boolean; error: string }> {
   fromFile.value = false; chipsPerBb.value = p.chips && p.format === "hu" ? p.chips : 10; turnNote.value = null;
-  lastPayload = p; manualLocks.value = []; lockStale.value = false; habitOn.value = true; lockNote.value = ""; savedId.value = ""; lockRuns.value = [];
+  furtherNote.value = ""; furtherOpen.value = false; lastPayload = p; manualLocks.value = []; lockStale.value = false; habitOn.value = true; lockNote.value = ""; savedId.value = ""; lockRuns.value = [];
   custom.value = { res: p.res, format: p.format }; override.value = p.overrides; board.value = [...p.board];
   autoSizes.value = !!p.autoSizes; picked.value = null;
   if (p.profile) applyProfile(p.profile); else exploitOn.value = false;
@@ -633,7 +650,7 @@ async function runReview() {
   const p = lastPayload;
   if (!p?.line?.length || !p.heroHand) return;
   lastHeroHand.value = p.heroHand;
-  try { review.value = await api.studyReview("base", heroIdx.value, p.heroHand, p.line); }
+  try { review.value = await sapi.studyReview("base", heroIdx.value, p.heroHand, p.line); }
   catch (e) { reviewError.value = String((e as Error).message ?? e); }
 }
 /** bets by the other player that the solve has no exact size for */
@@ -656,12 +673,12 @@ async function showReviewRow(r: api.ReviewRow) {
 async function quickFlop(p: Custom2, flop: number[]) {
   const sp = { ...specCore.value, oop_range: p.res.oopRange, ip_range: p.res.ipRange, board: flop.map((c) => RANK_CHARS[c >> 2] + SUIT_CHARS[c & 3]).join(""), pot: p.res.pot, stack: p.res.stack, ...p.overrides, leaks: [], low_memory: false, accuracy_pct: Math.max(1, Number(p.overrides.accuracy_pct ?? 0)), max_iter: 300 } as api.StudySpec;
   step.value = "setup"; node.value = null;
-  const s = await api.studySolve(sp);
+  const s = await sapi.studySolve(sp);
   if (s.error) throw new Error(s.error);
-  const root = await api.studyNode("base", []);
+  const root = await sapi.studyNode("base", []);
   const bets = (v: api.NodeView) => v.actions.reduce((a, n, i) => a + (/^(Bet|Raise|All-in)/.test(n) ? v.action_freqs[i] : 0), 0);
   const check = root.actions.findIndex((a) => a.startsWith("Check"));
-  const after = check >= 0 ? await api.studyNode("base", [check]) : root;
+  const after = check >= 0 ? await sapi.studyNode("base", [check]) : root;
   let best = -1; after.actions.forEach((n, i) => { if (/^(Bet|All-in)/.test(n) && (best < 0 || after.action_freqs[i] > after.action_freqs[best])) best = i; });
   const h = p.res.heroIsOop ? 0 : 1;
   return { heroEq: root.equity[h], heroEv: s.base_ev[h] / p.res.pot, oopBet: bets(root), ipBet: after.kind === "player" ? bets(after) : 0,
@@ -694,6 +711,28 @@ function addLock() {
     { history: [...history.value], cells: cell === null ? [] : [cell], freqs: lockPct.value.map((p) => (Number(p) || 0) / 100), label: `${where}: ${v.player === 0 ? built.value.oopName : built.value.ipName} with ${cell === null ? "every hand" : cellName(cell)}: ${what}` }];
   lockStale.value = true; savedId.value = ""; lockNote.value = "";
 }
+// ---- carry the normal solve on from where it stopped
+const furthering = ref(false); const furtherOpen = ref(false); const furtherPct = ref(0.1); const furtherNote = ref(""); const furtherBad = ref(false);
+function openFurther() {
+  const now = summary.value?.base_expl_pct ?? 0.5;
+  furtherPct.value = Math.max(0.02, Math.round((now / 2) * 100) / 100); furtherNote.value = ""; furtherOpen.value = true;
+}
+async function solveFurther() {
+  if (furthering.value || !(furtherPct.value > 0)) return;
+  const before = summary.value?.base_expl_pct ?? 0; const hadLocked = !!summary.value?.locked;
+  furthering.value = true; furtherOpen.value = false; furtherNote.value = ""; furtherBad.value = false; iter.value = summary.value?.base_iters ?? 0; expl.value = 100;
+  const t = window.setInterval(async () => { try { const [, it, mx, ex] = await sapi.studyProgress(); iter.value = it; maxIter.value = mx || 1; expl.value = ex > 1e5 ? 100 : ex; } catch { /* keep the last reading */ } }, 500);
+  try {
+    const s = await sapi.studyContinue(spec.value, furtherPct.value, 5000);
+    if (s.error) { furtherNote.value = s.error; furtherBad.value = true; }
+    else furtherNote.value = `Now within ${s.base_expl_pct.toFixed(2)}% (was ${before.toFixed(2)}%).${hadLocked ? " The locked solve was built on the old answer and was dropped; solve again with your locks." : ""}`;
+    summary.value = { ...s, error: null }; view.value = "base"; compareOn.value = false; savedId.value = "";
+    if (hadLocked) lockStale.value = activeLocks.value.length > 0 || (habitInSolve.value && habitOn.value);
+    await load();
+    if (review.value) await runReview();
+  } catch (e) { furtherNote.value = String((e as Error).message ?? e); furtherBad.value = true; }
+  finally { window.clearInterval(t); furthering.value = false; }
+}
 // Each lock can be switched off without losing it; the habit from the first solve has its own switch.
 const habitOn = ref(true);
 const habitInSolve = computed(() => leakList.value.length > 0 && !fromFile.value);
@@ -717,7 +756,7 @@ async function locksChanged() {
 }
 async function revertLocks() {
   try {
-    const s = await api.studyRelock({ ...spec.value, leaks: [] }, []);
+    const s = await sapi.studyRelock({ ...spec.value, leaks: [] }, []);
     summary.value = { ...s, error: null }; view.value = "base"; compareOn.value = false; savedId.value = "";
     lockNote.value = "No locks are in use, so the normal solve is back on screen.";
     await load();
@@ -739,9 +778,9 @@ async function editLock(i: number) {
 async function relockNow() {
   relocking.value = true; lockError.value = ""; lockNote.value = ""; iter.value = 0;
   const useHabit = habitInSolve.value && habitOn.value; const locks = activeLocks.value;
-  const t = window.setInterval(async () => { try { const [, it, mx] = await api.studyProgress(); iter.value = it; maxIter.value = mx || 1; } catch { /* ignore */ } }, 500);
+  const t = window.setInterval(async () => { try { const [, it, mx] = await sapi.studyProgress(); iter.value = it; maxIter.value = mx || 1; } catch { /* ignore */ } }, 500);
   try {
-    const s = await api.studyRelock(useHabit ? spec.value : { ...spec.value, leaks: [] }, locks);
+    const s = await sapi.studyRelock(useHabit ? spec.value : { ...spec.value, leaks: [] }, locks);
     if (s.error) { lockError.value = s.error === "Solve cancelled" ? "Stopped. The normal solve is still here." : s.error; summary.value = { ...s, error: null }; view.value = "base"; }
     else {
       summary.value = s; view.value = "locked"; compareOn.value = true; lockStale.value = false; savedId.value = "";
@@ -772,7 +811,7 @@ function openSave() { saveName.value = `${built.value.description} · ${boardTex
 async function saveNow() {
   if (!lastPayload) { saveError.value = "Only spots set up in Study a spot can be saved."; return; }
   saveBusy.value = true; saveError.value = "";
-  try { const e = await api.librarySaveTwo(saveName.value, { payload: lastPayload, locks: lockStale.value ? [] : activeLocks.value, board: boardStr.value }); savedId.value = e.id; saveOpen.value = false; }
+  try { const e = await sapi.librarySaveTwo(saveName.value, { payload: lastPayload, locks: lockStale.value ? [] : activeLocks.value, board: boardStr.value }); savedId.value = e.id; saveOpen.value = false; }
   catch (e) { saveError.value = String((e as Error).message ?? e); }
   finally { saveBusy.value = false; }
 }
@@ -780,7 +819,7 @@ async function saveNow() {
 async function shareNow() {
   if (!lastPayload) { saveError.value = "Only spots set up in Study a spot can be saved."; return; }
   saveBusy.value = true; saveError.value = "";
-  try { const e = await api.libraryShare(saveName.value, { payload: lastPayload, board: boardStr.value }); savedId.value = e.id; saveOpen.value = false; }
+  try { const e = await sapi.libraryShare(saveName.value, { payload: lastPayload, board: boardStr.value }); savedId.value = e.id; saveOpen.value = false; }
   catch (e) { saveError.value = String((e as Error).message ?? e); }
   finally { saveBusy.value = false; }
 }
@@ -792,17 +831,17 @@ let pendingCard = "";
 const turnNote = ref<api.TurnSolve | null>(null);
 /** A node of the solve on screen. With a library file, a turn that is not solved yet is solved first. */
 async function nodeAt(v: "base" | "locked", hist: number[]): Promise<api.NodeView> {
-  try { return await api.studyNode(v, hist); }
+  try { return await sapi.studyNode(v, hist); }
   catch (e) {
     if (!fromFile.value || !String((e as Error).message ?? e).includes(api.TURN_NOT_SOLVED)) throw e;
     await solveTurn(hist);
-    return await api.studyNode(v, hist);
+    return await sapi.studyNode(v, hist);
   }
 }
 async function solveTurn(hist: number[]) {
   turnError.value = ""; iter.value = 0; expl.value = 100; turnBusy.value = pendingCard || "next";
-  const t = window.setInterval(async () => { try { const [, it, , ex] = await api.studyProgress(); iter.value = it; expl.value = ex > 1e5 || it === 0 ? 100 : ex; } catch { /* ignore */ } }, 300);
-  try { await api.studyTurn(hist, 0.1, 60, threads.value); }
+  const t = window.setInterval(async () => { try { const [, it, , ex] = await sapi.studyProgress(); iter.value = it; expl.value = ex > 1e5 || it === 0 ? 100 : ex; } catch { /* ignore */ } }, 300);
+  try { await sapi.studyTurn(hist, 0.1, 60, threads.value); }
   catch (e) { const m = String((e as Error).message ?? e); turnError.value = m.includes("cancelled") ? "Stopped. Pick a card to try again." : m; throw e; }
   finally { window.clearInterval(t); turnBusy.value = ""; }
 }
@@ -822,7 +861,7 @@ async function openSaved(e: api.LibraryEntry): Promise<{ ok: boolean; error: str
   const p = (e.meta.payload as Custom2 | undefined) ?? (headless ? payloadFromHeadless(headless) ?? undefined : undefined);
   if (!p || !e.summary) return { ok: false, error: "That entry cannot be opened." };
   try {
-    await api.libraryOpenTwo(e.id);
+    await sapi.libraryOpenTwo(e.id);
     fromFile.value = e.kind === "flop"; chipsPerBb.value = headless ? Number(headless.chips_per_bb) || 100 : p.chips && p.format === "hu" ? p.chips : 10; turnNote.value = null; turnError.value = "";
     lastPayload = p; custom.value = { res: p.res, format: p.format }; override.value = p.overrides; board.value = [...p.board];
     if (p.profile) applyProfile(p.profile); else exploitOn.value = false;
@@ -838,7 +877,13 @@ async function openSaved(e: api.LibraryEntry): Promise<{ ok: boolean; error: str
     return { ok: true, error: "" };
   } catch (x) { return { ok: false, error: String((x as Error).message ?? x) }; }
 }
-defineExpose({ loadCustom, previewCustom, quickFlop, openSaved });
+/** Saves the solve on this screen to the library under `name` (the queue does this after each solve). */
+async function saveNamed(name: string): Promise<{ ok: boolean; error: string }> {
+  if (!lastPayload) return { ok: false, error: "Nothing to save." };
+  try { const e = await sapi.librarySaveTwo(name, { payload: lastPayload, locks: [], board: boardStr.value }); savedId.value = e.id; return { ok: true, error: "" }; }
+  catch (e) { return { ok: false, error: String((e as Error).message ?? e) }; }
+}
+defineExpose({ loadCustom, previewCustom, quickFlop, openSaved, saveNamed });
 const oopRangeEdit = ref(""), ipRangeEdit = ref("");
 const resetRanges = () => { oopRangeEdit.value = built.value.oopRange; ipRangeEdit.value = built.value.ipRange; };
 watch(() => [built.value.oopRange, built.value.ipRange], resetRanges, { immediate: true });
@@ -882,7 +927,7 @@ const leakSummary = computed(() => {
 // live reading; this tab's own stored solve is dropped when the next one starts, so it counts as free
 startMemoryWatch();
 const freeMb = computed(() => (memory.availMb ? memory.availMb + memory.heldGuidedMb : 0));
-watch(() => memory.released.guided, () => { step.value = "setup"; });
+
 // memory saver: park the normal solve on disk while the exploit solve runs, and keep only one solve
 // in memory while browsing. Turned on automatically when a normal solve won't fit comfortably.
 const lowMemory = computed(() => leakList.value.length > 0 && (forceSaver.value || (freeMb.value > 0 && memMb.value > freeMb.value * 0.6)));
@@ -897,7 +942,7 @@ const setupError = computed(() => {
 
 const boardStr = computed(() => board.value.map((c) => RANK_CHARS[c >> 2] + SUIT_CHARS[c & 3]).join(""));
 const threads = ref(4);
-api.cpuThreads().then((n) => (threads.value = n)).catch(() => {});
+sapi.cpuThreads().then((n) => (threads.value = n)).catch(() => {});
 
 const specCore = computed<api.StudySpec>(() => {
   const s = sizing.value;
@@ -916,7 +961,7 @@ const specCore = computed<api.StudySpec>(() => {
 const spec = computed<api.StudySpec>(() => ({ ...specCore.value, low_memory: lowMemory.value }));
 watch(specCore, async (sp) => {
   if (sp.board.length < 6) { memMb.value = 0; memLow.value = 0; return; }
-  try { [memMb.value, memLow.value] = await api.studyMemory(sp); error.value = ""; }
+  try { [memMb.value, memLow.value] = await sapi.studyMemory(sp); error.value = ""; }
   catch (e) { memMb.value = 0; memLow.value = 0; error.value = String(e); }
 }, { immediate: true, deep: true });
 
@@ -957,7 +1002,7 @@ const startSolve = async () => {
   timer = window.setInterval(async () => {
     now.value = Date.now();
     try {
-      const [ph, it, mx, ex] = await api.studyProgress();
+      const [ph, it, mx, ex] = await sapi.studyProgress();
       if (ph !== lastPhase) { lastPhase = ph; phaseStartedAt.value = Date.now(); }
       phase.value = ph; iter.value = it; maxIter.value = mx || 1; expl.value = ex > 1e5 || it === 0 ? 100 : ex;
     } catch { /* ignore */ }
@@ -965,11 +1010,11 @@ const startSolve = async () => {
   try {
     if (autoSizes.value && custom.value) {
       picked.value = null; picking.value = true;
-      try { picked.value = await api.studyPickSizes(spec.value, SIZES_TRIED, 2, freeMb.value ? freeMb.value * 0.85 : 0); }
+      try { picked.value = await sapi.studyPickSizes(spec.value, SIZES_TRIED, 2, freeMb.value ? freeMb.value * 0.85 : 0); }
       finally { picking.value = false; }
       phaseStartedAt.value = Date.now(); iter.value = 0; expl.value = 100;
     }
-    const s = await api.studySolve(spec.value);
+    const s = await sapi.studySolve(spec.value);
     window.clearInterval(timer);
     if (s.error) { error.value = s.error; step.value = "setup"; return; }
     summary.value = s;
@@ -985,7 +1030,7 @@ const startSolve = async () => {
     step.value = "setup";
   }
 };
-const cancel = () => api.studyCancel();
+const cancel = () => sapi.studyCancel();
 
 // ---------- results ----------
 const view = ref<"base" | "locked">("base");
@@ -1008,9 +1053,9 @@ const load = async () => {
   try {
     node.value = await nodeAt(view.value, history.value);
     compareNode.value = summary.value?.locked && compareOn.value
-      ? await api.studyNode(view.value === "locked" ? "base" : "locked", history.value)
+      ? await sapi.studyNode(view.value === "locked" ? "base" : "locked", history.value)
       : null;
-    turnNote.value = fromFile.value && node.value.board.length > 3 ? await api.studyTurnNote(history.value) : null;
+    turnNote.value = fromFile.value && node.value.board.length > 3 ? await sapi.studyTurnNote(history.value) : null;
     await refreshMyHand();
   } finally { busy.value = false; }
   if (!takeaway.value) takeaway.value = await suggestTakeaway();
@@ -1082,7 +1127,7 @@ watch(selectedCell, (c) => { if (c !== null && sideTab.value === "ranges") sideT
 const kbd = ref(-1);
 watch(node, () => { kbd.value = -1; reroll(); });
 function onKey(ev: KeyboardEvent) {
-  if (step.value !== "results" || busy.value || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+  if (!props.active || step.value !== "results" || busy.value || ev.ctrlKey || ev.metaKey || ev.altKey) return;
   const t = ev.target as HTMLElement | null;
   if (t && (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName))) return;
   const v = node.value; if (!v) return;
@@ -1153,7 +1198,7 @@ async function loadCard(id: number): Promise<CardRow> {
   if (fromFile.value && node.value?.board.length === 3) {
     // a library file keeps what the whole solve said about every turn card, so none has to be solved for this
     const key = history.value.join(",");
-    if (cardNotes?.key !== key) cardNotes = { key, notes: new Map((await api.studyCards(history.value)).map((c) => [c.id, c])) };
+    if (cardNotes?.key !== key) cardNotes = { key, notes: new Map((await sapi.studyCards(history.value)).map((c) => [c.id, c])) };
     const c = cardNotes.notes.get(id);
     if (c) return { actor: built.value.oopName, bet: c.bet, equity: [...c.equity] };
   }
@@ -1285,9 +1330,9 @@ const trackCell = async (i: number) => {
 async function refreshMyHand() {
   if (!myHand.value || !summary.value) { myView.value = null; myCompare.value = null; return; }
   try {
-    myView.value = await api.studyHand(view.value, history.value, heroIdx.value, myHand.value);
+    myView.value = await sapi.studyHand(view.value, history.value, heroIdx.value, myHand.value);
     myCompare.value = compareOn.value && summary.value.locked
-      ? await api.studyHand(view.value === "locked" ? "base" : "locked", history.value, heroIdx.value, myHand.value)
+      ? await sapi.studyHand(view.value === "locked" ? "base" : "locked", history.value, heroIdx.value, myHand.value)
       : null;
   } catch (e) { myHandError.value = String(e); }
 }
@@ -1295,7 +1340,7 @@ async function refreshMyHand() {
 // ---------- takeaway & notebook ----------
 async function suggestTakeaway(): Promise<string> {
   const hist = history.value;
-  let hv = await api.studyNode(view.value, hist);
+  let hv = await sapi.studyNode(view.value, hist);
   let path = hist;
   let facing = "";
   if (hv.kind === "player" && hv.player !== heroIdx.value) {
@@ -1304,7 +1349,7 @@ async function suggestTakeaway(): Promise<string> {
     const name = hv.actions[top];
     facing = name === "Check" ? " when checked to" : ` facing a ${/^All-in/.test(name) ? "shove" : "bet"} of ${fmt(hv.action_amounts[top])}`;
     path = [...hist, top];
-    hv = await api.studyNode(view.value, path);
+    hv = await sapi.studyNode(view.value, path);
   }
   if (hv.kind !== "player") return "";
   const words = (v: api.NodeView) => {
@@ -1316,10 +1361,10 @@ async function suggestTakeaway(): Promise<string> {
     return `bet ${pct(ag(v.action_freqs))} (strong hands ${pct(ag(v.buckets[0].freqs))}, weak hands ${pct(ag(v.buckets[2].freqs))})`;
   };
   const where = facing;
-  const base = view.value === "base" ? hv : await api.studyNode("base", path);
+  const base = view.value === "base" ? hv : await sapi.studyNode("base", path);
   let text = `${built.value.description} On ${boardText(hv.board)}${where}: game-theory play is to ${words(base)}.`;
   if (summary.value?.locked) {
-    const lv = view.value === "locked" ? hv : await api.studyNode("locked", path);
+    const lv = view.value === "locked" ? hv : await sapi.studyNode("locked", path);
     if (lv.kind === "player") text += ` Against ${leakSummary.value.toLowerCase()}: ${words(lv)}, worth about ${evGain.value >= 0 ? "+" : ""}${fmt(evGain.value)} a hand if the habit is that strong.`;
   }
   return text + " [Pontiac Solver solve]";
@@ -1372,11 +1417,9 @@ const downloadNotebook = () => {
 .res-col { min-height: 0; overflow-y: auto; padding-right: 0.25rem; }
 .res-right { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 1rem; padding-right: 0.25rem; }
 .res-right > .res-col { overflow: visible; flex-shrink: 0; padding-right: 0; }
-@media (min-width: 1500px) {
-  .res-grid { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); }
-  .res-right-2 { display: grid; grid-template-columns: 440px minmax(0, 1fr); overflow: hidden; padding-right: 0; }
-  .res-right-2 > .res-col { overflow-y: auto; height: 100%; padding-right: 0.25rem; }
-}
+.res-wide { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); }
+.res-right-2 { display: grid; grid-template-columns: 440px minmax(0, 1fr); overflow: hidden; padding-right: 0; }
+.res-right-2 > .res-col { overflow-y: auto; height: 100%; padding-right: 0.25rem; }
 .chip { @apply inline-flex items-center px-2 py-0.5 rounded-full border border-rule bg-surface font-bold hover:border-felt; }
 .tabs { @apply sticky top-0 z-10 flex flex-wrap gap-1 bg-paper pb-1 border-b border-rule; }
 .tabs > button { @apply px-3 py-1.5 rounded-t-lg text-sm font-bold text-muted border border-transparent hover:text-ink; }
