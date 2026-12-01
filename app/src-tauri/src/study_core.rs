@@ -584,6 +584,46 @@ fn build_game_bare(spec: &StudySpec) -> Result<PostFlopGame, String> {
     Ok(game)
 }
 
+/// One player's side of a range-against-range equity count.
+#[derive(Serialize, Default, Clone)]
+pub struct EquitySide {
+    /// chance to win at showdown over the whole range (ties count half), 0 to 1
+    pub equity: f64,
+    /// hands in the range that the board leaves possible
+    pub combos: f64,
+    /// every exact hand: name ("AhKd"), chart square, weight and chance to win
+    pub hands: Vec<Combo>,
+    /// (chance to win, weight) per hand, for the equity graph
+    pub curve: Vec<[f32; 2]>,
+}
+
+/// Range against range on a board of three to five cards: each side's chance to win at showdown
+/// with every later card counted. No solving and no betting: this is the plain equity count.
+pub fn equity_calc(range_a: &str, range_b: &str, board: &str) -> Result<[EquitySide; 2], String> {
+    let (flop, turn, river, state) = parse_board(board)?;
+    let a: Range = range_a.parse().map_err(|e: String| format!("First range: {e}"))?;
+    let b: Range = range_b.parse().map_err(|e: String| format!("Second range: {e}"))?;
+    let tree = ActionTree::new(TreeConfig { initial_state: state, starting_pot: 100, effective_stack: 100, ..Default::default() }).map_err(|e| e.to_string())?;
+    let mut game = PostFlopGame::with_config(CardConfig { range: [a, b], flop, turn, river }, tree)?;
+    game.back_to_root();
+    game.cache_normalized_weights();
+    let mut out = [EquitySide::default(), EquitySide::default()];
+    for p in 0..2 {
+        let w = game.normalized_weights(p).to_vec();
+        let eq = game.equity(p);
+        let total: f64 = w.iter().map(|&x| x as f64).sum();
+        if total <= 0.0 { return Err(format!("The {} range has no hand left on this board against the other range.", if p == 0 { "first" } else { "second" })); }
+        out[p].combos = game.weights(p).iter().map(|&x| x as f64).sum(); // the hands themselves; `w` also counts how many of the other side's hands each one can meet
+        out[p].equity = weighted_average_f(&eq, &w);
+        out[p].curve = eq.iter().zip(&w).filter(|(_, &x)| x > 0.0).map(|(&e, &x)| [e, x]).collect();
+        out[p].hands = game.private_cards(p).iter().enumerate().filter(|(h, _)| w[*h] > 0.0).map(|(h, &(c1, c2))| {
+            let (hi, lo) = if c1 >= c2 { (c1, c2) } else { (c2, c1) };
+            Combo { hand: format!("{}{}", card_to_string(hi).unwrap_or_default(), card_to_string(lo).unwrap_or_default()), cell: grid_index((c1, c2)), weight: w[h] as f64, freqs: vec![], equity: eq[h] as f64, ev: 0.0 }
+        }).collect();
+    }
+    Ok(out)
+}
+
 pub fn build_game(spec: &StudySpec) -> Result<PostFlopGame, String> {
     let mut game = build_game_bare(spec)?;
     apply_bunching(spec, &mut game)?;
@@ -745,10 +785,97 @@ pub fn apply_leak(strat: &mut [f32], actions: &[Action], n: usize, leak: &Leak, 
                     changed = true;
                 }
             }
+            // Not a habit but a simplification of one's own play: each hand drops the actions it
+            // takes less than `strength` of the time and plays the rest in proportion. At 0.5 and
+            // above that leaves one action a hand.
+            "round" => {
+                let na = actions.len();
+                let best = (0..na).max_by(|&a, &b| strat[g(a)].total_cmp(&strat[g(b)])).unwrap_or(0);
+                let mut kept = 0.0;
+                for a in 0..na { if a != best && strat[g(a)] < x && strat[g(a)] > 0.0 { strat[g(a)] = 0.0; changed = true; } kept += strat[g(a)]; }
+                if kept > 0.0 { for a in 0..na { strat[g(a)] /= kept; } }
+            }
             _ => {}
         }
     }
     changed
+}
+
+/// A bet or raise that the solve hardly uses, found by `rare_lines`.
+#[derive(Serialize, Clone, Debug)]
+pub struct RareLine {
+    /// the tree change that removes it, in the form `tree_edits` takes ("-X-B20")
+    pub edit: String,
+    /// the same line in words ("Check, Bet 20")
+    pub label: String,
+    pub player: usize,
+    pub street: String,
+    /// how often the action is taken when its decision is reached, over all cards, 0 to 1
+    pub used: f64,
+    /// how often its decision is reached at all, 0 to 1
+    pub reached: f64,
+}
+
+/// Every bet, raise and all-in the solved game takes less than `threshold` of the time at its
+/// decision, counted over every turn and river card. Removing them and solving again gives a
+/// strategy with fewer sizes to remember. An action below a removed one is not listed separately.
+pub fn rare_lines(base: &mut PostFlopGame, threshold: f64) -> Vec<RareLine> {
+    // per betting line (the cards do not matter to the tree): reach of the decision, use of each action
+    let mut seen: HashMap<Vec<String>, (f64, Vec<f64>, Vec<Action>, usize, usize)> = HashMap::new();
+    let mut stack: Vec<(Vec<usize>, Vec<String>, f64)> = vec![(vec![], vec![], 1.0)];
+    while let Some((hist, line, reach)) = stack.pop() {
+        base.apply_history(&hist);
+        if base.is_terminal_node() { continue; }
+        if base.is_chance_node() {
+            let cards: Vec<usize> = base.available_actions().iter().filter_map(|a| if let Action::Chance(c) = a { Some(*c as usize) } else { None }).collect();
+            for &c in &cards { let mut h = hist.clone(); h.push(c); stack.push((h, line.clone(), reach / cards.len() as f64)); }
+            continue;
+        }
+        let player = base.current_player();
+        let actions = base.available_actions();
+        let n = base.private_cards(player).len();
+        base.cache_normalized_weights();
+        let w = base.normalized_weights(player).to_vec();
+        let strat = base.strategy();
+        let total: f64 = w.iter().map(|&x| x as f64).sum();
+        let freq: Vec<f64> = (0..actions.len()).map(|a| if total > 0.0 { (0..n).map(|h| w[h] as f64 * strat[a * n + h] as f64).sum::<f64>() / total } else { 0.0 }).collect();
+        let e = seen.entry(line.clone()).or_insert_with(|| (0.0, vec![0.0; actions.len()], actions.clone(), player, base.current_board().len()));
+        e.0 += reach;
+        for a in 0..actions.len() { e.1[a] += reach * freq[a]; }
+        for a in 0..actions.len() {
+            let r = reach * freq[a];
+            if r < 1e-7 { continue; } // a branch nobody takes adds nothing to any count
+            let mut h = hist.clone(); h.push(a);
+            let mut l = line.clone(); l.push(line_code(&actions[a]));
+            stack.push((h, l, r));
+        }
+    }
+    base.back_to_root();
+    let mut out: Vec<(Vec<String>, RareLine)> = vec![];
+    for (line, (reach, used, actions, player, board_len)) in &seen {
+        if *reach <= 0.0 { continue; }
+        for (a, act) in actions.iter().enumerate() {
+            if !matches!(act, Action::Bet(_) | Action::Raise(_) | Action::AllIn(_)) { continue; }
+            let share = used[a] / reach;
+            if share >= threshold { continue; }
+            let mut full = line.clone(); full.push(line_code(act));
+            let words = |c: &str| match c.chars().next() { Some('F') => "Fold".to_string(), Some('X') => "Check".into(), Some('C') => "Call".into(), Some('B') => format!("Bet {}", &c[1..]), Some('R') => format!("Raise to {}", &c[1..]), _ => format!("All-in {}", &c[1..]) };
+            out.push((full.clone(), RareLine { edit: format!("-{}", full.join("-")), label: full.iter().map(|c| words(c)).collect::<Vec<_>>().join(", "), player: *player, street: street_name(*board_len).into(), used: share, reached: *reach }));
+        }
+    }
+    // shortest first, and drop any line that sits below another one being removed
+    out.sort_by(|a, b| a.0.len().cmp(&b.0.len()).then(a.0.cmp(&b.0)));
+    let mut kept: Vec<(Vec<String>, RareLine)> = vec![];
+    for (line, r) in out { if !kept.iter().any(|(k, _)| line.len() > k.len() && line[..k.len()] == k[..]) { kept.push((line, r)); } }
+    kept.into_iter().map(|(_, r)| r).collect()
+}
+
+impl StudyState {
+    /// The rarely used bets and raises of the normal solve on screen.
+    pub fn rare(&mut self, threshold: f64) -> Result<Vec<RareLine>, String> {
+        if self.lib.is_some() { return Err("A library file stores the flop only, so its lines cannot be counted. Solve the spot from Study a spot first.".into()); }
+        Ok(rare_lines(self.game(false)?, threshold.clamp(0.0, 0.5)))
+    }
 }
 
 /// Walk the solved baseline tree and compute lock targets for every node a leak touches.

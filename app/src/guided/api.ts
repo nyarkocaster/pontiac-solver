@@ -110,6 +110,15 @@ export const studyTurn = (history: number[], accuracyPct: number, maxSeconds: nu
 export const studyCards = (history: number[]) => call<CardNote[]>("study_cards", { history });
 export const studyTurnNote = (history: number[]) => call<TurnSolve | null>("study_turn_note", { history });
 
+// ---- simpler strategies
+export interface RareLine { edit: string; label: string; player: number; street: string; used: number; reached: number }
+/** The bets and raises the solve on screen takes less than `threshold` (0 to 1) of the time at their decision. */
+export const studyRareLines = (threshold: number) => call<RareLine[]>("study_rare_lines", { threshold });
+
+// ---- range against range, no solving
+export interface EquitySide { equity: number; combos: number; hands: Combo[]; curve: [number, number][] }
+export const equityCount = (rangeA: string, rangeB: string, board: string) => call<[EquitySide, EquitySide]>("equity_count", { rangeA, rangeB, board });
+
 // ---- result tabs
 type Fns = typeof import("./api");
 /** The same functions as this module, each addressed to one result tab's solve. */

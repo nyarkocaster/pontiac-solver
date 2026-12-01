@@ -61,7 +61,7 @@
           @click="store.navView = 'pushfold'"
         >
           <BoltIcon class="w-6 h-6" />
-          <span class="pl-3">Preflop</span>
+          <span class="pl-3">Tools</span>
         </button>
         <button
           :class="'flex relative w-32 items-center justify-center font-semibold transition-colors hover:bg-white/10 hover:text-white ' + (store.navView === 'about' ? 'nav-on text-white' : '')"

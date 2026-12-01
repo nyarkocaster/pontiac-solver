@@ -14,7 +14,7 @@
           class="h-full min-w-0" :class="[store.splitTab ? 'w-1/2' : 'w-full', store.splitTab && t.id === store.activeTab ? 'pane-key' : '']"
           @pointerdown.capture="takeKeys(t.id)"
         >
-          <GuidedStudy :ref="(el) => setPane(t.id, el)" :slot="t.id" :active="store.navView === 'guided' && t.id === store.activeTab" :narrow="!!store.splitTab" @new="store.navView = 'builder'" />
+          <GuidedStudy :ref="(el) => setPane(t.id, el)" :slot="t.id" :active="store.navView === 'guided' && t.id === store.activeTab" :narrow="!!store.splitTab" :open-new="openNew" @new="store.navView = 'builder'" />
         </div>
         <div v-if="!store.tabs.some((t) => t.ready)" class="w-full h-full"><GuidedStudy :slot="0" :active="false" @new="store.navView = 'builder'" /></div>
       </div>
@@ -107,6 +107,8 @@ async function inNewTab(title: string, fill: (p: Pane) => Promise<{ ok: boolean;
   void parkHidden();
   return r;
 }
+/** A result asks for a variant of its spot to be solved beside it (the simpler tree). */
+const openNew = (p: Parameters<Pane["loadCustom"]>[0], title: string) => inNewTab(title, (pane) => pane.loadCustom(p));
 const boardText = (b: number[]) => b.map((c) => { const x = cardStr(c); return (x[0] === "T" ? "10" : x[0]) + SUIT_SYMBOL[x[1]]; }).join(" ");
 // `saveAs`: also save the finished solve to the library under that name (the queue does this)
 const run2 = (p: Solve2, saveAs?: string) => inNewTab(`${p.res.description.replace(/\.$/, "")} · ${boardText(p.board)}`, async (pane) => {

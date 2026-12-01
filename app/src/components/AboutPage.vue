@@ -58,6 +58,8 @@
           <p>Each two-player solve opens in its own tab above the result, up to six. A tab keeps its place in the hand, its locks and its tracked hand. The ◫ button on a tab puts it beside the result on screen, to compare two boards or two versions of a spot; click in either result to give it the keyboard. Results that are not on screen wait on disk and come back when you return to them. Closing a tab drops the solve, so save it to the library first if you want it later.</p>
           <h2>Solving further</h2>
           <p><i>Solve further</i>, beside the accuracy figure, carries a solve on to a tighter accuracy from where it stopped. This also works after <i>Stop early</i>, which keeps the answer so far.</p>
+          <h2>Making it simpler to play</h2>
+          <p>The <i>Make it simpler to play</i> panel on Overview has two tools. <i>Fewer sizes</i> finds the bets and raises the solve hardly uses and solves the spot again without them, in a new tab. <i>Less mixing</i> has each of your hands drop the actions it rarely takes and shows what that gives up against an opponent who punishes it perfectly, which is the most it can cost.</p>
           <h2>Words used on the result</h2>
           <dl>
             <dt>Accurate to within x% of the pot</dt><dd>The most either player could still gain by changing strategy. The usual setting, 0.5%, is enough for study; lower it under Extras in step 5 for a closer answer.</dd>
@@ -90,12 +92,13 @@
         </section>
 
         <section id="preflop">
-          <h1>Before the flop</h1>
+          <h1>Tools: before the flop, and equity</h1>
           <ul>
             <li><b>Heads-up, push or fold</b>: the all-in and calling ranges for short stacks, for any stack, blinds and ante. Click a hand to see how close its decision is.</li>
             <li><b>Heads-up, limps and raises</b>: full heads-up play before the flop at short stacks. A line can be sent to <i>Study a spot</i> with both ranges filled in.</li>
             <li><b>3-handed, with prize money</b>: push or fold with three players, valuing chips by what they are worth in prizes.</li>
           </ul>
+          <p><b>Range against range</b>, on the same page, counts each side's chance to win for two ranges on a board of three to five cards, by kind of hand and hand by hand. Nothing is solved, so it answers at once.</p>
           <p>Ranges for other spots before the flop are starting points, not solved ranges. Replace them with your own where you have better ones.</p>
         </section>
 
@@ -154,7 +157,7 @@ import { ref } from "vue";
 
 const SECTIONS = [
   { id: "what", title: "What it does" }, { id: "first", title: "Your first solve" }, { id: "result", title: "Reading the result" },
-  { id: "exploit", title: "Habits and node locks" }, { id: "three", title: "Three players" }, { id: "preflop", title: "Before the flop" },
+  { id: "exploit", title: "Habits and node locks" }, { id: "three", title: "Three players" }, { id: "preflop", title: "Tools: preflop and equity" },
   { id: "hands", title: "Hands you played" }, { id: "library", title: "The library and sharing" }, { id: "memory", title: "Memory and speed" },
   { id: "keys", title: "Keyboard and display" }, { id: "headless", title: "Scripts and AI assistants" },
 ];

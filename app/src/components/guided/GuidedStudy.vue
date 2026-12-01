@@ -309,6 +309,12 @@
             <template v-if="Math.abs(evGain) < turnLockNoise"> That is inside what the two solves can tell apart (about {{ fmt(r1(turnLockNoise)) }}), so read it as no real change in value.</template>
             The flop comes from the file and stays as it was, so this shows how to answer the lock from the turn on, not how the flop would change.
           </p>
+          <p v-else-if="roundedAt" class="text-sm">
+            With each of your hands dropping the actions it takes less than {{ Math.round(roundedAt * 100) }}% of the time{{ roundedAt >= 0.5 ? " (one action a hand)" : "" }}, and the other player playing perfectly against that,
+            you win on average <b>{{ fmt(summary.locked_ev[heroIdx]) }}</b> of this {{ fmt(built.pot) }} pot against <b>{{ fmt(summary.base_ev[heroIdx]) }}</b> normally:
+            the simpler play costs <b :class="-evGain > 0.01 * built.pot ? 'text-danger' : 'text-felt'">{{ fmt(Math.max(0, -evGain)) }}</b> a hand at most.
+            That is the worst case: it takes an opponent who knows exactly how you simplified and changes their whole game to punish it.
+          </p>
           <p v-else class="text-sm">
             You win on average <b>{{ fmt(summary.base_ev[heroIdx]) }}</b> of this {{ fmt(built.pot) }} pot normally, and
             <b>{{ fmt(summary.locked_ev[heroIdx]) }}</b> {{ manualLocks.length ? "with the locks in place" : "against this player" }} —
@@ -404,6 +410,42 @@
                   <span v-for="(f, a) in b.freqs" :key="a" :style="{ width: f * 100 + '%', background: colors[a] }" :title="actionLabel(a) + ' ' + pct(f)"></span>
                 </div>
               </div>
+            </section>
+
+            <section v-if="!fromFile" class="panel">
+              <h3 class="font-bold">Make it simpler to play</h3>
+              <p class="hint mt-1">A solved strategy uses more bet sizes and more mixing than a person can carry to the table. These two tools show what can be dropped and what dropping it costs.</p>
+              <h4 class="font-bold text-sm mt-3">Fewer sizes</h4>
+              <div class="flex flex-wrap items-center gap-2 mt-1 text-sm">
+                <span>Find bets and raises used under</span>
+                <select v-model.number="rareAt" class="input !py-1 !w-20" aria-label="How rarely a bet or raise is used before it is listed"><option :value="0.02">2%</option><option :value="0.03">3%</option><option :value="0.05">5%</option><option :value="0.1">10%</option></select>
+                <span>of the time</span>
+                <button class="btn-quiet" :disabled="rareBusy" @click="findRare">{{ rareBusy ? "Counting…" : "Find them" }}</button>
+              </div>
+              <template v-if="rare">
+                <p v-if="!rare.length" class="text-sm mt-2">Every bet and raise in this tree is used at least {{ Math.round(rareAt * 100) }}% of the time at its decision. Nothing to drop.</p>
+                <template v-else>
+                  <p class="text-sm mt-2"><b>{{ rare.length }}</b> could go. "Used" is how often the action is taken when its decision comes up, over every turn and river card.</p>
+                  <ul class="mt-1 max-h-44 overflow-y-auto pr-1 text-sm">
+                    <li v-for="r in rare" :key="r.edit" class="flex items-baseline gap-2 border-t border-rule py-0.5">
+                      <span class="flex-1 min-w-0"><span class="text-muted"><span class="capitalize">{{ r.street }}</span>, {{ r.player === 0 ? built.oopName : built.ipName }}:</span> {{ rareLabel(r) }}</span>
+                      <span class="tabular-nums shrink-0">used {{ (r.used * 100).toFixed(1) }}%</span>
+                    </li>
+                  </ul>
+                  <div class="flex flex-wrap items-center gap-2 mt-2">
+                    <button class="btn-quiet" :disabled="!!simplerBusy" @click="solveSimpler">{{ simplerBusy || "Solve without them, in a new tab" }}</button>
+                    <span class="hint">Then put the two results side by side with ◫ to compare.</span>
+                  </div>
+                </template>
+              </template>
+              <p v-if="rareError" class="text-sm font-bold text-danger mt-1">{{ rareError }}</p>
+              <h4 class="font-bold text-sm mt-4">Less mixing</h4>
+              <div class="flex flex-wrap items-center gap-2 mt-1 text-sm">
+                <span>With each of my hands dropping actions it takes under</span>
+                <select v-model.number="roundAt" class="input !py-1 !w-44" aria-label="How rarely a hand takes an action before the action is dropped"><option :value="0.1">10% of the time</option><option :value="0.25">25% of the time</option><option :value="0.5">50% (one action a hand)</option></select>
+                <button class="btn-quiet" :disabled="relocking || furthering" @click="costOfRounding">{{ relocking && roundRunning ? `Solving… ${iter} of ${maxIter}` : "What does it cost?" }}</button>
+              </div>
+              <p class="hint mt-1">Your play is fixed that way at every decision and the other player is solved again against it. The answer shows above the tabs as a second strategy to switch to, with the value it gives up.</p>
             </section>
 
             <section class="panel">
@@ -590,7 +632,7 @@ const built = computed(() => custom.value?.res ?? scenario.value.build(seat.valu
 const emit = defineEmits<{ (e: "new"): void }>();
 // `slot`: which backend solve this screen shows. `active`: it is the result on screen that takes the
 // keyboard. `narrow`: it shares the window with another result, side by side.
-const props = withDefaults(defineProps<{ slot?: number; active?: boolean; narrow?: boolean }>(), { slot: 0, active: true, narrow: false });
+const props = withDefaults(defineProps<{ slot?: number; active?: boolean; narrow?: boolean; /** solves a spot in a new result tab (the simpler tree) */ openNew?: (p: Custom2, title: string) => Promise<{ ok: boolean; error: string }> }>(), { slot: 0, active: true, narrow: false, openNew: undefined });
 const sapi = api.apiFor(props.slot);
 const wideNow = ref(window.innerWidth >= 1500);
 const onResize = () => { wideNow.value = window.innerWidth >= 1500; };
@@ -631,7 +673,7 @@ async function previewCustom(p: Custom2): Promise<{ text: string; problem: strin
 /** Takes a spot from the spot builder and solves it. Resolves when the solve is over. */
 async function loadCustom(p: Custom2): Promise<{ ok: boolean; error: string }> {
   fromFile.value = false; chipsPerBb.value = p.chips && p.format === "hu" ? p.chips : 10; turnNote.value = null;
-  furtherNote.value = ""; furtherOpen.value = false; lastPayload = p; manualLocks.value = []; lockStale.value = false; habitOn.value = true; lockNote.value = ""; savedId.value = ""; lockRuns.value = [];
+  furtherNote.value = ""; furtherOpen.value = false; roundedAt.value = 0; rare.value = null; lastPayload = p; manualLocks.value = []; lockStale.value = false; habitOn.value = true; lockNote.value = ""; savedId.value = ""; lockRuns.value = [];
   custom.value = { res: p.res, format: p.format }; override.value = p.overrides; board.value = [...p.board];
   autoSizes.value = !!p.autoSizes; picked.value = null;
   if (p.profile) applyProfile(p.profile); else exploitOn.value = false;
@@ -695,7 +737,7 @@ const chartMode = ref<"strategy" | "ev" | "equity">("strategy");
 const manualLocks = ref<api.ManualLock[]>([]);
 const lockOpen = ref(false); const lockScope = ref<"all" | "cell">("all"); const lockPct = ref<number[]>([]);
 const lockStale = ref(false); const relocking = ref(false); const lockError = ref("");
-const lockedLabel = computed(() => (manualLocks.value.length && summary.value?.locked_nodes ? (habitInSolve.value && habitOn.value ? "Vs habit and your locks" : "With your locks") : "Vs " + leakSummary.value.toLowerCase()));
+const lockedLabel = computed(() => roundedAt.value ? "Your play, simplified" : (manualLocks.value.length && summary.value?.locked_nodes ? (habitInSolve.value && habitOn.value ? "Vs habit and your locks" : "With your locks") : "Vs " + leakSummary.value.toLowerCase()));
 const lockTotal = computed(() => lockPct.value.reduce((a, v) => a + (Number(v) || 0), 0));
 function fillLock() {
   const v = node.value; if (!v || v.kind !== "player") return;
@@ -714,6 +756,38 @@ function addLock() {
   manualLocks.value = [...manualLocks.value.filter((l) => !(l.history.join() === history.value.join() && l.cells.join() === (cell === null ? "" : String(cell)))),
     { history: [...history.value], cells: cell === null ? [] : [cell], freqs: lockPct.value.map((p) => (Number(p) || 0) / 100), label: `${where}: ${v.player === 0 ? built.value.oopName : built.value.ipName} with ${cell === null ? "every hand" : cellName(cell)}: ${what}` }];
   lockStale.value = true; savedId.value = ""; lockNote.value = "";
+}
+// ---- simpler strategies: fewer sizes (a smaller tree, solved in a new tab) and less mixing (priced by a lock solve)
+const rareAt = ref(0.03); const rare = ref<api.RareLine[] | null>(null); const rareBusy = ref(false); const rareError = ref(""); const simplerBusy = ref("");
+const rareLabel = (r: api.RareLine) => r.label.replace(/(Bet|Raise to|All-in) (\d+)/g, (_m, w: string, n: string) => `${w} ${fmt(Number(n))}`);
+async function findRare() {
+  rareBusy.value = true; rareError.value = ""; rare.value = null;
+  try { rare.value = await sapi.studyRareLines(rareAt.value); } catch (e) { rareError.value = String((e as Error).message ?? e).replace(/^"|"$/g, ""); }
+  finally { rareBusy.value = false; }
+}
+watch(rareAt, () => { rare.value = null; });
+async function solveSimpler() {
+  if (!lastPayload || !rare.value?.length) return;
+  const had = (lastPayload.overrides.tree_edits as string[] | undefined) ?? [];
+  // the sizes picked for this solve are kept as they are; only the listed lines go
+  const p: Custom2 = { ...lastPayload, autoSizes: false, profile: null, line: undefined, overrides: { ...lastPayload.overrides, ...(picked.value?.overrides ?? {}), tree_edits: [...had, ...rare.value.map((r) => r.edit)] } };
+  simplerBusy.value = "Solving the simpler tree…"; rareError.value = "";
+  const t = window.setInterval(async () => { try { const [, it, , ex] = await sapi.studyProgress(); simplerBusy.value = `Solving the simpler tree… step ${it}${ex < 1e5 && it ? `, within ${ex.toFixed(2)}%` : ""}`; } catch { /* keep the last reading */ } }, 600);
+  try { const r = await props.openNew?.(p, `Simpler: ${boardText(node.value?.board.slice(0, board.value.length) ?? [])} · ${built.value.description}`); if (r && !r.ok) rareError.value = r.error; }
+  catch (e) { rareError.value = String((e as Error).message ?? e); }
+  finally { window.clearInterval(t); simplerBusy.value = ""; }
+}
+const roundAt = ref(0.25); const roundedAt = ref(0); const roundRunning = ref(false);
+async function costOfRounding() {
+  relocking.value = true; roundRunning.value = true; lockError.value = ""; lockNote.value = ""; iter.value = 0;
+  const t = window.setInterval(async () => { try { const [, it, mx] = await sapi.studyProgress(); iter.value = it; maxIter.value = mx || 1; } catch { /* ignore */ } }, 500);
+  try {
+    const s = await sapi.studyRelock({ ...spec.value, leaks: [{ player: heroIdx.value, street: "all", effect: "round", strength: roundAt.value }], confidence: 1, freeze_rest: true }, []);
+    if (s.error) { lockError.value = s.error === "Solve cancelled" ? "Stopped. The normal solve is still here." : s.error; summary.value = { ...s, error: null }; view.value = "base"; roundedAt.value = 0; rareError.value = lockError.value; }
+    else { summary.value = s; roundedAt.value = roundAt.value; view.value = "locked"; compareOn.value = true; lockStale.value = manualLocks.value.length > 0; savedId.value = ""; }
+    await load();
+  } catch (e) { rareError.value = String((e as Error).message ?? e); }
+  finally { window.clearInterval(t); relocking.value = false; roundRunning.value = false; }
 }
 // ---- carry the normal solve on from where it stopped
 const furthering = ref(false); const furtherOpen = ref(false); const furtherPct = ref(0.1); const furtherNote = ref(""); const furtherBad = ref(false);
@@ -780,7 +854,7 @@ async function editLock(i: number) {
   lockPct.value = l.freqs.map((f) => Math.round(f * 100));
 }
 async function relockNow() {
-  relocking.value = true; lockError.value = ""; lockNote.value = ""; iter.value = 0;
+  relocking.value = true; lockError.value = ""; lockNote.value = ""; iter.value = 0; roundedAt.value = 0;
   const useHabit = habitInSolve.value && habitOn.value; const locks = activeLocks.value;
   const t = window.setInterval(async () => { try { const [, it, mx] = await sapi.studyProgress(); iter.value = it; maxIter.value = mx || 1; } catch { /* ignore */ } }, 500);
   try {

@@ -111,6 +111,8 @@ fn handle(mut req: tiny_http::Request, slots: Arc<Slots>, prog: Arc<StudyProgres
             let s = continue_any(&state, &spec, args["accuracyPct"].as_f64().unwrap_or(0.1) as f32, args["moreIters"].as_u64().unwrap_or(500) as u32, &prog)?;
             Ok(serde_json::to_value(s).unwrap())
         }
+        "equity_count" => Ok(serde_json::to_value(equity_calc(args["rangeA"].as_str().unwrap_or(""), args["rangeB"].as_str().unwrap_or(""), args["board"].as_str().unwrap_or(""))?).unwrap()),
+        "study_rare_lines" => Ok(serde_json::to_value(state.lock().unwrap().rare(args["threshold"].as_f64().unwrap_or(0.03))?).unwrap()),
         "slot_park" => { state.lock().unwrap().park()?; Ok(Value::Null) }
         "slot_drop" => { slots.drop_slot(slot.unwrap_or(0)); Ok(Value::Null) }
         "slots_status" => Ok(json!(slots.status())),

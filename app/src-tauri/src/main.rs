@@ -31,6 +31,8 @@ fn main() {
             study_node,
             study_relock,
             study_continue,
+            equity_count,
+            study_rare_lines,
             slot_park,
             slot_drop,
             slots_status,

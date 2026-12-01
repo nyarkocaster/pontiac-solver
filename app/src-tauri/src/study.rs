@@ -95,6 +95,14 @@ pub fn study_range_grid(range: String) -> Result<Vec<f32>, String> {
     range_grid(&range)
 }
 
+/// The bets and raises the solve on screen takes less than `threshold` of the time.
+#[tauri::command(async)]
+pub fn study_rare_lines(state: tauri::State<Slots>, slot: Option<u32>, threshold: f64) -> Result<Vec<RareLine>, String> { state.get(slot).lock().unwrap().rare(threshold) }
+
+/// Range against range on a board: each side's chance to win, hand by hand. No solving.
+#[tauri::command(async)]
+pub fn equity_count(range_a: String, range_b: String, board: String) -> Result<[EquitySide; 2], String> { equity_calc(&range_a, &range_b, &board) }
+
 /// Solve again with hand-made locks, keeping the normal solve already done.
 #[tauri::command(async)]
 pub fn study_relock(state: tauri::State<Slots>, slot: Option<u32>, prog: tauri::State<Arc<StudyProgress>>, spec: StudySpec, locks: Vec<ManualLock>) -> Result<StudySummary, String> {
