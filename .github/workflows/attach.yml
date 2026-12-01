@@ -1,0 +1,48 @@
+# Attaches the files one release-workflow run already built to an existing release.
+# For the case where one platform's build cannot run (for example no macOS machine is free) and the
+# release should not wait for it: the release workflow publishes only when every platform has built.
+# Start it by hand with the run's number and the release's tag. When the missing platform builds later,
+# re-running the release workflow's failed job publishes the full set over this one.
+name: attach
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Number of the release-workflow run whose files to attach"
+        required: true
+      tag:
+        description: "Tag of the release to attach them to, for example v0.14.0"
+        required: true
+      missing:
+        description: "What is not included yet, shown at the top of the notes (leave empty for nothing)"
+        required: false
+        default: ""
+permissions:
+  contents: write
+  actions: read
+jobs:
+  attach:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: out
+          merge-multiple: true
+      - name: Checksums and notes
+        env:
+          MISSING: ${{ inputs.missing }}
+        run: |
+          cd out && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt && cd ..
+          if [ -n "$MISSING" ]; then printf '**%s**\n\n' "$MISSING" > notes.md; else : > notes.md; fi
+          cat docs/RELEASE_NOTES.md >> notes.md
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag }}
+          files: out/*
+          body_path: notes.md
+          draft: false
