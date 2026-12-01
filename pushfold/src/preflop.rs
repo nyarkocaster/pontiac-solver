@@ -319,7 +319,7 @@ pub struct PassLine { pub path: String, pub freq: f64, pub share_before: f64, pu
     /// with pinned totals: each player's total as valued minus the flop solves' own, as a fraction of the pot (button first), before pinning
     #[serde(default)] pub side_gap: [f64; 2],
     /// for a rarely taken line whose values are averaged over rounds: the button's share from this round's flop solves, the share actually used, and how many rounds are in the average, and the share the earlier rounds' values give on this round's ranges
-    #[serde(default)] pub averaged: Option<[f64; 4]>,
+    #[serde(default, deserialize_with = "four_numbers")] pub averaged: Option<[f64; 4]>,
     /// the button's share the next preflop solve uses for this line, over the ranges the flops were solved with
     #[serde(default)] pub used: Option<f64>,
     /// with a relative floor, per player (button first): the presence of the line's most present hand before rescaling, the floor after rescaling, and how many of the 169 hands were lifted to it
@@ -382,6 +382,12 @@ impl Default for AccurateOpts { fn default() -> Self { AccurateOpts { step: Step
 
 /// Have the button's totals stopped moving? True when, over the last three rounds (four readings),
 /// no total's highest and lowest reading differ by `points` or more.
+/// Reads the four `averaged` numbers, taking a missing one (written as null by builds up to
+/// d05b0cd when a line had no earlier rounds) as the first, so an older .resume file still loads.
+fn four_numbers<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<[f64; 4]>, D::Error> {
+    let v: Option<Vec<Option<f64>>> = serde::Deserialize::deserialize(d)?;
+    Ok(v.and_then(|v| if v.len() == 4 { let first = v[0].unwrap_or(0.0); Some([0, 1, 2, 3].map(|i| v[i].unwrap_or(first))) } else { None }))
+}
 pub fn settled(history: &[PassInfo], points: f64) -> bool {
     if history.len() < 4 { return false; }
     let last = &history[history.len() - 4..];
@@ -521,7 +527,7 @@ pub fn solve_accurate_opts(spec: &PreSpec, passes: usize, min_freq: f64, eval: &
                 let prior = old.map(|o| fitted(o)).unwrap_or(f64::NAN);
                 if let Some(old) = old { for p in 0..2 { for i in 0..N { if old[p][i].is_finite() && entry[p][i].is_finite() { entry[p][i] = (1.0 - w) * old[p][i] + w * entry[p][i]; } } } }
                 thin_rounds.insert(l.leaf, n);
-                averaged = Some([raw, fitted(&entry), n as f64, prior]);
+                averaged = Some([raw, fitted(&entry), n as f64, if prior.is_finite() { prior } else { raw }]);
             } else { thin_rounds.remove(&l.leaf); }
             { let last = lines.last_mut().unwrap(); last.averaged = averaged; last.used = Some(fitted(&entry)); if opts.relative_floor { last.share_solved = (raw_fit * 1e4).round() / 1e4; last.rescaled = Some([0usize, 1].map(|p| { let m = l.reach[p].iter().cloned().fold(0.0f64, f64::max); let lifted = if m > 1e-12 { let f = line_floor(&l.reach[p].iter().map(|x| x / m).collect::<Vec<_>>(), opts.floor, opts.floor_share); [m, f, (0..N).filter(|&i| l.reach[p][i] / m < f).count() as f64] } else { [0.0, 1.0, N as f64] }; lifted })); } }
             solved.insert(l.leaf, entry);
