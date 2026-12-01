@@ -1,0 +1,33 @@
+import asyncio
+from playwright.async_api import async_playwright
+async def main():
+    async with async_playwright() as p:
+        b = await p.chromium.launch(executable_path="/usr/bin/google-chrome", args=["--no-sandbox"])
+        pg = await b.new_page(viewport={"width": 1920, "height": 1080}); errs=[]
+        pg.on("pageerror", lambda e: errs.append(str(e)))
+        await pg.goto("http://127.0.0.1:5173/"); await pg.wait_for_timeout(1500)
+        await pg.get_by_role("button", name="Tournament").click(); await pg.get_by_role("button", name="Heads-up").click(); await pg.wait_for_timeout(600)
+        await pg.get_by_label("Turn bets").fill("33%, 66%, 125%"); await pg.get_by_label("River bets").fill("33%, 75%, 150%")
+        await pg.get_by_role("button", name="Clear", exact=True).click()
+        for c in ["K♠", "7♥", "2♦", "9♣"]: await pg.get_by_role("button", name=c, exact=True).click()
+        await pg.wait_for_timeout(2000); await pg.get_by_role("button", name="Solve this spot").click()
+        await pg.wait_for_function("() => [...document.querySelectorAll('button.action-row')].some(e => e.offsetParent !== null)", timeout=400000); await pg.wait_for_timeout(1200)
+        vis = lambda sel: pg.locator(sel + ":visible")
+        await pg.locator("select[aria-label^='How rarely a bet or raise']:visible").select_option("0.05")
+        await pg.get_by_role("button", name="Find them").click(); await pg.wait_for_selector("text=could go", timeout=60000); await pg.wait_for_timeout(300)
+        rows = await pg.locator("section.panel:visible ul.max-h-44 li").all_inner_texts(); print("rare lines:", len(rows), "| first three:", [" ".join(r.split()) for r in rows[:3]])
+        ev0 = " ".join((await pg.locator("p.text-xs.text-muted:visible").first.inner_text()).split())
+        await pg.get_by_role("button", name="Solve without them, in a new tab").click()
+        await pg.wait_for_function("() => document.querySelectorAll('.tabstrip .rtab').length === 2", timeout=400000); await pg.wait_for_timeout(1500)
+        print("tabs:", await pg.locator(".tabstrip .rtab-name").all_inner_texts())
+        acts = lambda: pg.evaluate("() => [...document.querySelectorAll('button.action-row')].filter(e => e.offsetParent !== null).map(e => e.innerText.replace(/\\s+/g,' '))")
+        print("simpler tab, first decision:", await acts())
+        await pg.locator(".tabstrip .rtab-name").first.click(); await pg.wait_for_timeout(1200)
+        print("original tab, first decision:", await acts())
+        await pg.locator("select[aria-label^='How rarely a hand takes']:visible").select_option("0.25")
+        await pg.get_by_role("button", name="What does it cost?").click()
+        await pg.wait_for_selector("text=the simpler play costs", timeout=300000); await pg.wait_for_timeout(1000)
+        print("rounding:", " ".join((await pg.locator("p", has_text="the simpler play costs").first.inner_text()).split()))
+        print("switch:", await pg.locator("div.seg[aria-label='Which strategy to show']:visible button").all_inner_texts())
+        await pg.screenshot(path="/tmp/x_simpler.png"); print(errs[:3]); await b.close()
+asyncio.run(main())

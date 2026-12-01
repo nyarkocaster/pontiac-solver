@@ -1,0 +1,46 @@
+import asyncio, sys
+from playwright.async_api import async_playwright
+async def main():
+    async with async_playwright() as p:
+        b = await p.chromium.launch(executable_path="/usr/bin/google-chrome", args=["--no-sandbox"])
+        pg = await b.new_page(viewport={"width": 1600, "height": 900}); errs=[]
+        pg.on("pageerror", lambda e: errs.append(str(e)))
+        await pg.goto("http://127.0.0.1:5173/"); await pg.wait_for_timeout(1500)
+        if len(sys.argv) > 1 and sys.argv[1] == "slow":
+            await pg.get_by_role("button", name="Raise and one call").click(); await pg.wait_for_timeout(6000)
+            t = await pg.inner_text("aside")
+            print("warning shown:", "bigger than the free memory" in t)
+            btn = pg.get_by_role("button", name="Solve this spot"); print("solve disabled before tick:", await btn.is_disabled())
+            await pg.get_by_label("Solve anyway; it may take a long time").check(); await pg.wait_for_timeout(300)
+            print("solve enabled after tick:", not await btn.is_disabled())
+            await pg.screenshot(path="/tmp/t_slow.png"); print(errs[:3]); await b.close(); return
+        await pg.get_by_role("button", name="Raise, two callers").click(); await pg.wait_for_timeout(800)
+        await pg.get_by_role("button", name="Clear", exact=True).click()
+        for c in ["K♠", "7♥", "2♦", "9♣", "4♠"]: await pg.get_by_role("button", name=c, exact=True).click()
+        await pg.wait_for_timeout(2500)
+        await pg.get_by_role("button", name="Solve this spot").click()
+        await pg.wait_for_selector("text=to act", timeout=400000); await pg.wait_for_timeout(1500)
+        r = await pg.evaluate("() => { const e=[...document.querySelectorAll('.bg-paper.h-full')].find(x => x.offsetParent !== null); return [e.scrollHeight, e.clientHeight, e.scrollWidth, e.clientWidth]; }")
+        print("three-player result container", r)
+        await pg.screenshot(path="/tmp/t_three.png")
+        tiles = pg.locator("nav.action-bar button.tile")
+        acts = pg.locator("button", has_text="Check").first
+        h0 = await pg.locator("h2.font-display:visible").first.inner_text()
+        await acts.click(); await pg.wait_for_timeout(1000)
+        h1 = await pg.locator("h2.font-display:visible").first.inner_text()
+        await tiles.nth(1).click(); await pg.wait_for_timeout(1000)
+        h2 = await pg.locator("h2.font-display:visible").first.inner_text()
+        print("three-player tile click:", h0.split("\n")[0], "|", h1.split("\n")[0], "|", h2.split("\n")[0])
+        await pg.locator("summary", has_text="node lock").click(); await pg.wait_for_timeout(400)
+        inputs = pg.locator("details input[type=number]:visible"); n = await inputs.count()
+        for i in range(n): await inputs.nth(i).fill("100" if i == n - 1 else "0")
+        await pg.get_by_role("button", name="Add this lock").click(); await pg.wait_for_timeout(300)
+        await pg.get_by_role("button", name="Solve again with 1 lock").click()
+        await pg.wait_for_selector("button:has-text('With your locks')", timeout=300000); await pg.wait_for_timeout(1200)
+        print("three-player locked solve on screen: True")
+        await pg.locator("details ul input[type=checkbox]").first.click(); await pg.wait_for_timeout(2000)
+        t = await pg.inner_text("body")
+        print("unticked: back to normal:", "the normal solve is back on screen" in t, "| toggle gone:", await pg.locator("button", has_text="With your locks").count() == 0, "| lock still listed:", await pg.locator("details ul li").count(), "| error text:", "add a lock first" in t)
+        await pg.screenshot(path="/tmp/t_three_unlock.png")
+        print(errs[:3]); await b.close()
+asyncio.run(main())

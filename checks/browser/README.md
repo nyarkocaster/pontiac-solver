@@ -1,0 +1,29 @@
+# Browser and backend walk-throughs
+
+Scripts used while building 0.14.0 to check the app end to end. They are not part of the test
+suite (`tests/`), because they need a browser and take minutes.
+
+## Running them
+
+1. Build and start the development server, which serves the app's commands over HTTP on port 8765:
+   `cd checks && cargo build --release --bin devserver && PONTIAC_LIBRARY=/tmp/pontiac-lib target/release/devserver`
+2. Start the front end: `cd app && npx vite --port 5173`
+3. Run a script with Python and Playwright (`pip install playwright`), using an installed Chrome
+   (the scripts expect `/usr/bin/google-chrome`).
+
+Do not edit files under `app/src` while a script runs: the page reloads and the run is lost.
+Set `PONTIAC_FAKE_FREE_MB` before starting the server to pretend a given amount of memory is free.
+
+| Script | What it walks through |
+|---|---|
+| `ui15.py W H` | Setup screen, painting a range, a flop solve, step click, node locks on and off, tabs on the result, pro mode, About, Library, Tools; reports whether any page scrolls |
+| `ui16.py [slow]` | Three-player river solve and lock switch; with `slow`, the low-memory warning |
+| `ui17.py` | Three-player habit switch with and without locks |
+| `ui18.py` | Saved ranges, remembered setup, turn start, copy a range, the roll |
+| `ui19.py` | Result tabs, putting aside on disk, side by side, solve further |
+| `ui20.py` | The queue |
+| `ui21.py` | Picture of the chart |
+| `ui22.py` | Fewer sizes and less mixing |
+| `ui23.py` | Three-player tabs, side by side, solve further, less mixing |
+| `cont.py` | Backend only: a continued solve against one solved straight through |
+| `simp.py` | Backend only: rare lines, the simpler tree, the cost of rounding |
