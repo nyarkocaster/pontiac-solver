@@ -34,8 +34,9 @@ async def main():
         print("after solving further:", " ".join((await how.locator("p[role=status]").last.inner_text()).split()))
         await pg.locator("button.chip:visible", has_text="all hands here").click(); await pg.wait_for_timeout(400)
         print("copied range:", (await pg.evaluate("navigator.clipboard.readText()"))[:70], "|", await pg.locator("span[role=status].text-felt:visible").first.inner_text())
-        await pg.get_by_role("button", name="What does it cost?").click()
-        await pg.wait_for_selector("text=it costs you", timeout=300000); await pg.wait_for_timeout(800)
+        await pg.locator("[role=tab]:visible", has_text="Simplify").first.click(); await pg.wait_for_timeout(300)
+        await pg.get_by_role("button", name="Solve it and show the cost").click()
+        await pg.wait_for_selector("div[role=status]:visible >> text=/It costs/", timeout=300000); await pg.wait_for_timeout(800)
         print("less mixing:", " ".join((await pg.locator("p", has_text="it costs you").first.inner_text()).split())[-230:])
         print("switch:", await pg.locator("div.seg[aria-label='Which strategy to show']:visible button").all_inner_texts())
         # a two-player result beside a three-player one

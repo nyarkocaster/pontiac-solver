@@ -874,7 +874,7 @@ impl StudyState {
     /// The rarely used bets and raises of the normal solve on screen.
     pub fn rare(&mut self, threshold: f64) -> Result<Vec<RareLine>, String> {
         if self.lib.is_some() { return Err("A library file stores the flop only, so its lines cannot be counted. Solve the spot from Study a spot first.".into()); }
-        Ok(rare_lines(self.game(false)?, threshold.clamp(0.0, 0.5)))
+        Ok(rare_lines(self.game(false)?, threshold.clamp(0.0, 0.99)))
     }
 }
 

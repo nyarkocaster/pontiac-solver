@@ -4,7 +4,7 @@ from playwright.async_api import async_playwright
 # for a visible sign that it is working (a status line, the bar under the menu, a progress bar). Prints each kind of
 # call with its longest wait and how much of that wait showed a sign; any wait over 0.4 s with none is a fault.
 # A two-player and a three-player tournament spot are solved and walked through, so it takes about two minutes.
-SPY = """() => { const log = (window.__calls = []); const quiet = /progress|memory|status|estimate|preview/; const real = window.fetch;
+SPY = """() => { const log = (window.__calls = []); const quiet = /progress|memory_status|cancel/; const real = window.fetch;
   const sign = () => [...document.querySelectorAll('[role=status],[role=progressbar],.busy-bar,[aria-busy=true]')].some(e => e.offsetParent !== null || e.classList.contains('busy-bar') && getComputedStyle(e).opacity !== '0');
   window.fetch = async (u, o) => { const cmd = String(u).split('/').pop(); if (!String(u).includes(':8765') || quiet.test(cmd)) return real(u, o);
     const rec = { cmd, t0: performance.now(), ms: 0, ticks: 0, shown: 0 }; log.push(rec);

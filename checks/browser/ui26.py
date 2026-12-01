@@ -18,8 +18,9 @@ async def main():
         tabs = lambda: pg.locator(".tabstrip .rtab-name").all_inner_texts()
         slot = lambda: call("mw_status")
         print("tabs:", await tabs(), "| slots:", slot())
+        await pg.locator("[role=tab]:visible", has_text="Simplify").first.click(); await pg.wait_for_timeout(300)
         panel = pg.locator("div.panel:visible", has=pg.get_by_role("heading", name="Make it simpler to play"))
-        await panel.locator("select").first.select_option("0.1")
+        await panel.locator("input[type=number]").first.fill("10")
         await panel.get_by_role("button", name="Find them").click()
         await panel.locator("text=/could go|Nothing to drop/").first.wait_for(timeout=300000)
         rows = await panel.locator("ul li").all_inner_texts(); print("found at 10%:", len(rows)); [print("   ", " ".join(r.split())) for r in rows[:8]]
@@ -29,7 +30,7 @@ async def main():
         print("tabs:", [t[:40] for t in await tabs()], "| slots:", slot())
         panel = pg.locator("div.panel:visible", has=pg.get_by_role("heading", name="Make it simpler to play"))
         print("note on the simpler result:", " ".join((await panel.locator("p.fact").first.inner_text()).split()))
-        await panel.locator("select").first.select_option("0.1"); await panel.get_by_role("button", name="Find them").click()
+        await panel.locator("input[type=number]").first.fill("10"); await panel.get_by_role("button", name="Find them").click()
         await panel.locator("text=/could go|Nothing to drop/").first.wait_for(timeout=300000)
         rows2 = await panel.locator("ul li").all_inner_texts(); print("found on the simpler tree at 10%:", len(rows2)); [print("   ", " ".join(r.split())) for r in rows2[:4]]
         same = set(" ".join(r.split()).rsplit(" used", 1)[0] for r in rows) & set(" ".join(r.split()).rsplit(" used", 1)[0] for r in rows2); print("lines listed in both (should be none):", sorted(same))

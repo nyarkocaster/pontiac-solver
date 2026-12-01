@@ -11,7 +11,7 @@
       <!-- ================= RESULTS: laid out like the two-player result; the page never scrolls, each column scrolls on its own ================= -->
       <div v-if="step === 'results' && node && summary" class="flex-1 min-h-0 flex flex-col">
         <div class="shrink-0 flex items-center gap-3">
-          <button class="btn-quiet shrink-0" @click="newSpot">New spot</button>
+          <button v-if="!narrow" class="btn-quiet shrink-0" @click="newSpot">New spot</button>
           <div class="flex-1 min-w-0 flex items-center justify-between gap-4">
             <div class="min-w-0">
               <h1 class="font-display font-extrabold text-lg leading-tight truncate" :title="spotTitle">{{ spotTitle }}</h1>
@@ -159,7 +159,7 @@
                     </span>
                   </button>
                 </div>
-                <p class="hint mt-2">Keyboard: press a number to take that action, or use the up and down arrows and Enter. The left arrow or Backspace goes back one step; Home goes to the start.</p>
+                <p class="text-xs text-muted mt-2" title="Press a number to take that action, or use the up and down arrows and Enter. The left arrow or Backspace goes back one step; Home goes to the start.">Keys: 1–9 take an action · ↑ ↓ Enter · ← back · Home</p>
               <details class="mt-3 rounded-lg border border-rule px-3 py-2" :open="lockOpen" @toggle="lockOpen = ($event.target as HTMLDetailsElement).open">
                 <summary class="cursor-pointer text-sm font-bold">Change how {{ players[node.player].name }} plays here (node lock){{ manualLocks.length ? ` · ${manualLocks.length} set` : "" }}</summary>
                 <div v-if="lockOpen" class="mt-2 text-sm">
@@ -209,6 +209,14 @@
                 </div>
               </details>
               </div>
+                <div v-if="node.kind === 'player' && selected !== null" class="panel text-sm mt-3" aria-label="The hand picked in the chart">
+                  <h3 class="font-bold">{{ cellName(selected) }}</h3>
+                <SuitBreakdown :combos="cellCombos" :actions="node.actions.map((x) => actionText(x))" :colors="colors" :fmt-ev="money1" :show-ev="node.has_ev" />
+                <p v-if="node.player === heroSolved && cellCombos.length" class="mt-2 text-xs"><span class="font-bold">Track a hand:</span> <button v-for="c in cellCombos.slice(0, 12)" :key="c.hand" class="chip ml-1 mt-1" :class="c.hand === myHand ? '!border-mine' : ''" @click="trackNamed(c.hand)">{{ c.hand }}</button></p>
+                </div>
+                <div v-else-if="node.kind === 'player'" class="panel mt-3 text-sm text-muted">
+                  <b class="text-ink">One hand, suit by suit.</b> Click any square in the chart: that hand opens here with what each suit combination does and what it is worth. Squares with a dot play their suits differently.
+                </div>
             </div>
 
             <!-- right: everything else, one tab at a time -->
@@ -229,7 +237,7 @@
             <div v-for="(p, i) in players" :key="i" class="rounded-lg border px-3 py-2" :class="node.kind === 'player' && node.player === i ? 'border-felt bg-felt-light' : 'border-rule'">
               <div class="flex items-center justify-between gap-2">
                 <span class="font-bold truncate">{{ p.name }}</span>
-                <span v-if="i === heroSolved" class="text-xs font-bold bg-mine-light border border-mine rounded px-1">you</span>
+                <span v-if="i === heroSolved && players[i].name.startsWith('You')" class="text-xs font-bold bg-mine-light border border-mine rounded px-1">you</span>
               </div>
               <div v-if="node.folded[i]" class="text-sm text-muted">Folded</div>
               <div v-else class="text-sm tabular-nums">
@@ -287,11 +295,6 @@
               </div>
               <p v-else class="hint mt-2">Type one of {{ players[heroSolved].name === "You" || players[heroSolved].name.startsWith("You ") ? "your" : players[heroSolved].name + "'s" }} hands to follow it through every step: what it does at each decision, how often it wins and what it is worth.</p>
             </div>
-                <div v-if="node.kind === 'player' && selected !== null" class="panel text-sm">
-                  <h3 class="font-bold">{{ cellName(selected) }}</h3>
-                <SuitBreakdown :combos="cellCombos" :actions="node.actions.map((x) => actionText(x))" :colors="colors" :fmt-ev="money1" :show-ev="node.has_ev" />
-                <p v-if="node.player === heroSolved && cellCombos.length" class="mt-2 text-xs"><span class="font-bold">Track a hand:</span> <button v-for="c in cellCombos.slice(0, 12)" :key="c.hand" class="chip ml-1 mt-1" :class="c.hand === myHand ? '!border-mine' : ''" @click="trackNamed(c.hand)">{{ c.hand }}</button></p>
-                </div>
                 <div v-if="node.kind === 'player' && notes.length" class="panel">
                   <h3 class="font-bold">Coach notes</h3>
                   <ul class="mt-2 space-y-1.5 text-sm">
@@ -324,6 +327,8 @@
                 <template v-else>The greyed-out cards were not solved; pick the same rank in another suit, which plays almost the same unless it changes a flush.</template>
               </p>
             </div>
+              </div>
+              <div v-show="sideTab === 'tools'" class="space-y-3 mt-3">
             <div class="panel text-sm">
               <h3 class="font-bold">Make it simpler to play</h3>
               <p class="hint mt-1">A solved strategy uses more bet sizes and more mixing than a person can carry to the table. These two tools show what can be dropped and what dropping it costs.</p>
@@ -331,10 +336,11 @@
               <p v-if="removedLines.length" class="hint fact mt-1">This result is already solved without {{ removedLines.length }} rarely used {{ removedLines.length === 1 ? "bet or raise" : "bets and raises" }}. Anything found now is dropped as well.</p>
               <div class="flex flex-wrap items-center gap-2 mt-1">
                 <span>Find bets and raises used under</span>
-                <select v-model.number="rareAt" class="input !py-1 !w-20" aria-label="How rarely a bet or raise is used before it is listed"><option :value="0.02">2%</option><option :value="0.03">3%</option><option :value="0.05">5%</option><option :value="0.1">10%</option></select>
+                <span class="inline-flex items-center gap-1"><input v-model.number="rarePct" type="number" min="1" max="95" step="1" class="input !py-1 !w-16 text-right" aria-label="How rarely a bet or raise is used before it is listed, in percent" list="rare-usual" />%</span><datalist id="rare-usual"><option value="2"></option><option value="3"></option><option value="5"></option><option value="10"></option><option value="25"></option></datalist>
                 <span>of the time</span>
                 <button class="btn-quiet" :disabled="rareBusy" @click="findRare">{{ rareBusy ? "Counting…" : "Find them" }}</button>
               </div>
+              <p v-if="rarePct > 10" class="text-sm mt-1 rounded border border-mine bg-mine-light px-2 py-1">Over 10% these are sizes the solve leans on, not leftovers. Dropping them is a fair question to ask ("what if this size is never used?"), and the cost shown after solving again is the answer; expect the strategy to change, not just get tidier.</p>
               <template v-if="rare">
                 <p v-if="!rare.length" class="mt-2">Every bet and raise in this tree is used at least {{ Math.round(rareAt * 100) }}% of the time at its decision. Nothing to drop.</p>
                 <template v-else>
@@ -356,10 +362,17 @@
               <h4 class="font-bold mt-4">Less mixing</h4>
               <div class="flex flex-wrap items-center gap-2 mt-1">
                 <span>With each of {{ players[heroSolved].name === "You" || players[heroSolved].name.startsWith("You ") ? "my" : players[heroSolved].name + "'s" }} hands dropping actions it takes under</span>
-                <select v-model.number="roundAt" class="input !py-1 !w-44" aria-label="How rarely a hand takes an action before the action is dropped"><option :value="0.1">10% of the time</option><option :value="0.25">25% of the time</option><option :value="0.5">50% (one action a hand)</option></select>
-                <button class="btn-quiet" :disabled="relocking || furthering" @click="costOfRounding">{{ relocking && roundRunning ? `Solving… step ${progress[1]}` : "What does it cost?" }}</button>
+                <span class="inline-flex items-center gap-1"><input v-model.number="roundPct" type="number" min="1" max="50" step="1" class="input !py-1 !w-16 text-right" aria-label="How rarely a hand takes an action before the action is dropped, in percent" list="round-usual" />% of the time</span><datalist id="round-usual"><option value="10"></option><option value="25"></option><option value="50"></option></datalist>
+                <button class="btn-quiet" :disabled="relocking || furthering" @click="costOfRounding">{{ relocking && roundRunning ? `Solving… step ${progress[1]}` : "Solve it and show the cost" }}</button>
               </div>
-              <p class="hint mt-1">That player's play is fixed that way at every decision and the other two are solved again against it. The answer shows as a second strategy to switch to at the top.</p>
+              <div v-if="roundCost" class="mt-2 rounded-lg border border-felt bg-felt-light p-3 text-sm" role="status">
+                <p class="font-bold text-base">{{ roundCost.loss > 0 ? `It costs ${money1(roundCost.loss)} a hand, ${roundCost.pct.toFixed(1)}% of the pot.` : "It costs nothing that can be measured." }}</p>
+                <p class="mt-0.5">{{ roundCost.pct < 0.5 ? "Next to nothing: play it the simpler way." : roundCost.pct < 2 ? "A small price for a strategy that is easier to carry out." : roundCost.pct < 5 ? "A real price: worth it only if the mixing cannot be managed at the table." : "Expensive: the mixing is doing real work here." }}</p>
+                <p class="mt-1.5">Average result: <b>{{ money1(roundCost.simple) }}</b> simplified, <b>{{ money1(roundCost.solved) }}</b> as solved, with the other two solved again against the change. Actions a hand took under {{ Math.round(roundedAt * 100) }}% of the time were dropped.</p>
+                <p v-if="roundCost.changed !== null" class="mt-1.5">At the decision on screen, <b>{{ roundCost.changed }}</b> of {{ roundCost.held }} starting hands play differently. The chart now shows the {{ which === "locked" ? "simplified" : "solved" }} play.</p>
+                <p class="mt-1.5"><button class="btn-quiet" @click="which = which === 'locked' ? 'base' : 'locked'; load()">Show the {{ which === "locked" ? "solved" : "simplified" }} play</button></p>
+              </div>
+              <p class="hint mt-1">That player's play is fixed that way at every decision and the other two are solved again against it, so the cost is what good opponents could take from the simpler strategy.</p>
             </div>
             <div class="panel text-sm">
               <h3 class="font-bold">How good is this solution?</h3>
@@ -462,7 +475,7 @@
 </template>
 
 <script setup lang="ts">
-import { lingering } from "../../guided/activity";
+import { lingering, reportWhile } from "../../guided/activity";
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import * as api from "../../guided/api3";
 import { studyRangeGrid } from "../../guided/api";
@@ -914,6 +927,8 @@ const removeAllLocks = () => { manualLocks.value = []; return locksChanged(); };
 const toggleLock = (i: number) => { manualLocks.value = manualLocks.value.map((l, j) => (j === i ? { ...l, off: !l.off } : l)); return locksChanged(); };
 // ---- carry the normal solve on; price a simpler way of playing; copy the range or the chart
 const furthering = ref(false); const furtherOpen = ref(false); const furtherPct = ref(0.25); const furtherNote = ref(""); const furtherBad = ref(false);
+if (props.slot) reportWhile(`result-${props.slot}`, () => (resolving.value ? "Exact turn" : relocking.value ? "Node lock" : furthering.value ? "Solving further" : ""), () => progressPct.value,
+  () => (resolving.value ? "Solving this turn card exactly." : relocking.value ? "Solving again with the locked decisions." : "Taking this solve closer to balanced play."));
 function openFurther() { const now = Math.max(0, ...(summary.value?.base_gain_pct ?? [0.5])); furtherPct.value = Math.max(0.02, Math.round((now / 2) * 100) / 100); furtherNote.value = ""; furtherOpen.value = true; }
 async function solveFurther() {
   if (furthering.value || !(furtherPct.value > 0) || !summary.value) return;
@@ -933,7 +948,18 @@ async function solveFurther() {
   } catch (e) { furtherNote.value = String((e as Error).message ?? e); furtherBad.value = true; }
   finally { window.clearInterval(timer); furthering.value = false; }
 }
-const roundAt = ref(0.25); const roundedAt = ref(0); const roundRunning = ref(false);
+/** The answer to "less mixing", once solved: what the simpler play gives up, and how much of the chart changed. */
+const roundCost = computed(() => {
+  const sm = summary.value; if (!sm?.locked || !sm.locked_ev || !roundedAt.value || relocking.value) return null;
+  const h = heroSolved.value; const loss = Math.max(0, sm.base_ev[h] - sm.locked_ev[h]);
+  const a = node.value, b = other.value; let changed: number | null = null; let held = 0;
+  if (a && b && a.kind === "player" && b.kind === "player" && a.player === h && a.grid.length === b.grid.length) {
+    changed = 0;
+    a.grid.forEach((c, i) => { if (c.weight <= 0) return; held++; if (c.freqs.some((f, k) => Math.abs(f - (b.grid[i].freqs[k] ?? 0)) > 0.02)) changed!++; });
+  }
+  return { loss, pct: (100 * loss) / Math.max(1, pot.value * solvedScale.value), simple: sm.locked_ev[h], solved: sm.base_ev[h], changed, held };
+});
+const roundPct = ref(25); const roundAt = computed(() => Math.max(1, Math.min(50, Number(roundPct.value) || 25)) / 100); const roundedAt = ref(0); const roundRunning = ref(false);
 async function costOfRounding() {
   relocking.value = true; roundRunning.value = true; lockError.value = ""; lockNote.value = "";
   const timer = window.setInterval(async () => { try { progress.value = await api.mwProgress(); } catch { /* ignore */ } }, 400);
@@ -1102,10 +1128,10 @@ const onResize = () => { wideNow.value = window.innerWidth >= 1500; };
 onMounted(() => window.addEventListener("resize", onResize));
 onBeforeUnmount(() => window.removeEventListener("resize", onResize));
 const wide = computed(() => wideNow.value && !props.narrow);
-type SideTab = "overview" | "ranges" | "review";
+type SideTab = "overview" | "ranges" | "tools" | "review";
 const sideTab = ref<SideTab>("overview");
 const sideTabs = computed<{ id: SideTab; label: string }[]>(() => [
-  { id: "overview", label: "Overview" }, { id: "ranges", label: "Range details" },
+  { id: "overview", label: "Overview" }, { id: "ranges", label: "Range details" }, { id: "tools", label: "Simplify, quality and notes" },
   ...(review.value || reviewError.value ? [{ id: "review" as SideTab, label: "Your hand, decision by decision" }] : []),
 ]);
 
@@ -1198,7 +1224,7 @@ onMounted(() => window.addEventListener("keydown", onKey));
 onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
 
 // ---------- fewer sizes: the rarely used bets and raises, and the same spot solved without them in a new tab ----------
-const rareAt = ref(0.03); const rare = ref<api.RareLine3[] | null>(null); const rareBusy = ref(false); const rareError = ref(""); const simplerBusy = ref("");
+const rarePct = ref(3); const rareAt = computed(() => Math.max(1, Math.min(95, Number(rarePct.value) || 3)) / 100); const rare = ref<api.RareLine3[] | null>(null); const rareBusy = ref(false); const rareError = ref(""); const simplerBusy = ref("");
 const canSimpler = computed(() => !!lastPayloadSet.value && !!props.openNew);
 const rareLabel = (r: api.RareLine3) => r.label.replace(/(Bet|Raise to|All-in) (\d+)/g, (_m, w: string, n: string) => `${w} ${money(Number(n))}`);
 async function findRare() {
@@ -1313,11 +1339,11 @@ onMounted(() => {
 .btn-quiet { @apply px-3 py-1.5 rounded-md border border-rule bg-surface text-sm font-bold hover:border-felt disabled:opacity-40; }
 .crumb { @apply px-2.5 py-1 rounded-md bg-surface border border-rule hover:border-felt; }
 .chip { @apply inline-flex items-center px-2 py-0.5 rounded-full border border-rule bg-surface font-bold hover:border-felt; }
-.panel { @apply bg-surface rounded-xl border border-rule p-4; }
-.action-row { @apply w-full flex items-center gap-3 rounded-lg border border-rule px-3 py-2 hover:border-felt hover:bg-felt-light/40 transition-colors; }
+.panel { @apply bg-surface rounded-xl border border-rule p-3; }
+.action-row { @apply w-full flex items-center gap-3 rounded-lg border border-rule px-3 py-1.5 hover:border-felt hover:bg-felt-light/40 transition-colors; }
 .action-row.action-row-kbd { @apply border-felt ring-2 ring-felt/40; }
 .res-grid { display: grid; gap: 1rem; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-.res-col { min-height: 0; overflow-y: auto; padding-right: 0.25rem; }
+.res-col { min-height: 0; overflow-y: auto; padding-right: 0.25rem; scrollbar-gutter: stable; }
 .res-right { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 1rem; padding-right: 0.25rem; }
 .res-right > .res-col { overflow: visible; flex-shrink: 0; padding-right: 0; }
 .res-wide { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); }

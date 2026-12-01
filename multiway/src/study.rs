@@ -1247,7 +1247,7 @@ impl Slots3 {
     /// The rarely used bets and raises of the normal solve in a slot.
     pub fn rare(&self, slot: Option<u32>, threshold: f64) -> Result<Vec<RareLine3>, String> {
         let st = self.awake(slot)?; let st = st.read().unwrap();
-        Ok(rare3(st.base.as_ref().ok_or("solve a spot first")?, threshold.clamp(0.0, 0.5)))
+        Ok(rare3(st.base.as_ref().ok_or("solve a spot first")?, threshold.clamp(0.0, 0.99)))
     }
     /// The node view with one exact hand of `player` followed (see `Tracked3`). An empty hand follows nothing.
     pub fn node_with_hand(&self, slot: Option<u32>, locked: bool, history: &[usize], ev: bool, player: usize, hand: &str) -> Result<NodeView3, String> {

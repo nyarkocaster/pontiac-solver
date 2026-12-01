@@ -72,8 +72,9 @@ async def main():
         # 5. a simpler result, saved to the library and opened again
         await pg.locator(".tabstrip .rtab").first.click(); await pg.wait_for_timeout(2500)
         await pg.keyboard.press("Home"); await pg.wait_for_timeout(1200)
+        await pg.locator("[role=tab]:visible", has_text="Simplify").first.click(); await pg.wait_for_timeout(300)
         panel = pg.locator("div.panel:visible", has=pg.get_by_role("heading", name="Make it simpler to play"))
-        await panel.locator("select").first.select_option("0.1"); await panel.get_by_role("button", name="Find them").click()
+        await panel.locator("input[type=number]").first.fill("10"); await panel.get_by_role("button", name="Find them").click()
         await panel.locator("text=/could go|Nothing to drop/").first.wait_for(timeout=120000)
         n = await panel.locator("ul li").count(); print("5. river spot, bets under 10%:", n)
         if n:

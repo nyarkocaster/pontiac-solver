@@ -252,7 +252,7 @@
           <section class="panel">
             <div class="flex flex-wrap items-baseline justify-between gap-2">
               <h2 class="step-title"><span class="step-num">2</span>Before the flop, seat by seat</h2>
-              <span class="text-sm text-muted">Seats are in the order they act. Pick your own seat with “This is me”.</span>
+              <span class="text-sm text-muted">Seats are in the order they act. “This is me” is optional: it marks one seat as yours for hand review and labels.</span>
             </div>
             <div class="grid gap-2.5 mt-3" style="grid-template-columns: repeat(auto-fill, minmax(178px, 1fr))">
               <div v-for="st in seats" :key="st.seat" class="seat" :class="[inHand(st.seat) ? 'seat-in' : 'seat-out', hero === st.seat ? 'seat-me' : '']">
@@ -261,7 +261,7 @@
                     <div class="font-display font-extrabold leading-tight">{{ st.seat }}</div>
                     <div class="text-[11px] text-muted truncate">{{ SEAT_NAME[st.seat] }}</div>
                   </div>
-                  <button class="me-btn" :class="hero === st.seat ? 'me-on' : ''" :aria-pressed="hero === st.seat" @click="hero = st.seat">{{ hero === st.seat ? "You" : "This is me" }}</button>
+                  <button class="me-btn" :class="hero === st.seat ? 'me-on' : ''" :aria-pressed="hero === st.seat" :title="hero === st.seat ? 'Click to unmark: the spot is then solved with no seat called yours' : 'Optional: mark this seat as yours'" @click="hero = hero === st.seat ? '' : st.seat">{{ hero === st.seat ? "You" : "This is me" }}</button>
                 </div>
                 <select v-model="st.act" class="input w-full mt-2 !py-1.5 font-bold" :aria-label="`${st.seat} action`" @change="onAct(st)">
                   <option v-for="a in pre.options[st.seat]?.acts ?? ['fold']" :key="a" :value="a">{{ actLabel(st.seat, a) }}</option>
@@ -545,7 +545,7 @@
           </div>
          </div>
          <div class="shrink-0 border-t border-rule pt-2 mt-2">
-          <p v-if="!problem && estimate.text && !solving" class="hint fact">{{ estimate.text }}</p>
+          <p v-if="!problem && estimate.text && !solving" class="hint fact transition-opacity" :class="estimating ? 'opacity-50' : ''" :title="estimating ? 'Being worked out again for the change just made' : ''">{{ estimate.text }}</p>
           <div v-if="estimate.slow && !problem && !estimate.problem && !solving" class="mt-2 rounded-lg border border-mine bg-mine-light px-3 py-2 text-sm" role="status">
             <b>This solve is bigger than the free memory.</b> <span class="explain">{{ estimate.slow }}</span>
             <label class="flex items-start gap-2 mt-1.5 font-bold cursor-pointer"><input v-model="memory.allowSlow" type="checkbox" class="mt-1" /> Solve anyway; it may take a long time</label>
@@ -611,7 +611,7 @@ import type { ReviewStep } from "../../guided/api";
 import { useStore } from "../../store";
 import { RANGES, RANK_CHARS, SUIT_CHARS, SUIT_COLOR, SUIT_SYMBOL, cardStr, PROFILES, type ScenarioResult } from "../../guided/data";
 import { importRange, parseRange, rangePercent } from "../../guided/rangeTools";
-import { activity, solvePercent } from "../../guided/activity";
+import { report, solvePercent } from "../../guided/activity";
 import { studyCancel, studyProgress } from "../../guided/api";
 import type { StudySpec } from "../../guided/api";
 import TreeLines from "./TreeLines.vue";
@@ -991,14 +991,16 @@ async function loadHistory(text: string) {
 }
 watch(() => [hero.value, seats.map((x) => x.act).join()], () => { if (!hhDone.value) heroHand.value = ""; });
 const estimate = reactive<Preview>({ text: "", problem: "", slow: "", mb: 0 });
+const estimating = ref(false); // the size on screen is for the spot as it was a moment ago
 let estTimer: number | undefined; let estToken = 0;
 watch(() => (problem.value ? "" : JSON.stringify(payload())), (key) => {
   window.clearTimeout(estTimer); const token = ++estToken;
-  if (!key) { estimate.text = ""; estimate.problem = ""; estimate.slow = ""; return; }
+  if (!key) { estimate.text = ""; estimate.problem = ""; estimate.slow = ""; estimating.value = false; return; }
+  estimating.value = true;
   estTimer = window.setTimeout(async () => {
     const p = payload();
     const r = p.two ? await props.preview2(p.two) : await props.preview3(p.three!);
-    if (token === estToken) { estimate.text = r.text; estimate.problem = r.problem; estimate.slow = r.slow ?? ""; estimate.mb = r.mb ?? 0; }
+    if (token === estToken) { estimating.value = false; estimate.text = r.text; estimate.problem = r.problem; estimate.slow = r.slow ?? ""; estimate.mb = r.mb ?? 0; }
   }, 500);
 }, { immediate: true });
 
@@ -1093,14 +1095,14 @@ const stageText = computed(() => {
   return `Step ${step}. Within ${gap.toFixed(2)}% of the pot of balanced play${targetGap.value ? `; it stops at ${targetGap.value}%` : ""}.`;
 });
 watch(() => [solving.value, progress.value, elapsed.value] as const, ([on, g]) => {
-  if (!on) { first = { step: 0, gap: 0 }; last = { step: 0, gap: 0 }; solvePct.value = 0; stopping.value = false; activity.solve = null; return; }
+  if (!on) { first = { step: 0, gap: 0 }; last = { step: 0, gap: 0 }; solvePct.value = 0; stopping.value = false; report("builder", null); return; }
   if (g[1] === 0 || g[1] < first.step) { first = { step: 0, gap: 0 }; last = { step: 0, gap: 0 }; solvePct.value = 0; } // a new solve, or the second of two
   const read = g[1] > 0 && g[3] !== 100; // 100 stands for "no reading yet"
   if (!first.gap && read) first = { step: g[1], gap: g[3] };
   if (read && g[3] !== last.gap) last = { step: g[1], gap: g[3] }; // the reading is taken every few steps and stands until the next
   solvePct.value = Math.max(solvePct.value, solvePercent(first, last, g[1], targetGap.value, g[2]));
   const what = leaksRunning.value ? `Leak finder, hand ${leakAt.value} of ${leakGoal.value}` : queueRunning.value ? "Queue" : "Solving";
-  activity.solve = { label: what, pct: solvePct.value, clock: elapsedText.value, detail: stageText.value };
+  report("builder", { label: what, pct: solvePct.value, clock: elapsedText.value, detail: stageText.value, view: "builder" });
 });
 /** Solves the spot on screen. With `saveAs` the result is also saved to the library and the page stays here. */
 async function solveNow(saveAs?: string): Promise<{ ok: boolean; error: string }> {

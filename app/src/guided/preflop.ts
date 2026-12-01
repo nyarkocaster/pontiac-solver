@@ -160,6 +160,10 @@ export function buildPreflop(table: TableSetup, inputs: SeatInput[], hero: strin
 
   // order of play after the flop: blinds first, then around to the button
   const post = headsUp ? ["BB", "BTN"] : [...order.filter((s) => s === "SB" || s === "BB"), ...order.filter((s) => s !== "SB" && s !== "BB")];
+  // The result is read from one seat's side. A hypothetical spot needs nobody marked: without a marked seat in the
+  // hand it is read from the seat that acts last, and no seat is called "You".
+  const marked = post.some((s) => inHand[s] && s === hero);
+  const viewFrom = marked ? hero : [...post].reverse().find((s) => inHand[s]) ?? "";
   const players: FlopPlayer[] = post.filter((s) => inHand[s]).map((s) => {
     const st = seats.find((x) => x.seat === s)!;
     const anteCost = perAnte + (s === "BB" && table.ante === "bb" ? bb : 0);
@@ -168,7 +172,7 @@ export function buildPreflop(table: TableSetup, inputs: SeatInput[], hero: strin
     if (behind <= 0) errors.push(`${name} would be all-in before the flop. For all-in spots use the Push / Fold tab.`);
     const { text, rk } = rangeFor(st);
     return {
-      seat: s, name: s === hero ? `You (${name})` : name, hero: s === hero, type: st.type, role: role[s] ?? "", rangeKind: rk,
+      seat: s, name: s === hero ? `You (${name})` : name, hero: s === viewFrom, type: st.type, role: role[s] ?? "", rangeKind: rk,
       range: text, rangePct: rangePercent(parseRange(text)), put: put[s], behind, raisedLast: s === lastRaiserSeat, score: 0, why: "",
     };
   });
@@ -204,7 +208,6 @@ export interface Route {
 export function routeFor(p: Preflop): Route {
   const n = p.players.length; const hero = p.players.find((x) => x.hero);
   if (n < 2) return { kind: "none", title: "Nobody to play against yet", text: ["Give at least two players an action that takes them to the flop."], keep: [] };
-  if (!hero) return { kind: "none", title: "You are not in the hand", text: ["Mark your own seat with \"This is me\" and give it an action that sees the flop."], keep: [] };
   if (n === 2) return { kind: "two", title: "Two players: exact solve", text: ["Solved with every turn and river card. Usually well under a minute to a few minutes."], keep: [] };
   if (n === 3) return { kind: "three", title: "Three players: three-way solve", text: ["Solved with the three-player engine. Flops take minutes and deal a balanced sample of later cards; any turn card can be solved exactly afterwards."], keep: [] };
   const opp = p.players.filter((x) => !x.hero).sort((a, b) => b.score - a.score);

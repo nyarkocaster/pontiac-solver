@@ -20,7 +20,7 @@
     <div v-for="s in seats" :key="s.idx" class="absolute flex items-center gap-2" :class="s.place">
       <div v-if="s.cards.length" class="flex gap-0.5"><PlayingCard v-for="c in s.cards" :key="c" size="sm" :card="c" /></div>
       <div class="rounded-xl border px-3 py-1 bg-surface text-center min-w-[9.5rem]" :class="[s.acting ? 'border-felt ring-2 ring-felt' : 'border-rule', s.folded ? 'opacity-60' : '']">
-        <div class="text-sm font-bold leading-tight">{{ s.name }}<span v-if="s.you" class="ml-1 text-xs font-normal text-muted">you</span></div>
+        <div class="text-sm font-bold leading-tight">{{ s.name }}<span v-if="s.you && s.name.startsWith('You')" class="ml-1 text-xs font-normal text-muted">you</span></div>
         <div v-if="s.folded" class="text-xs text-muted">Folded</div>
         <template v-else>
           <div class="text-xs tabular-nums">{{ s.left > 0.5 ? fmt(s.left) + " behind" : "all-in" }}</div>

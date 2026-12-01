@@ -2,7 +2,7 @@
   <nav
     class="metal-bar sticky flex top-0 z-30 w-full h-10 shadow-lg px-4 justify-center text-gray-50 font-body"
   >
-    <div class="busy-bar" :class="activity.busy || activity.solve ? 'on' : ''" :aria-hidden="!(activity.busy || activity.solve)"></div>
+    <div class="busy-bar" :class="activity.busy && !activity.solve ? 'on' : ''" aria-hidden="true"></div>
     <div class="grid w-full h-full items-stretch" style="grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr)">
       <div class="flex items-center order-1">
         <div class="pr-3 whitespace-nowrap">
@@ -12,7 +12,7 @@
       </div>
 
       <div class="flex justify-end h-full items-center order-3">
-        <button v-if="activity.solve" class="solve-pill" :title="activity.solve.detail + ' Click to see it.'" @click="store.navView = 'builder'">
+        <button v-if="activity.solve" class="solve-pill" :title="activity.solve.detail + ' Click to see it.'" @click="store.navView = activity.solve.view ?? 'builder'">
           <span class="thinking" aria-hidden="true"><i></i><i></i><i></i></span>
           <span class="hidden 2xl:inline">{{ activity.solve.label }}</span><span class="tabular-nums opacity-80">{{ Math.round(activity.solve.pct) }}% · {{ activity.solve.clock }}</span>
         </button>

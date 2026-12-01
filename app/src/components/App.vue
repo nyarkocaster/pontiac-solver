@@ -91,12 +91,16 @@ function beside(id: number) { store.splitTab = id; store.lastResult = "guided"; 
 /** In a side-by-side view the result last clicked takes the keyboard. */
 function takeKeys(id: number) { if (store.splitTab === id) [store.activeTab, store.splitTab] = [id, store.activeTab]; }
 const short = (t: string) => (t.length > 46 ? t.slice(0, 44).trimEnd() + "…" : t);
+// A tab's name is the board and the seats, short enough to read whole; the full description is its tooltip.
+const SEAT_SHORT: [RegExp, string][] = [[/under the gun \+1/i, "UTG+1"], [/under the gun/i, "UTG"], [/middle position/i, "MP"], [/lojack/i, "LJ"], [/hijack/i, "HJ"], [/cutoff/i, "CO"], [/button/i, "BTN"], [/small blind/i, "SB"], [/big blind/i, "BB"]];
+const seatShort = (name: string) => SEAT_SHORT.find(([re]) => re.test(name))?.[1] ?? name.replace(/^You \((.*)\)$/, "$1");
+const tabName = (board: number[], names: string[]) => `${boardText(board)} ${names.map(seatShort).join(names.length === 2 ? " v " : ", ")}`;
 /** Opens a new tab of one kind, runs `fill` on its screen, and keeps the tab only if that worked. */
-async function inNewTab<K extends "two" | "three">(kind: K, title: string, fill: (p: K extends "two" ? Pane : Pane3) => Promise<{ ok: boolean; error: string }>) {
+async function inNewTab<K extends "two" | "three">(kind: K, title: string, full: string, fill: (p: K extends "two" ? Pane : Pane3) => Promise<{ ok: boolean; error: string }>) {
   await parkHidden(true); // a solve gets all the memory there is; the open results wait on disk
   while (store.tabs.length >= MAX_TABS) { const old = store.tabs.find((t) => !onScreen(t.id)) ?? store.tabs[0]; closeTab(old.id); }
   const id = store.nextTab++;
-  store.tabs = [...store.tabs, { id, title: short(title), ready: false, kind }];
+  store.tabs = [...store.tabs, { id, title: short(title), full, ready: false, kind }];
   await nextTick();
   const pane = (kind === "two" ? panes[id] : panes3[id]) as (K extends "two" ? Pane : Pane3) | undefined;
   let r = fail;
@@ -108,15 +112,17 @@ async function inNewTab<K extends "two" | "three">(kind: K, title: string, fill:
   return r;
 }
 /** A result asks for a variant of its spot to be solved beside it (the simpler tree). */
-const openNew = (p: Parameters<Pane["loadCustom"]>[0], title: string) => inNewTab("two", title, (pane) => pane.loadCustom(p));
-const openNew3 = (p: Parameters<Pane3["loadCustom"]>[0], title: string) => inNewTab("three", title, (pane) => pane.loadCustom(p));
+/** A result made from the one on screen ("Simpler: …") is named after that one's tab, whatever it has been renamed to. */
+const fromShown = (title: string) => { const m = /^(\w+): /.exec(title); const cur = store.tabs.find((t) => t.id === store.activeTab)?.title; return m && cur ? `${m[1]}: ${cur.replace(/^\w+: /, "")}` : title; };
+const openNew = (p: Parameters<Pane["loadCustom"]>[0], title: string) => inNewTab("two", fromShown(title), title, (pane) => pane.loadCustom(p));
+const openNew3 = (p: Parameters<Pane3["loadCustom"]>[0], title: string) => inNewTab("three", fromShown(title), title, (pane) => pane.loadCustom(p));
 const boardText = (b: number[]) => b.map((c) => { const x = cardStr(c); return (x[0] === "T" ? "10" : x[0]) + SUIT_SYMBOL[x[1]]; }).join(" ");
 // `saveAs`: also save the finished solve to the library under that name (the queue does this)
-const run2 = (p: Solve2, saveAs?: string) => inNewTab("two", `${boardText(p.board)} · ${p.res.description}`, async (pane) => {
+const run2 = (p: Solve2, saveAs?: string) => inNewTab("two", tabName(p.board, [p.res.oopName, p.res.ipName]), `${boardText(p.board)} · ${p.res.description}`, async (pane) => {
   const r = await pane.loadCustom(p);
   return r.ok && saveAs ? pane.saveNamed(saveAs) : r;
 });
-const run3 = (p: Solve3, saveAs?: string) => inNewTab("three", `${boardText(p.board)} · ${p.names.join(", ")}`, async (pane) => {
+const run3 = (p: Solve3, saveAs?: string) => inNewTab("three", tabName(p.board, p.names), `${boardText(p.board)} · ${p.names.join(", ")}`, async (pane) => {
   const r = await pane.loadCustom(p);
   return r.ok && saveAs ? pane.saveNamed() : r;
 });
@@ -127,8 +133,8 @@ const noReview = (error: string) => ({ ok: false, error, rows: [], startPot: 0, 
 const review2 = async (p: Solve2) => { if (!scratch.value) return noReview(fail.error); await parkHidden(true); return scratch.value.reviewCustom(p); };
 const review3 = async (p: Solve3) => { if (!scratch3.value) return noReview(fail.error); await parkHidden(true); return scratch3.value.reviewCustom(p); };
 const quickFlop = async (p: Solve2, flop: number[]) => { if (!scratch.value) throw new Error(fail.error); await parkHidden(true); return scratch.value.quickFlop(p, flop); };
-const open2 = (e: LibraryEntry) => inNewTab("two", e.name, (pane) => pane.openSaved(e));
-const open3saved = (e: LibraryEntry) => inNewTab("three", e.name, (pane) => pane.openSaved(e));
+const open2 = (e: LibraryEntry) => inNewTab("two", e.name, e.name, (pane) => pane.openSaved(e));
+const open3saved = (e: LibraryEntry) => inNewTab("three", e.name, e.name, (pane) => pane.openSaved(e));
 const showResult = (_kind: "guided" | "threeway") => { store.lastResult = "guided"; store.navView = "guided"; };
 
 const store = useStore();
