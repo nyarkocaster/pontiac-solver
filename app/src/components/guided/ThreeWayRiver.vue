@@ -34,7 +34,7 @@
           Amounts won and lost on this screen are prize money in chip-sized units, so the three shares of the pot add up to less than the pot: players outside the hand gain when these three clash, and a player who folds still gains or loses by how the others finish.
         </div>
 
-        <TableView3 v-if="tableOn" class="shrink-0 mt-2" :board="node.board" :pot="node.pot" :invested="node.invested" :stacks="node.stacks" :folded="node.folded" :acting="node.kind === 'player' ? node.player : -1" :names="players.map((p) => p.name)" :hero="heroSolved" :ev="node.ev" :equity="node.equity" :has-ev="node.has_ev" :fmt="money" :fmt-ev="money1" />
+        <TableView3 v-if="tableOn" class="shrink-0 mt-2" :board="node.board" :pot="node.pot" :invested="node.invested" :stacks="node.stacks" :folded="node.folded" :acting="node.kind === 'player' ? node.player : -1" :names="players.map((p) => p.name)" :hero="heroSolved" :hero-hand="myHand" :ev="node.ev" :equity="node.equity" :has-ev="node.has_ev" :fmt="money" :fmt-ev="money1" />
         <div v-else class="panel shrink-0 mt-2 !py-2 flex flex-wrap items-center gap-6">
           <div>
             <div class="text-xs text-muted">Pot now</div>
@@ -180,6 +180,45 @@
               </p>
             </div>
 
+            <div class="panel border-mine text-sm">
+              <h3 class="font-bold text-base">Your hand</h3>
+              <div class="flex items-center gap-2 mt-2">
+                <input v-model="myHandInput" class="input w-28" placeholder="e.g. AhKd" aria-label="Your hand, like AhKd" maxlength="4" @keyup.enter="trackHand" />
+                <button class="btn-quiet" @click="trackHand">Track</button>
+                <button v-if="myHand" class="text-xs text-muted underline" @click="untrack">Stop tracking</button>
+                <div v-if="myHand" class="flex gap-1 ml-auto">
+                  <PlayingCard :card="myHand.slice(0, 2)" size="sm" />
+                  <PlayingCard :card="myHand.slice(2)" size="sm" />
+                </div>
+              </div>
+              <p v-if="myHandError" class="text-danger mt-2" role="alert">{{ myHandError }}</p>
+              <div v-else-if="myHand && myView" class="mt-3">
+                <template v-if="myView.blocked">One of those cards is on the board. Track a different hand.</template>
+                <template v-else-if="myView.folded">{{ players[heroSolved].name }} folded earlier in this line.</template>
+                <template v-else-if="!myView.in_range">{{ myView.left > 0 ? "" : "This hand is not in the range " + players[heroSolved].name + " started with. " }}The strategy does not bring this hand here: it is folded, or played another way, earlier in this line.</template>
+                <template v-else>
+                  <div v-if="myView.acting">
+                    <div v-for="(f, a) in myView.freqs" :key="a" class="flex items-center gap-2 mt-1">
+                      <span class="w-3 h-3 rounded-sm" :style="{ background: colors[a] }"></span>
+                      <span class="flex-1">{{ actionText(node.actions[a]) }}</span>
+                      <span class="tabular-nums font-bold">{{ pct(f) }}</span>
+                      <span v-if="myCompare && myCompare.acting" class="w-36 text-right text-xs text-muted tabular-nums">{{ which === "locked" ? "normally" : "other strategy" }} {{ pct(myCompare.freqs[a] ?? 0) }}</span>
+                    </div>
+                  </div>
+                  <div v-else class="text-muted">{{ node.kind === "player" ? `Waiting on ${players[node.player].name}.` : node.kind === "chance" ? "Waiting for the next card." : "The hand is over." }}</div>
+                  <p v-if="myView.acting && rollPick >= 0" class="mt-2 text-xs">
+                    <button class="chip" title="A number from 1 to 100, new at every decision. It picks one action in proportion to the frequencies, for playing a mixed strategy the way the solver does. Click for a new number." @click="reroll">Roll {{ roll }}</button>
+                    <span class="ml-1.5">→ <b>{{ actionText(node.actions[rollPick]) }}</b></span>
+                  </p>
+                  <p class="mt-2 text-muted">
+                    <template v-if="node.kind === 'terminal' && node.result === 'fold'">{{ node.winner === heroSolved ? "Takes the pot" : "The pot goes to " + players[node.winner].name }}</template><template v-else>Wins {{ pct(myView.equity) }} at showdown against the ranges still in the hand</template><template v-if="node.has_ev"> · average result {{ money1(myView.ev) }}</template>
+                    <template v-if="myView.left < 0.995"> · {{ pct1(myView.left) }} of this hand gets here</template>
+                  </p>
+                </template>
+              </div>
+              <p v-else class="hint mt-2">Type one of {{ players[heroSolved].name === "You" || players[heroSolved].name.startsWith("You ") ? "your" : players[heroSolved].name + "'s" }} hands to follow it through every step: what it does at each decision, how often it wins and what it is worth.</p>
+            </div>
+
             <div v-if="node.kind === 'player'" class="panel">
               <h3 class="font-bold">By hand strength</h3>
               <table class="w-full text-sm mt-2">
@@ -271,7 +310,7 @@
                 </div>
               </div>
               <ChartMode v-model="chartMode" class="mt-2" />
-              <HandGrid class="mt-3 mx-auto" :style="{ maxWidth: `max(380px, calc(100vh - ${tableOn ? 32 : 24}rem))` }" :grid="node.grid" :colors="colors" :values="node.has_ev" :selected="selected" :marks="suitMarks" :mode="node.has_ev ? chartMode : chartMode === 'ev' ? 'strategy' : chartMode" :fmt-ev="money" :lit="typeLit ?? undefined" @select="selected = selected === $event ? null : $event" />
+              <HandGrid class="mt-3 mx-auto" :style="{ maxWidth: `max(380px, calc(100vh - ${tableOn ? 32 : 24}rem))` }" :grid="node.grid" :colors="colors" :values="node.has_ev" :selected="selected" :mine="node.player === heroSolved ? myCell : null" :marks="suitMarks" :mode="node.has_ev ? chartMode : chartMode === 'ev' ? 'strategy' : chartMode" :fmt-ev="money" :lit="typeLit ?? undefined" @select="selected = selected === $event ? null : $event" />
               <div class="flex flex-wrap items-center gap-1.5 mt-2 text-xs">
                 <span class="font-bold">Copy as range text:</span>
                 <button class="chip" title="Every hand this player still holds here, with how much of each is left" @click="copyRange(-1)">all hands here</button>
@@ -286,6 +325,7 @@
               <p v-if="selected === null" class="hint mt-1">Click a square to see every exact hand in it. A dot in the corner marks squares where the suits play differently.</p>
               <div v-else class="mt-3">
                 <SuitBreakdown :combos="cellCombos" :actions="node.actions.map((x) => actionText(x))" :colors="colors" :fmt-ev="money1" :show-ev="node.has_ev" />
+                <p v-if="node.player === heroSolved && cellCombos.length" class="mt-2 text-xs"><span class="font-bold">Track a hand:</span> <button v-for="c in cellCombos.slice(0, 12)" :key="c.hand" class="chip ml-1 mt-1" :class="c.hand === myHand ? '!border-mine' : ''" @click="trackNamed(c.hand)">{{ c.hand }}</button></p>
               </div>
             </div>
           </div>
@@ -587,6 +627,7 @@ async function showSolved(s: api.Summary3, locks: api.ManualLock3[] = []) {
   heroSolved.value = hero.value; habitSolved.value = Math.max(habitSeat.value, 0);
   which.value = s.locked ? "locked" : "base";
   history.value = []; line.value = []; selected.value = null; exactAt.value = null; exactSummary.value = null; resolveError.value = "";
+  myHand.value = ""; myHandInput.value = ""; myHandError.value = "";
   await load();
   takeaway.value = suggestTakeaway(); noteSaved.value = false;
   step.value = "results";
@@ -622,9 +663,10 @@ async function load() {
   const token = ++loadToken; const w = which.value; const h = [...history.value];
   // strategies first (fast), then the EVs, which need a walk of everything below this point
   loading = true;
-  try { node.value = await sapi.mwNode(w, h, false); } finally { loading = false; }
-  other.value = summary.value?.locked ? await sapi.mwNode(w === "base" ? "locked" : "base", h, false).catch(() => null) : null;
-  sapi.mwNode(w, h, true).then((full) => { if (token === loadToken) node.value = full; }).catch(() => undefined);
+  const hand = myHand.value ? { player: heroSolved.value, hand: myHand.value } : null;
+  try { node.value = await sapi.mwNode(w, h, false, hand); } finally { loading = false; }
+  other.value = summary.value?.locked ? await sapi.mwNode(w === "base" ? "locked" : "base", h, false, hand).catch(() => null) : null;
+  sapi.mwNode(w, h, true, hand).then((full) => { if (token === loadToken) node.value = full; }).catch(() => undefined);
 }
 async function play(i: number) {
   if (!node.value || node.value.kind !== "player" || loading) return;
@@ -910,6 +952,41 @@ const notes = computed(() => {
   }
   return out;
 });
+
+// ---------- your hand: one exact hand followed through the result ----------
+const myHandInput = ref(""); const myHand = ref(""); const myHandError = ref("");
+const myView = computed(() => node.value?.tracked ?? null);
+const myCompare = computed(() => other.value?.tracked ?? null);
+const normHand = (s: string) => {
+  const t = s.replace(/\s/g, "");
+  if (!/^[2-9tjqkaTJQKA][cdhsCDHS][2-9tjqkaTJQKA][cdhsCDHS]$/.test(t)) return "";
+  return t[0].toUpperCase() + t[1].toLowerCase() + t[2].toUpperCase() + t[3].toLowerCase();
+};
+const myCell = computed(() => {
+  if (!myHand.value) return null;
+  const r1 = R13.indexOf(myHand.value[0]), r2 = R13.indexOf(myHand.value[2]);
+  const [hi, lo] = r1 <= r2 ? [r1, r2] : [r2, r1];
+  return hi === lo ? hi * 13 + hi : myHand.value[1] === myHand.value[3] ? hi * 13 + lo : lo * 13 + hi;
+});
+async function trackHand() {
+  const h = normHand(myHandInput.value);
+  if (!h) { myHandError.value = "Type two cards with suits, like AhKd or 7c7d."; return; }
+  if (h.slice(0, 2) === h.slice(2)) { myHandError.value = "Those are the same card twice."; return; }
+  myHandError.value = ""; myHand.value = h; myHandInput.value = h;
+  try { await load(); } catch (e) { myHandError.value = String((e as Error).message ?? e); }
+}
+const trackNamed = (h: string) => { myHandInput.value = h; return trackHand(); };
+async function untrack() { myHand.value = ""; myHandInput.value = ""; myHandError.value = ""; await load(); }
+// a roll of 1 to 100 for following a mixed strategy with the tracked hand
+const roll = ref(1 + Math.floor(Math.random() * 100));
+const reroll = () => { roll.value = 1 + Math.floor(Math.random() * 100); };
+const rollPick = computed(() => {
+  const f = myView.value?.acting ? myView.value.freqs : null; if (!f || !f.length) return -1;
+  let acc = 0;
+  for (let a = 0; a < f.length; a++) { acc += f[a] * 100; if (roll.value <= acc + 1e-6) return a; }
+  return f.length - 1;
+});
+watch(() => history.value.join(), reroll);
 
 // ---------- table drawing, takeaway and notebook ----------
 // The table takes the place of the three boxes. Off until asked for: on a result that fills the window it costs chart height.

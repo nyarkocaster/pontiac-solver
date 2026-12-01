@@ -45,7 +45,7 @@ fn handle(mut req: tiny_http::Request, slots: Arc<Slots>, prog: Arc<StudyProgres
         }
         "mw_node" => {
             let hist: Vec<usize> = serde_json::from_value(args["history"].clone()).map_err(|e| e.to_string())?;
-            Ok(serde_json::to_value(mslots.node(slot, args["which"].as_str() == Some("locked"), &hist, args["ev"].as_bool().unwrap_or(true))?).unwrap())
+            Ok(serde_json::to_value(mslots.node_with_hand(slot, args["which"].as_str() == Some("locked"), &hist, args["ev"].as_bool().unwrap_or(true), args["handPlayer"].as_u64().unwrap_or(0) as usize, args["hand"].as_str().unwrap_or(""))?).unwrap())
         }
         "mw_resolve" => {
             let hist: Vec<usize> = serde_json::from_value(args["history"].clone()).map_err(|e| e.to_string())?;

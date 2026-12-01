@@ -132,6 +132,27 @@ pub struct Bucket3 { pub name: String, pub share: f64, pub freqs: Vec<f64> }
 #[derive(Serialize, Default, Clone)]
 pub struct Combo3 { pub hand: String, pub cell: usize, pub weight: f64, pub freqs: Vec<f64>, pub equity: f64, pub ev: f64 }
 
+/// One exact hand followed through the tree: what it does, wins and is worth at the node on screen.
+#[derive(Serialize, Default, Clone)]
+pub struct Tracked3 {
+    pub player: usize,
+    /// one of the cards is on the board
+    pub blocked: bool,
+    /// the player holding it has folded on this line
+    pub folded: bool,
+    /// the hand still reaches this point (it is in the starting range and has not been played away)
+    pub in_range: bool,
+    /// how much of the hand is left here, 1 = all of it
+    pub left: f64,
+    /// it is this player's decision
+    pub acting: bool,
+    /// per action, when acting
+    pub freqs: Vec<f64>,
+    pub equity: f64,
+    /// chips the hand ends with on average, counted like the players' EV figures; only when EVs were asked for
+    pub ev: f64,
+}
+
 #[derive(Serialize, Default, Clone)]
 pub struct NodeView3 {
     pub kind: String, // "player" | "chance" | "terminal"
@@ -169,6 +190,8 @@ pub struct NodeView3 {
     pub curves: Vec<Vec<[f32; 2]>>,
     /// chance only: how many cards could really come (more than `cards` when the solve used a sample)
     pub cards_possible: usize,
+    /// the hand being followed, when one was asked for
+    pub tracked: Option<Tracked3>,
 }
 
 #[derive(Default)]
@@ -823,7 +846,19 @@ pub fn range_grid(range: &str) -> Result<Vec<f32>, String> {
 
 fn hand_name(c: (u8, u8)) -> String { format!("{}{}", card_str(c.1), card_str(c.0)) }
 
-pub fn node_view(game: &Game, history: &[usize], with_ev: bool) -> Result<NodeView3, String> {
+/// Reads a hand such as "AsKd" for following through a result.
+pub fn parse_hand(hand: &str) -> Result<(u8, u8), String> {
+    let h = hand.trim();
+    if h.len() != 4 || !h.is_ascii() { return Err("Enter a hand like AsKd".into()); }
+    let (a, b) = (parse_card(&h[..2]).map_err(|_| "Enter a hand like AsKd".to_string())?, parse_card(&h[2..]).map_err(|_| "Enter a hand like AsKd".to_string())?);
+    if a == b { return Err("Pick two different cards".into()); }
+    Ok((a, b))
+}
+
+pub fn node_view(game: &Game, history: &[usize], with_ev: bool) -> Result<NodeView3, String> { node_view_tracked(game, history, with_ev, None) }
+
+/// The node view, with one exact hand of one player followed as well.
+pub fn node_view_tracked(game: &Game, history: &[usize], with_ev: bool, track: Option<(usize, (u8, u8))>) -> Result<NodeView3, String> {
     let mut r = game.cfg.ranges.clone();
     let mut id = 0usize;
     let mut board: Vec<String> = game.cfg.board.iter().map(|&c| card_str(c)).collect();
@@ -870,6 +905,30 @@ pub fn node_view(game: &Game, history: &[usize], with_ev: bool) -> Result<NodeVi
         let scale = if zs > 0.0 { v.range_combos[p] / zs } else { 0.0 };
         for x in w.iter_mut() { *x *= scale; }
         per_hand.push((w, evh, eq));
+    }
+    if let Some((tp, (c1, c2))) = track {
+        if tp > 2 { return Err("no such player".into()); }
+        let mut t = Tracked3 { player: tp, folded: folded[tp], ..Default::default() };
+        let mut shown: Vec<u8> = game.cfg.board.clone(); for &c in &dealt { if c != 255 { shown.push(c); } }
+        t.blocked = shown.contains(&c1) || shown.contains(&c2);
+        let k = game.hands[tp].iter().position(|&h| { let c = game.deck.cards[h as usize]; (c.0 == c1 && c.1 == c2) || (c.0 == c2 && c.1 == c1) });
+        if let (Some(k), false) = (k, t.blocked) {
+            let h = game.hands[tp][k] as usize;
+            let (now, start) = (r[tp][h] as f64, game.cfg.ranges[tp][h] as f64);
+            if start > 0.0 { t.left = now / start; }
+            t.in_range = now > 1e-6 && !t.folded;
+            if t.in_range {
+                t.equity = per_hand[tp].2[k] as f64;
+                t.ev = per_hand[tp].1[k] as f64;
+                if kind == Kind::Decision && player == tp {
+                    t.acting = true;
+                    let (na, nh) = (game.nodes[id].actions.len(), game.hands[tp].len());
+                    let s = game.avg_strategy(id);
+                    t.freqs = (0..na).map(|a| s[a * nh + k] as f64).collect();
+                }
+            }
+        }
+        v.tracked = Some(t);
     }
     match kind {
         Kind::FoldEnd => { v.kind = "terminal".into(); v.result = "fold".into(); v.winner = player; return Ok(v); }
@@ -933,6 +992,11 @@ impl Slots3 {
     }
     pub fn node(&self, slot: Option<u32>, locked: bool, history: &[usize], ev: bool) -> Result<NodeView3, String> {
         self.awake(slot)?.read().unwrap().view(locked, history, ev)
+    }
+    /// The node view with one exact hand of `player` followed (see `Tracked3`). An empty hand follows nothing.
+    pub fn node_with_hand(&self, slot: Option<u32>, locked: bool, history: &[usize], ev: bool, player: usize, hand: &str) -> Result<NodeView3, String> {
+        let track = if hand.trim().is_empty() { None } else { Some((player, parse_hand(hand)?)) };
+        self.awake(slot)?.read().unwrap().view_tracked(locked, history, ev, track)
     }
     /// After a flop solve: solves one turn card exactly from the ranges that reach it.
     pub fn resolve(&self, slot: Option<u32>, locked: bool, history: &[usize], card: u8, prog: &Progress3) -> Summary3 {
@@ -1029,18 +1093,75 @@ impl State3 {
         [self.base.as_ref(), self.locked.as_ref()].iter().flatten().map(|g| g.memory_bytes() as u64).sum::<u64>() + sub
     }
 
-    pub fn view(&self, locked: bool, history: &[usize], with_ev: bool) -> Result<NodeView3, String> {
+    pub fn view(&self, locked: bool, history: &[usize], with_ev: bool) -> Result<NodeView3, String> { self.view_tracked(locked, history, with_ev, None) }
+
+    pub fn view_tracked(&self, locked: bool, history: &[usize], with_ev: bool, track: Option<(usize, (u8, u8))>) -> Result<NodeView3, String> {
         // inside an exact turn re-solve, answer from it
         if let Some(sub) = &self.sub {
             let n = sub.prefix.len();
             if sub.for_locked == locked && history.len() >= n && history[..n] == sub.prefix[..] {
                 let g = if locked { sub.locked.as_ref().unwrap_or(&sub.base) } else { &sub.base };
-                let mut v = node_view(g, &history[n..], with_ev)?;
+                let mut v = node_view_tracked(g, &history[n..], with_ev, track)?;
                 v.exact = true;
                 return Ok(v);
             }
         }
         let g = if locked { self.locked.as_ref() } else { self.base.as_ref() };
-        node_view(g.ok_or("solve a spot first")?, history, with_ev)
+        node_view_tracked(g.ok_or("solve a spot first")?, history, with_ev, track)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The followed hand reports the same numbers as that hand's row in the full list, at its own
+    /// decision; away from its decision it has a value and no frequencies; cards on the board,
+    /// hands outside the range and bad text are told apart.
+    #[test]
+    fn a_followed_hand_matches_its_row_in_the_full_list() {
+        let spec = Spec3 {
+            ranges: ["99-22,A9s-A2s,KTs+,QTs+,ATo+,KQo".into(), "TT-22,AJs-A2s,KTs+,QJs,AQo+".into(), "AA-22,AKs-A2s,K9s+,QTs+,AKo-ATo,KJo+".into()],
+            board: "Kh9s6d4c2s".into(), pot: 30.0, stack: 60.0, bet_sizes: "66%".into(), raise_sizes: "60%".into(), max_raises: 1, allin_spr: 1.0, threads: 1,
+            accuracy_pct: 0.0, max_iter: 60, ..Default::default()
+        };
+        let st = solve3(&spec, &Progress3::default()).unwrap();
+        let root = st.view(false, &[], true).unwrap();
+        assert_eq!(root.kind, "player");
+        assert!(root.tracked.is_none());
+        let p = root.player;
+        // every hand in the list, followed one at a time
+        let mut seen = 0;
+        for c in root.combos.iter().step_by(7) {
+            let t = st.view_tracked(false, &[], true, Some((p, parse_hand(&c.hand).unwrap()))).unwrap().tracked.unwrap();
+            assert!(t.in_range && t.acting && !t.blocked && !t.folded, "{}", c.hand);
+            assert_eq!(t.freqs, c.freqs, "{}", c.hand);
+            assert!((t.equity - c.equity).abs() < 1e-6 && (t.ev - c.ev).abs() < 1e-4, "{}", c.hand);
+            assert!((t.left - 1.0).abs() < 1e-6);
+            seen += 1;
+        }
+        assert!(seen > 5);
+        // the cards the other way round are the same hand
+        let name = &root.combos[0].hand; let flipped = format!("{}{}", &name[2..], &name[..2]);
+        let (a, b) = (st.view_tracked(false, &[], false, Some((p, parse_hand(name).unwrap()))).unwrap().tracked.unwrap(), st.view_tracked(false, &[], false, Some((p, parse_hand(&flipped).unwrap()))).unwrap().tracked.unwrap());
+        assert_eq!(a.freqs, b.freqs);
+        // another player's hand at this node: a value, no decision
+        let after = st.view(false, &[0], true).unwrap();
+        assert_eq!(after.kind, "player");
+        let other = &after.combos[0];
+        let seat = after.player;
+        let t = st.view_tracked(false, &[], true, Some((seat, parse_hand(&other.hand).unwrap()))).unwrap().tracked.unwrap();
+        assert!(seat != p && t.in_range && !t.acting && t.freqs.is_empty() && t.equity > 0.0);
+        // one step on, a hand has as much left as it played that action
+        let c = root.combos.iter().find(|c| c.freqs[0] > 0.2 && c.freqs[0] < 0.8).or(root.combos.first()).unwrap();
+        let t = st.view_tracked(false, &[0], false, Some((p, parse_hand(&c.hand).unwrap()))).unwrap().tracked.unwrap();
+        assert!((t.left - c.freqs[0]).abs() < 1e-5, "{} left against {} played", t.left, c.freqs[0]);
+        // a card on the board, a hand outside the range, text that is not a hand
+        let t = st.view_tracked(false, &[], false, Some((p, parse_hand("KhAs").unwrap()))).unwrap().tracked.unwrap();
+        assert!(t.blocked && !t.in_range);
+        let t = st.view_tracked(false, &[], false, Some((p, parse_hand("7c3h").unwrap()))).unwrap().tracked.unwrap();
+        assert!(!t.blocked && !t.in_range && t.left == 0.0);
+        assert!(parse_hand("AsAs").is_err() && parse_hand("Ax").is_err() && parse_hand("AsK").is_err() && parse_hand("Zs2d").is_err());
+        assert!(st.view_tracked(false, &[], false, Some((3, (0, 1)))).is_err());
     }
 }

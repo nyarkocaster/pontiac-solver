@@ -37,7 +37,10 @@ export interface Summary3 {
 export interface Cell3 { full: number; weight: number; freqs: number[]; equity: number; ev: number }
 export interface Bucket3 { name: string; share: number; freqs: number[] }
 export interface Combo3 { hand: string; cell: number; weight: number; freqs: number[]; equity: number; ev: number }
+/** One exact hand followed through the result (see Tracked3 in multiway/src/study.rs). */
+export interface Tracked3 { player: number; blocked: boolean; folded: boolean; in_range: boolean; left: number; acting: boolean; freqs: number[]; equity: number; ev: number }
 export interface NodeView3 {
+  tracked?: Tracked3 | null;
   kind: "player" | "chance" | "terminal"; board: string[]; street: string; cards: [string, number][]; result: string; winner: number; player: number; pot: number;
   invested: number[]; folded: boolean[]; stack: number; actions: string[]; action_amounts: number[];
   action_freqs: number[]; grid: Cell3[]; buckets: Bucket3[]; combos: Combo3[]; ev: number[]; equity: number[];
@@ -49,7 +52,9 @@ export const mwProgress = () => call<[number, number, number, number]>("mw_progr
 export const mwCancel = () => call<void>("mw_cancel");
 export interface Estimate3 { nodes: number; memory_mb: number; combos: number[]; secs_per_iter: number; turn: boolean; start: number }
 export const mwEstimate = (spec: Spec3) => call<Estimate3>("mw_estimate", { spec });
-export const mwNode = (which: "base" | "locked", history: number[], ev = true) => call<NodeView3>("mw_node", { which, history, ev });
+/** `hand` follows one exact hand of one player, e.g. { player: 1, hand: "AsKd" }; the answer comes back in `tracked`. */
+export const mwNode = (which: "base" | "locked", history: number[], ev = true, hand?: { player: number; hand: string } | null) =>
+  call<NodeView3>("mw_node", { which, history, ev, ...(hand && hand.hand ? { handPlayer: hand.player, hand: hand.hand } : {}) });
 /** After a flop solve: solve one turn card exactly (every river card) from the ranges that reach it. */
 export const mwResolve = (which: "base" | "locked", history: number[], card: number) => call<Summary3>("mw_resolve", { which, history, card });
 

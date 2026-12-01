@@ -29,8 +29,8 @@ pub fn mw_solve(state: tauri::State<Slots3>, prog: tauri::State<Arc<Progress3>>,
 }
 
 #[tauri::command(async)]
-pub fn mw_node(state: tauri::State<Slots3>, slot: Option<u32>, which: String, history: Vec<usize>, ev: bool) -> Result<NodeView3, String> {
-    state.node(slot, which == "locked", &history, ev)
+pub fn mw_node(state: tauri::State<Slots3>, slot: Option<u32>, which: String, history: Vec<usize>, ev: bool, hand_player: Option<usize>, hand: Option<String>) -> Result<NodeView3, String> {
+    state.node_with_hand(slot, which == "locked", &history, ev, hand_player.unwrap_or(0), hand.as_deref().unwrap_or(""))
 }
 
 /// After a flop solve: solves one turn card exactly (every river card) from the ranges that reach it.
