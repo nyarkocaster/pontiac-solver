@@ -478,7 +478,15 @@
             </div>
             <div class="h-2 bg-paper rounded mt-1.5 overflow-hidden"><div class="h-full bg-felt transition-all" :style="{ width: progressPct + '%' }"></div></div>
             <p class="hint fact mt-1.5">Step {{ progress[1] }} of up to {{ progress[2] }}, {{ elapsedText }} so far. {{ progress[3] >= 100 ? "Measuring accuracy…" : `Within ${progress[3].toFixed(2)}% of the pot so far.` }}</p>
-            <label class="flex items-center gap-2 text-sm mt-1.5 cursor-pointer"><input type="checkbox" :checked="store.soundOn" @change="setSound(($event.target as HTMLInputElement).checked)" /> Chime when a long solve finishes</label>
+            <div class="flex items-center gap-2 text-sm mt-1.5">
+              <label for="done-sound">When a long solve finishes, play</label>
+              <select id="done-sound" class="input !py-1 !w-auto" :value="store.soundKind" @change="setSound(($event.target as HTMLSelectElement).value as SoundKind)">
+                <option value="chime">a chime</option>
+                <option value="engine">an engine starting up</option>
+                <option value="off">nothing</option>
+              </select>
+              <button v-if="store.soundKind !== 'off'" class="text-xs text-felt font-bold underline" @click="playSound(store.soundKind)">Hear it</button>
+            </div>
             <p class="hint mt-1">The result opens by itself when this finishes. You can keep reading this page meanwhile; changes made now apply to the next solve.</p>
           </div>
           <div v-else class="flex items-stretch gap-2 mt-2">
@@ -518,7 +526,7 @@ import { computed, nextTick, reactive, ref, watch } from "vue";
 import RangeSlider from "./RangeSlider.vue";
 import RangePaint from "./RangePaint.vue";
 import { memory } from "../../guided/memory";
-import { solveFinished } from "../../guided/done";
+import { solveFinished, playSound, type SoundKind } from "../../guided/done";
 import { user, saveRange, removeRange, saveSetup, removeSetup, noteRecent, lastSetup, type SavedSetup } from "../../guided/userData";
 import FlopReport, { type FlopRow } from "./FlopReport.vue";
 import { sessionStats, type PlayerStats, type SessionStats } from "../../guided/handStats";
@@ -1022,7 +1030,7 @@ async function runQueue() {
   }
 }
 function stopQueue() { queueStop = true; stopEarly(); }
-function setSound(on: boolean) { store.soundOn = on; try { localStorage.setItem("pontiac-sound", on ? "on" : "off"); } catch { /* not remembered */ } }
+function setSound(kind: SoundKind) { store.soundKind = kind; store.soundOn = kind !== "off"; try { localStorage.setItem("pontiac-sound", kind === "chime" ? "on" : kind); } catch { /* not remembered */ } }
 </script>
 
 <style scoped>
