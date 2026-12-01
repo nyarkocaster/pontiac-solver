@@ -1,7 +1,7 @@
 // Tauri command wrappers for the three-way river solver (AGPL-3.0-or-later).
 use multiway::study::*;
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, RwLock};
+use std::sync::Arc;
 
 #[tauri::command]
 pub fn mw_progress(prog: tauri::State<Arc<Progress3>>) -> (u8, u32, u32, f64) {
@@ -24,76 +24,43 @@ pub fn mw_estimate(spec: Spec3) -> Result<Estimate3, String> {
 }
 
 #[tauri::command(async)]
-pub fn mw_solve(state: tauri::State<RwLock<State3>>, prog: tauri::State<Arc<Progress3>>, spec: Spec3) -> Summary3 {
-    let prog: Arc<Progress3> = prog.inner().clone();
-    *state.write().unwrap() = State3::default();
-    match solve3(&spec, &prog) {
-        Ok(out) => {
-            let summary = out.summary.clone().unwrap_or_default();
-            *state.write().unwrap() = out;
-            prog.phase.store(4, Ordering::Relaxed);
-            summary
-        }
-        Err(e) => {
-            prog.phase.store(5, Ordering::Relaxed);
-            Summary3 { error: Some(e), ..Default::default() }
-        }
-    }
+pub fn mw_solve(state: tauri::State<Slots3>, prog: tauri::State<Arc<Progress3>>, slot: Option<u32>, spec: Spec3) -> Summary3 {
+    state.solve(slot, &spec, prog.inner())
 }
 
 #[tauri::command(async)]
-pub fn mw_node(state: tauri::State<RwLock<State3>>, which: String, history: Vec<usize>, ev: bool) -> Result<NodeView3, String> {
-    state.read().unwrap().view(which == "locked", &history, ev)
+pub fn mw_node(state: tauri::State<Slots3>, slot: Option<u32>, which: String, history: Vec<usize>, ev: bool) -> Result<NodeView3, String> {
+    state.node(slot, which == "locked", &history, ev)
 }
 
 /// After a flop solve: solves one turn card exactly (every river card) from the ranges that reach it.
 #[tauri::command(async)]
-pub fn mw_resolve(state: tauri::State<RwLock<State3>>, prog: tauri::State<Arc<Progress3>>, which: String, history: Vec<usize>, card: u8) -> Summary3 {
-    let prog: Arc<Progress3> = prog.inner().clone();
-    // free the previous exact solve before starting the next one
-    state.write().unwrap().sub = None;
-    let out = { let st = state.read().unwrap(); resolve_turn(&st, which == "locked", &history, card, &prog) };
-    match out {
-        Ok(sub) => {
-            let summary = sub.summary.clone();
-            state.write().unwrap().sub = Some(sub);
-            prog.phase.store(4, Ordering::Relaxed);
-            summary
-        }
-        Err(e) => {
-            prog.phase.store(5, Ordering::Relaxed);
-            Summary3 { error: Some(e), ..Default::default() }
-        }
-    }
+pub fn mw_resolve(state: tauri::State<Slots3>, prog: tauri::State<Arc<Progress3>>, slot: Option<u32>, which: String, history: Vec<usize>, card: u8) -> Summary3 {
+    state.resolve(slot, which == "locked", &history, card, prog.inner())
 }
 
 /// Solves the three-player spot again with hand-made locks, reusing the normal solve on screen.
+/// `round_player` and `round_share`: also simplify that player's own play (drop actions a hand takes less often than the share).
 #[tauri::command(async)]
-pub fn mw_relock(state: tauri::State<RwLock<State3>>, prog: tauri::State<Arc<Progress3>>, locks: Vec<ManualLock3>, habit: Option<bool>) -> Summary3 {
-    let prog: Arc<Progress3> = prog.inner().clone();
-    {
-        // free the previous locked solve (and any exact turn solve built on it) before making the next
-        let mut st = state.write().unwrap();
-        st.locked = None;
-        if st.sub.as_ref().map_or(false, |s| s.for_locked) { st.sub = None; }
-        if let Some(s) = st.summary.as_mut() { s.locked = false; }
-    }
-    let out = { let st = state.read().unwrap(); relock3_with(&st, &locks, &prog, habit.unwrap_or(true)) };
-    match out {
-        Ok((game, summary)) => {
-            let mut st = state.write().unwrap();
-            st.locked = Some(game); st.summary = Some(summary.clone());
-            prog.phase.store(4, Ordering::Relaxed);
-            summary
-        }
-        Err(e) => {
-            prog.phase.store(5, Ordering::Relaxed);
-            let mut s = state.read().unwrap().summary.clone().unwrap_or_default();
-            s.error = Some(e);
-            s
-        }
-    }
+pub fn mw_relock(state: tauri::State<Slots3>, prog: tauri::State<Arc<Progress3>>, slot: Option<u32>, locks: Vec<ManualLock3>, habit: Option<bool>, round_player: Option<usize>, round_share: Option<f32>) -> Summary3 {
+    state.relock(slot, &locks, habit.unwrap_or(true), round_player.zip(round_share), prog.inner())
 }
+
+/// Takes the three-player solve on screen further, to a tighter accuracy or for more steps.
+#[tauri::command(async)]
+pub fn mw_continue(state: tauri::State<Slots3>, prog: tauri::State<Arc<Progress3>>, slot: Option<u32>, accuracy_pct: f64, more_iters: u32) -> Summary3 {
+    state.further(slot, accuracy_pct, more_iters, prog.inner())
+}
+
+/// Puts a three-player result tab's solve aside on disk; it comes back when the tab is read.
+#[tauri::command(async)]
+pub fn mw_park(state: tauri::State<Slots3>, slot: u32) -> Result<(), String> {
+    state.park(slot, &crate::study_core::slot_dir(slot).join("three.bin"))
+}
+
+/// Closes a three-player result tab: frees its solve and its file.
+#[tauri::command]
+pub fn mw_drop(state: tauri::State<Slots3>, slot: u32) { state.drop_slot(slot) }
 
 /// Heads-up push/fold equilibrium for one stack depth.
 #[tauri::command(async)]

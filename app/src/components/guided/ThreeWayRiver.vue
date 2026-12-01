@@ -1,6 +1,6 @@
 <template>
   <div class="h-full overflow-hidden bg-paper text-ink font-body">
-    <div class="mx-auto px-6 pt-3 pb-3 h-full flex flex-col" :class="step === 'results' ? 'max-w-[1760px]' : 'max-w-[1180px]'">
+    <div class="mx-auto pt-3 pb-3 h-full flex flex-col" :class="[step === 'results' ? 'max-w-[1760px]' : 'max-w-[1180px]', narrow ? 'px-3' : 'px-6']">
       <!-- nothing solved yet -->
       <div v-if="step === 'setup'" class="max-w-xl mx-auto mt-24 text-center">
         <h1 class="font-display font-extrabold text-2xl">No result yet</h1>
@@ -211,12 +211,27 @@
               <HandTypes class="mt-2" :combos="node.combos" :board="node.board" :actions="node.actions.map((x) => actionText(x))" :colors="colors" :picked="typePick" @pick="typePick = $event" />
             </div>
             <div class="panel text-sm">
+              <h3 class="font-bold">Make it simpler to play: less mixing</h3>
+              <div class="flex flex-wrap items-center gap-2 mt-1">
+                <span>With each of {{ players[heroSolved].name === "You" || players[heroSolved].name.startsWith("You ") ? "my" : players[heroSolved].name + "'s" }} hands dropping actions it takes under</span>
+                <select v-model.number="roundAt" class="input !py-1 !w-44" aria-label="How rarely a hand takes an action before the action is dropped"><option :value="0.1">10% of the time</option><option :value="0.25">25% of the time</option><option :value="0.5">50% (one action a hand)</option></select>
+                <button class="btn-quiet" :disabled="relocking || furthering" @click="costOfRounding">{{ relocking && roundRunning ? `Solving… step ${progress[1]}` : "What does it cost?" }}</button>
+              </div>
+              <p class="hint mt-1">That player's play is fixed that way at every decision and the other two are solved again against it. The answer shows as a second strategy to switch to at the top. Dropping bet sizes from a three-player tree is done in Study a spot, by choosing fewer sizes.</p>
+            </div>
+            <div class="panel text-sm">
               <h3 class="font-bold">How good is this solution?</h3>
               <p class="mt-1">
                 Best gain any single player could get by changing their own strategy:
                 <b>{{ worstGain.toFixed(2) }}% of the pot</b> ({{ worstGain <= 0.15 ? "very close" : worstGain <= 0.5 ? "close enough to study" : "rough, solve longer" }}).
-                Solved in {{ (which === "base" ? summary.base_secs : summary.locked_secs).toFixed(0) }}s.
+                Solved in {{ (which === "base" ? summary.base_secs : summary.locked_secs).toFixed(0) }}s<template v-if="summary.cancelled">, stopped early</template>.
               </p>
+              <p v-if="furthering" class="mt-1.5 font-bold" role="status">Solving further: step {{ progress[1] }}<template v-if="progress[3] < 100">, {{ progress[3].toFixed(2) }}% of the pot left</template>. <button class="underline text-felt" @click="api.mwCancel()">Stop</button></p>
+              <p v-else-if="summary.can_continue && !relocking" class="mt-1.5">
+                <button v-if="!furtherOpen" class="underline font-bold text-felt" title="Carry the normal solve on from where it stopped" @click="openFurther">Solve further</button>
+                <span v-else class="inline-flex flex-wrap items-center gap-1.5">Solve further, until no player can gain more than <input v-model.number="furtherPct" type="number" min="0.02" step="0.05" class="input !w-20 !py-0.5 text-sm" aria-label="Accuracy to reach, percent of the pot" @keyup.enter="solveFurther" />% of the pot <button class="btn-quiet !py-0.5" :disabled="!(furtherPct > 0)" @click="solveFurther">Go</button> <button class="underline text-xs" @click="furtherOpen = false">Cancel</button></span>
+              </p>
+              <p v-if="furtherNote" class="mt-1 font-bold" :class="furtherBad ? 'text-danger' : 'text-felt'" role="status">{{ furtherNote }}</p>
               <p v-if="node.exact && exactSummary" class="mt-1.5">
                 This turn card was then solved exactly: <b>{{ Math.max(0, ...(exactSummary.locked ? exactSummary.locked_gain_pct : exactSummary.base_gain_pct)).toFixed(2) }}% of the pot</b> left, in {{ (exactSummary.base_secs + exactSummary.locked_secs).toFixed(0) }}s.
               </p>
@@ -226,7 +241,8 @@
               </p>
               <p v-if="summary.locked" class="mt-2">
                 Average result with normal play: {{ evLine(summary.base_ev) }}.<br />
-                {{ manualLocks.length ? "With the locks" : "Against the habit" }}: {{ evLine(summary.locked_ev) }}.
+                {{ roundedAt ? "With your play simplified" : manualLocks.length ? "With the locks" : "Against the habit" }}: {{ evLine(summary.locked_ev) }}.
+                <template v-if="roundedAt">Your hands dropped the actions they take less than {{ Math.round(roundedAt * 100) }}% of the time, and both others were solved again against that: it costs you <b>{{ money1(Math.max(0, summary.base_ev[heroSolved] - summary.locked_ev[heroSolved])) }}</b> a hand at most, the worst case against opponents who know exactly how you simplified.</template>
               </p>
             </div>
           </div>
@@ -241,6 +257,15 @@
               </div>
               <ChartMode v-model="chartMode" class="mt-2" />
               <HandGrid class="mt-3 mx-auto" style="max-width: max(380px, calc(100vh - 24rem))" :grid="node.grid" :colors="colors" :values="node.has_ev" :selected="selected" :marks="suitMarks" :mode="node.has_ev ? chartMode : chartMode === 'ev' ? 'strategy' : chartMode" :fmt-ev="money" :lit="typeLit ?? undefined" @select="selected = selected === $event ? null : $event" />
+              <div class="flex flex-wrap items-center gap-1.5 mt-2 text-xs">
+                <span class="font-bold">Copy as range text:</span>
+                <button class="chip" title="Every hand this player still holds here, with how much of each is left" @click="copyRange(-1)">all hands here</button>
+                <button v-for="(a, i) in node.actions" :key="i" class="chip" :title="`The hands that take this action here, each with how often`" @click="copyRange(i)"><span class="inline-block w-2 h-2 rounded-sm mr-1" :style="{ background: colors[i] }"></span>{{ actionText(a) }}</button>
+                <span class="font-bold ml-2">Picture of this chart:</span>
+                <button class="chip" title="Copy the chart as a picture, to paste into a chat or a document" @click="chartPicture('copy')">copy</button>
+                <button class="chip" title="Save the chart as a PNG file" @click="chartPicture('save')">save</button>
+                <span v-if="copied" class="text-felt font-bold" role="status">{{ copied }}</span>
+              </div>
               <p v-if="typeOn" class="hint fact mt-2">{{ typeText }} <button class="underline text-felt font-bold" @click="typePick = {}">Show all hands</button></p>
               <p class="hint mt-2">The fill height shows how much of each hand is still here. A sliver means that hand rarely reaches this point, so it barely moves the totals on the left.</p>
               <p v-if="selected === null" class="hint mt-1">Click a square to see every exact hand in it. A dot in the corner marks squares where the suits play differently.</p>
@@ -259,6 +284,8 @@
 import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
 import * as api from "../../guided/api3";
 import { studyRangeGrid } from "../../guided/api";
+import { formatRange, rangePercent } from "../../guided/rangeTools";
+import { drawChart, copyPicture, savePicture } from "../../guided/chartPicture";
 import * as api2 from "../../guided/api";
 import { memory, refreshMemory, releaseSolve, startMemoryWatch, gb, fit, slowText, noFitText } from "../../guided/memory";
 import { RANGES, PROFILES, LEAKS, RANK_CHARS, SUIT_CHARS, SUIT_SYMBOL, SUIT_COLOR, cardStr } from "../../guided/data";
@@ -292,8 +319,11 @@ const RANKS_DESC = [12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0];
 
 const step = ref<"setup" | "results">("setup");
 const emit = defineEmits<{ (e: "new"): void }>();
+// `slot`: which backend solve this screen shows (one per result tab)
+const props = withDefaults(defineProps<{ slot?: number; active?: boolean; narrow?: boolean }>(), { slot: 0, active: true, narrow: false });
+const sapi = api.api3For(props.slot); const sapi2 = api2.apiFor(props.slot);
 const fromBuilder = ref(false);
-const newSpot = () => { step.value = "setup"; if (fromBuilder.value) emit("new"); };
+const newSpot = () => emit("new"); // the result stays open in its tab
 const scenarioId = ref("open_two");
 const players = reactive<Seat3[]>([{ name: "", preset: "", range: "" }, { name: "", preset: "", range: "" }, { name: "", preset: "", range: "" }]);
 const hero = ref(1);
@@ -437,7 +467,7 @@ const memoryProblem = computed(() => {
   if (how === "slow" && !memory.allowSlow) return slowText(e.memory_mb, freeMb.value) + " Tick “Solve anyway” on the Study a spot page to start it.";
   return "";
 });
-watch(() => memory.released.threeway, () => { step.value = "setup"; node.value = null; summary.value = null; });
+
 const duration = (s: number) => (s < 45 ? "under a minute" : s < 5400 ? `about ${Math.max(1, Math.round(s / 60))} minute${Math.round(s / 60) > 1 ? "s" : ""}` : `about ${(s / 3600).toFixed(1)} hours`);
 const timeText = computed(() => duration(estSecs.value));
 
@@ -492,7 +522,7 @@ async function saveSpot() {
   if (!lastPayload) { saveError.value = "Only spots set up in Study a spot can be saved."; return; }
   saveState.value = "busy"; saveError.value = "";
   const cards = lastPayload.board.map((c) => RANK_CHARS[c >> 2] + SUIT_SYMBOL[SUIT_CHARS[c & 3]]).join(" ");
-  try { await api2.librarySaveThree(`${lastPayload.names.join(", ")} · ${cards}`, { payload: lastPayload, locks: lockStale.value ? [] : activeLocks.value }); saveState.value = "done"; }
+  try { await sapi2.librarySaveThree(`${lastPayload.names.join(", ")} · ${cards}`, { payload: lastPayload, locks: lockStale.value ? [] : activeLocks.value }); saveState.value = "done"; }
   catch (e) { saveError.value = String((e as Error).message ?? e); saveState.value = ""; }
 }
 /** Puts a spot from the spot builder on this screen, ready to solve or to show a stored solve. */
@@ -523,7 +553,7 @@ async function openSaved(e: api2.LibraryEntry): Promise<{ ok: boolean; error: st
   if (!p) return { ok: false, error: "That entry is missing its spot." };
   try {
     await applyCustom(p);
-    const s = await api2.libraryOpenThree<api.Summary3>(e.id);
+    const s = await sapi2.libraryOpenThree<api.Summary3>(e.id);
     solvedScale.value = scale.value;
     await showSolved(s, (e.meta.locks as api.ManualLock3[] | undefined) ?? []);
     saveState.value = "done";
@@ -532,7 +562,7 @@ async function openSaved(e: api2.LibraryEntry): Promise<{ ok: boolean; error: st
 }
 /** Switches the screen to a solve the engine now holds. */
 async function showSolved(s: api.Summary3, locks: api.ManualLock3[] = []) {
-  manualLocks.value = locks; lockStale.value = false; lockError.value = ""; hadHabit.value = leaks.value.length > 0; habitOn.value = true; solvedHabit.value = true; lockNote.value = "";
+  manualLocks.value = locks; lockStale.value = false; lockError.value = ""; hadHabit.value = leaks.value.length > 0; habitOn.value = true; solvedHabit.value = true; lockNote.value = ""; roundedAt.value = 0; furtherNote.value = ""; furtherOpen.value = false;
   summary.value = s;
   startLen.value = board.value.length;
   heroSolved.value = hero.value; habitSolved.value = Math.max(habitSeat.value, 0);
@@ -551,7 +581,7 @@ async function solve() {
   const timer = window.setInterval(async () => { elapsed.value = Math.round((Date.now() - began) / 1000); try { progress.value = await api.mwProgress(); } catch { /* ignore */ } }, 400);
   try {
     const usedScale = scale.value;
-    const s = await api.mwSolve(spec.value);
+    const s = await sapi.mwSolve(spec.value);
     solvedScale.value = usedScale;
     if (s.error) { error.value = s.error; return; }
     await showSolved(s);
@@ -572,9 +602,9 @@ async function load() {
   const token = ++loadToken; const w = which.value; const h = [...history.value];
   // strategies first (fast), then the EVs, which need a walk of everything below this point
   loading = true;
-  try { node.value = await api.mwNode(w, h, false); } finally { loading = false; }
-  other.value = summary.value?.locked ? await api.mwNode(w === "base" ? "locked" : "base", h, false).catch(() => null) : null;
-  api.mwNode(w, h, true).then((full) => { if (token === loadToken) node.value = full; }).catch(() => undefined);
+  try { node.value = await sapi.mwNode(w, h, false); } finally { loading = false; }
+  other.value = summary.value?.locked ? await sapi.mwNode(w === "base" ? "locked" : "base", h, false).catch(() => null) : null;
+  sapi.mwNode(w, h, true).then((full) => { if (token === loadToken) node.value = full; }).catch(() => undefined);
 }
 async function play(i: number) {
   if (!node.value || node.value.kind !== "player" || loading) return;
@@ -609,7 +639,7 @@ async function deal(card: number) {
     const began = Date.now(); elapsed.value = 0;
     const timer = window.setInterval(async () => { elapsed.value = Math.round((Date.now() - began) / 1000); try { progress.value = await api.mwProgress(); } catch { /* ignore */ } }, 400);
     try {
-      const s = await api.mwResolve(which.value, [...history.value], card);
+      const s = await sapi.mwResolve(which.value, [...history.value], card);
       if (s.error) { resolveError.value = s.error; exactAt.value = null; return; }
       exactSummary.value = s; exactAt.value = { which: which.value, prefix: [...history.value, card] };
     } catch (e) { resolveError.value = String((e as Error).message ?? e); return; }
@@ -622,7 +652,7 @@ async function deal(card: number) {
 }
 /** what the next player does, and who is ahead, if this card comes (from the solve already done) */
 async function loadCard(id: number): Promise<CardRow> {
-  const v = await api.mwNode(which.value, [...history.value, id], false);
+  const v = await sapi.mwNode(which.value, [...history.value, id], false);
   const bet = v.actions.reduce((a, name, i) => a + (/^(Bet|Raise|All-in)/.test(name) ? v.action_freqs[i] : 0), 0);
   return { actor: v.kind === "player" ? players[v.player].name : "the next player", bet, equity: v.equity.map((e, i) => (v.folded[i] ? undefined : e)) as number[] };
 }
@@ -634,7 +664,7 @@ const lockOpen = ref(false); const lockScope = ref<"all" | "cell">("all"); const
 const lockStale = ref(false); const relocking = ref(false); const lockError = ref("");
 const lockTotal = computed(() => lockPct.value.reduce((a, v) => a + (Number(v) || 0), 0));
 const hadHabit = ref(false);
-const lockedLabel = computed(() => (activeLocks.value.length && !lockStale.value ? (hadHabit.value && solvedHabit.value ? "Vs the habit and your locks" : "With your locks") : `Vs ${players[habitSolved.value].name}'s habit`));
+const lockedLabel = computed(() => roundedAt.value ? "Your play, simplified" : (activeLocks.value.length && !lockStale.value ? (hadHabit.value && solvedHabit.value ? "Vs the habit and your locks" : "With your locks") : `Vs ${players[habitSolved.value].name}'s habit`));
 const lockedHere = computed(() => activeLocks.value.some((l) => l.history.join() === history.value.join()));
 function fillLock() {
   const v = node.value; if (!v || v.kind !== "player") return;
@@ -667,7 +697,7 @@ async function locksChanged() {
   if (!summary.value?.locked) return;
   try {
     // with nothing to lock the backend drops the locked solve and says so; that message is not an error here
-    const s = await api.mwRelock([], false);
+    const s = await sapi.mwRelock([], false);
     summary.value = { ...s, locked: false, error: null }; which.value = "base"; saveState.value = "";
     if (exactAt.value?.which === "locked") exactAt.value = null;
     lockNote.value = "No locks are in use, so the normal solve is back on screen.";
@@ -677,13 +707,77 @@ async function locksChanged() {
 const removeLock = (i: number) => { manualLocks.value = manualLocks.value.filter((_l, j) => j !== i); return locksChanged(); };
 const removeAllLocks = () => { manualLocks.value = []; return locksChanged(); };
 const toggleLock = (i: number) => { manualLocks.value = manualLocks.value.map((l, j) => (j === i ? { ...l, off: !l.off } : l)); return locksChanged(); };
+// ---- carry the normal solve on; price a simpler way of playing; copy the range or the chart
+const furthering = ref(false); const furtherOpen = ref(false); const furtherPct = ref(0.25); const furtherNote = ref(""); const furtherBad = ref(false);
+function openFurther() { const now = Math.max(0, ...(summary.value?.base_gain_pct ?? [0.5])); furtherPct.value = Math.max(0.02, Math.round((now / 2) * 100) / 100); furtherNote.value = ""; furtherOpen.value = true; }
+async function solveFurther() {
+  if (furthering.value || !(furtherPct.value > 0) || !summary.value) return;
+  const before = Math.max(0, ...summary.value.base_gain_pct); const hadLocked = summary.value.locked;
+  if (furtherPct.value >= before) { furtherNote.value = `It is already at ${before.toFixed(2)}% of the pot. Ask for a smaller figure.`; furtherBad.value = false; return; }
+  furthering.value = true; furtherOpen.value = false; furtherNote.value = ""; furtherBad.value = false; progress.value = [1, summary.value.base_iters, summary.value.base_iters + 1, 100];
+  const timer = window.setInterval(async () => { try { progress.value = await api.mwProgress(); } catch { /* keep the last reading */ } }, 400);
+  try {
+    const s = await sapi.mwContinue(furtherPct.value, 4000);
+    if (s.error) { furtherNote.value = s.error; furtherBad.value = true; summary.value = { ...s, error: null }; }
+    else {
+      summary.value = s; which.value = "base"; roundedAt.value = 0; exactAt.value = null; exactSummary.value = null; saveState.value = "";
+      if (hadLocked) lockStale.value = activeLocks.value.length > 0 || useHabit.value;
+      furtherNote.value = `Now ${Math.max(0, ...s.base_gain_pct).toFixed(2)}% of the pot left (was ${before.toFixed(2)}%).${hadLocked ? " The locked solve was built on the old answer and was dropped; solve again with your locks." : ""}`;
+    }
+    await load();
+  } catch (e) { furtherNote.value = String((e as Error).message ?? e); furtherBad.value = true; }
+  finally { window.clearInterval(timer); furthering.value = false; }
+}
+const roundAt = ref(0.25); const roundedAt = ref(0); const roundRunning = ref(false);
+async function costOfRounding() {
+  relocking.value = true; roundRunning.value = true; lockError.value = ""; lockNote.value = "";
+  const timer = window.setInterval(async () => { try { progress.value = await api.mwProgress(); } catch { /* ignore */ } }, 400);
+  try {
+    const s = await sapi.mwRelock([], false, { player: heroSolved.value, share: roundAt.value });
+    if (s.error) { lockError.value = s.error === "Solve cancelled" ? "Stopped. The normal solve is still here." : s.error; summary.value = { ...s, error: null }; furtherNote.value = lockError.value; furtherBad.value = true; roundedAt.value = 0; }
+    else { summary.value = s; roundedAt.value = roundAt.value; which.value = "locked"; lockStale.value = manualLocks.value.length > 0; saveState.value = ""; if (exactAt.value?.which === "locked") exactAt.value = null; }
+    await load();
+  } catch (e) { furtherNote.value = String((e as Error).message ?? e); furtherBad.value = true; }
+  finally { window.clearInterval(timer); relocking.value = false; roundRunning.value = false; }
+}
+const copied = ref("");
+const R13 = "AKQJT98765432";
+const cellHand = (i: number) => { const r = Math.floor(i / 13), k = i % 13; return r === k ? R13[r] + R13[k] : r < k ? R13[r] + R13[k] + "s" : R13[k] + R13[r] + "o"; };
+async function copyRange(action: number) {
+  const v = node.value; if (!v || v.kind !== "player") return;
+  const weights = new Map<string, number>();
+  v.grid.forEach((c, i) => {
+    const left = c.full > 0 ? Math.min(1, c.weight / c.full) : 0;
+    const w = Math.round(left * (action < 0 ? 1 : c.freqs[action] ?? 0) * 100) / 100;
+    if (w >= 0.01) weights.set(cellHand(i), Math.min(1, w));
+  });
+  const text = formatRange({ weights, extras: [] });
+  try { await navigator.clipboard.writeText(text); copied.value = text ? `Copied (${rangePercent({ weights, extras: [] }).toFixed(1)}% of hands)` : "Nothing to copy: no hands take this action"; }
+  catch { copied.value = "Could not reach the clipboard"; }
+  window.setTimeout(() => { copied.value = ""; }, 2500);
+}
+async function chartPicture(how: "copy" | "save") {
+  const v = node.value; if (!v || v.kind !== "player") return;
+  const who = players[v.player].name;
+  const cv = drawChart({
+    title: `${who} on ${v.board.map((c) => (c[0] === "T" ? "10" : c[0]) + SUIT_SYMBOL[c[1]]).join(" ")}`,
+    sub: `Three players: ${players.map((p) => p.name).join(", ")}. ${steps.value.filter((x) => !x.card).map((x) => `${x.who} ${x.text.toLowerCase()}`).join(" › ") || "First decision"}. Pot ${money(v.pot)}.`,
+    grid: v.grid.map((c) => ({ ...c, reach: c.weight })) as unknown as api2.Cell[], actions: v.actions.map((a) => actionText(a)), freqs: v.action_freqs, colors: colors.value, dark: document.documentElement.classList.contains("dark"),
+  });
+  try {
+    if (how === "copy") { await copyPicture(cv); copied.value = "Picture copied"; }
+    else if (await savePicture(cv, `${who} ${v.board.join("")}.png`.replace(/[^\w .-]+/g, " "))) copied.value = "Picture saved";
+  } catch (e) { copied.value = how === "copy" ? "Could not copy a picture here; use save" : String((e as Error).message ?? e); }
+  window.setTimeout(() => { copied.value = ""; }, 2500);
+}
 async function relockNow() {
+  roundedAt.value = 0;
   relocking.value = true; lockError.value = ""; progress.value = [2, 0, spec.value.max_iter, 100];
   const timer = window.setInterval(async () => { try { progress.value = await api.mwProgress(); } catch { /* ignore */ } }, 400);
   try {
     lockNote.value = "";
     const withHabit = useHabit.value;
-    const s = await api.mwRelock(activeLocks.value, withHabit);
+    const s = await sapi.mwRelock(activeLocks.value, withHabit);
     if (!s.error) solvedHabit.value = withHabit;
     if (s.error) { lockError.value = s.error === "Solve cancelled" ? "Stopped. The normal solve is still here." : s.error; summary.value = { ...s, error: null }; which.value = "base"; }
     else { summary.value = s; which.value = "locked"; lockStale.value = false; saveState.value = ""; exactAt.value = exactAt.value?.which === "locked" ? null : exactAt.value; }
@@ -823,6 +917,7 @@ onMounted(() => {
 .btn-solve { @apply w-full py-3 rounded-lg bg-felt text-white text-lg font-bold hover:bg-felt-dark disabled:opacity-40 disabled:hover:bg-felt; }
 .btn-quiet { @apply px-3 py-1.5 rounded-md border border-rule bg-surface text-sm font-bold hover:border-felt disabled:opacity-40; }
 .crumb { @apply px-2.5 py-1 rounded-md bg-surface border border-rule hover:border-felt; }
+.chip { @apply inline-flex items-center px-2 py-0.5 rounded-full border border-rule bg-surface font-bold hover:border-felt; }
 .panel { @apply bg-surface rounded-xl border border-rule p-4; }
 .action-row { @apply w-full flex items-center gap-3 rounded-lg border border-rule px-3 py-2 hover:border-felt hover:bg-felt-light/40 transition-colors; }
 .seg { @apply inline-flex rounded-lg border border-ink overflow-hidden; }

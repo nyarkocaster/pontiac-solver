@@ -122,17 +122,20 @@ pub fn library_save_two(state: tauri::State<Slots>, slot: Option<u32>, name: Str
 }
 
 #[tauri::command(async)]
-pub fn library_save_three(state: tauri::State<std::sync::RwLock<multiway::study::State3>>, name: String, meta: serde_json::Value) -> Result<LibraryEntry, String> {
-    crate::study_core::library_save_three(Some(&state.read().unwrap()), &name, meta)
+pub fn library_save_three(state: tauri::State<multiway::study::Slots3>, slot: Option<u32>, name: String, meta: serde_json::Value) -> Result<LibraryEntry, String> {
+    let st = state.awake(slot)?;
+    let g = st.read().unwrap();
+    crate::study_core::library_save_three(Some(&g), &name, meta)
 }
 
 /// Puts a stored three-player solve on the three-player screen. Returns its summary.
 #[tauri::command(async)]
-pub fn library_open_three(state: tauri::State<std::sync::RwLock<multiway::study::State3>>, id: String) -> Result<multiway::study::Summary3, String> {
-    *state.write().unwrap() = Default::default(); // free the solve on screen before reading the next
+pub fn library_open_three(state: tauri::State<multiway::study::Slots3>, slot: Option<u32>, id: String) -> Result<multiway::study::Summary3, String> {
+    let slot_state = state.get(slot);
+    slot_state.write().unwrap().clear(); // free what the slot held before reading the next
     let st = crate::study_core::library_open_three(&id)?;
     let summary = st.summary.clone().unwrap_or_default();
-    *state.write().unwrap() = st;
+    *slot_state.write().unwrap() = st;
     Ok(summary)
 }
 

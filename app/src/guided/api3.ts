@@ -1,10 +1,14 @@
 // Three-way river solver API. Same transport as api.ts (Tauri in the app, dev server in a browser).
 import { invoke } from "@tauri-apps/api";
+import * as me from "./api3";
 
 const inTauri = () => typeof window !== "undefined" && "__TAURI_IPC__" in window;
 const DEV_URL = "http://127.0.0.1:8765";
 
-async function call<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
+// Which result tab a call is for (see api.ts): each tab holds its own solve in the backend.
+let slotNow = 0;
+async function call<T>(cmd: string, args0: Record<string, unknown> = {}): Promise<T> {
+  const args = { slot: slotNow, ...args0 };
   if (inTauri()) return (await invoke(cmd, args)) as T;
   const res = await fetch(`${DEV_URL}/${cmd}`, { method: "POST", body: JSON.stringify(args) });
   const text = await res.text();
@@ -25,6 +29,8 @@ export interface Summary3 {
   base_ev: number[]; base_gain_pct: number[]; base_secs: number; base_iters: number;
   locked: boolean; locked_ev: number[]; locked_gain_pct: number[]; locked_secs: number; locked_iters: number;
   locked_nodes: number; combos: number[]; nodes: number; memory_mb: number; cancelled: boolean; error: string | null;
+  /** the solver's working numbers are in memory, so the normal solve can be taken further */
+  can_continue?: boolean;
   /** share of the prize pool (percent) per player, when solved for prize money */
   icm?: { base_share: number[]; locked_share: number[]; split: number[] } | null;
 }
@@ -50,7 +56,23 @@ export const mwResolve = (which: "base" | "locked", history: number[], card: num
 /** A strategy fixed by hand at one decision; `cells` empty = every hand. */
 export interface ManualLock3 { history: number[]; cells: number[]; freqs: number[]; label?: string; /** kept in the list but left out of the next solve */ off?: boolean }
 /** Solves again with hand-made locks, reusing the normal solve on screen. */
-export const mwRelock = (locks: ManualLock3[], habit = true) => call<Summary3>("mw_relock", { habit, locks: locks.map((l) => ({ history: l.history, cells: l.cells, freqs: l.freqs })) });
+export const mwRelock = (locks: ManualLock3[], habit = true, round?: { player: number; share: number }) =>
+  call<Summary3>("mw_relock", { habit, locks: locks.map((l) => ({ history: l.history, cells: l.cells, freqs: l.freqs })), ...(round ? { roundPlayer: round.player, roundShare: round.share } : {}) });
+/** Takes the normal solve on screen further, to a tighter accuracy or for more steps. */
+export const mwContinue = (accuracyPct: number, moreIters: number) => call<Summary3>("mw_continue", { accuracyPct, moreIters });
+/** Puts a tab's solve aside on disk to free its memory; it comes back by itself when read. */
+export const mwPark = (slot: number) => call<void>("mw_park", { slot });
+/** Frees a tab's solve and deletes its file. */
+export const mwDrop = (slot: number) => call<void>("mw_drop", { slot });
+type Fns = typeof import("./api3");
+/** The same functions as this module, each addressed to one result tab's solve. */
+export function api3For(slot: number): Fns {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(me)) {
+    out[k] = typeof v !== "function" ? v : (...a: unknown[]) => { const before = slotNow; slotNow = slot; try { return (v as (...x: unknown[]) => unknown)(...a); } finally { slotNow = before; } };
+  }
+  return out as Fns;
+}
 
 export interface PushFold {
   stack_bb: number; small_blind: number; ante: number; jam_pct: number; call_pct: number;

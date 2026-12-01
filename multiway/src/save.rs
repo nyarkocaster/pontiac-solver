@@ -121,6 +121,7 @@ pub fn load_state(input: impl Read) -> Result<(State3, String), String> {
     let head: Head = serde_json::from_slice(&head).map_err(|_| "the file could not be read (saved by a different version?)".to_string())?;
     if head.format != FORMAT { return Err("this file was saved by a newer version of Pontiac".into()); }
     let mut st = State3 { spec: Some(head.spec), summary: Some(head.summary), ..Default::default() };
+    if let Some(s) = st.summary.as_mut() { s.can_continue = false; } // a file keeps the answer, not the working numbers
     let (mut sub_base, mut sub_locked) = (None, None);
     for name in &head.games {
         let g = read_game(&mut r)?;
@@ -129,6 +130,89 @@ pub fn load_state(input: impl Read) -> Result<(State3, String), String> {
     if st.base.is_none() { return Err("the file is damaged".into()); }
     if let (Some(h), Some(base)) = (head.sub, sub_base) { st.sub = Some(Sub { for_locked: h.for_locked, prefix: h.prefix, base, locked: sub_locked, summary: h.summary }); }
     Ok((st, head.memo))
+}
+
+// ---- putting a solve aside on disk and bringing it back, working numbers included
+
+const PARK_MAGIC: &[u8; 8] = b"PONTIAC3";
+const PARK_FORMAT: u32 = 1001;
+
+/// The solver's working numbers for one tree (the regrets and their scales), after `write_game`.
+fn write_working(w: &mut impl Write, g: &Game) -> Result<(), String> {
+    put_u32(w, g.allocated as u32)?;
+    if !g.allocated { return Ok(()); }
+    for node in &g.nodes {
+        if node.kind != Kind::Decision { continue; }
+        // SAFETY: nothing is solving while a solve is written out
+        let data = unsafe { &*node.data.get() };
+        put(w, &data.regret_scale.to_le_bytes())?;
+        put_u32(w, data.regrets.len() as u32)?;
+        let mut raw = Vec::with_capacity(data.regrets.len() * 2);
+        for &x in &data.regrets { raw.extend_from_slice(&x.to_le_bytes()); }
+        put(w, &raw)?;
+    }
+    Ok(())
+}
+
+fn read_working(r: &mut impl Read, g: &mut Game) -> Result<(), String> {
+    if get_u32(r)? == 0 { return Ok(()); }
+    for id in 0..g.nodes.len() {
+        if g.nodes[id].kind != Kind::Decision { continue; }
+        let scale = f32::from_le_bytes(get::<4>(r)?);
+        let len = get_u32(r)? as usize;
+        if len != g.nodes[id].actions.len() * g.hands[g.nodes[id].player].len() { return Err("the file put aside for this result does not match its tree".into()); }
+        let mut raw = vec![0u8; len * 2];
+        r.read_exact(&mut raw).map_err(|_| "the file put aside for this result is cut short".to_string())?;
+        let data = g.nodes[id].data.get_mut();
+        data.regrets = raw.chunks_exact(2).map(|c| i16::from_le_bytes([c[0], c[1]])).collect();
+        data.regret_scale = scale;
+    }
+    g.allocated = true;
+    Ok(())
+}
+
+/// Writes every solve of `st` with its working numbers, lightly compressed for speed.
+pub fn park_file(st: &State3, path: &std::path::Path) -> Result<(), String> {
+    let (Some(base), Some(spec), Some(summary)) = (&st.base, &st.spec, &st.summary) else { return Err("there is no solve to put aside".into()) };
+    let f = std::fs::File::create(path).map_err(|e| format!("could not put the solve aside on disk: {e}"))?;
+    let mut out = std::io::BufWriter::with_capacity(4 << 20, f);
+    put(&mut out, PARK_MAGIC)?;
+    let mut w = zstd::stream::write::Encoder::new(out, 1).map_err(|e| e.to_string())?;
+    let mut games = vec!["base".to_string()];
+    if st.locked.is_some() { games.push("locked".into()); }
+    if let Some(sub) = &st.sub { games.push("sub_base".into()); if sub.locked.is_some() { games.push("sub_locked".into()); } }
+    let head = Head { format: PARK_FORMAT, memo: String::new(), spec: spec.clone(), summary: summary.clone(), games,
+        sub: st.sub.as_ref().map(|s| SubHead { for_locked: s.for_locked, prefix: s.prefix.clone(), summary: s.summary.clone() }) };
+    let head = serde_json::to_vec(&head).map_err(|e| e.to_string())?;
+    put_u32(&mut w, head.len() as u32)?; put(&mut w, &head)?;
+    let mut one = |w: &mut zstd::stream::write::Encoder<'static, std::io::BufWriter<std::fs::File>>, g: &Game| -> Result<(), String> { write_game(w, g)?; write_working(w, g) };
+    one(&mut w, base)?;
+    if let Some(g) = &st.locked { one(&mut w, g)?; }
+    if let Some(sub) = &st.sub { one(&mut w, &sub.base)?; if let Some(g) = &sub.locked { one(&mut w, g)?; } }
+    w.finish().map_err(|e| format!("could not put the solve aside on disk: {e}"))?.flush().map_err(|e| format!("could not put the solve aside on disk: {e}"))
+}
+
+/// Reads back what `park_file` wrote. Only the solves are used by the caller.
+pub fn unpark_file(path: &std::path::Path) -> Result<State3, String> {
+    let f = std::fs::File::open(path).map_err(|e| format!("could not read the solve back from disk: {e}"))?;
+    let mut input = std::io::BufReader::with_capacity(4 << 20, f);
+    if &get::<8>(&mut input)? != PARK_MAGIC { return Err("the file put aside for this result is damaged".into()); }
+    let mut r = zstd::stream::read::Decoder::new(input).map_err(|e| e.to_string())?;
+    let n = get_u32(&mut r)? as usize;
+    if n > 64 << 20 { return Err("the file put aside for this result is damaged".into()); }
+    let mut head = vec![0u8; n];
+    r.read_exact(&mut head).map_err(|_| "the file put aside for this result is cut short".to_string())?;
+    let head: Head = serde_json::from_slice(&head).map_err(|_| "the file put aside for this result could not be read".to_string())?;
+    if head.format != PARK_FORMAT { return Err("the file put aside for this result is damaged".into()); }
+    let mut st = State3 { spec: Some(head.spec), summary: Some(head.summary), ..Default::default() };
+    let (mut sub_base, mut sub_locked) = (None, None);
+    for name in &head.games {
+        let mut g = read_game(&mut r)?;
+        read_working(&mut r, &mut g)?;
+        match name.as_str() { "base" => st.base = Some(g), "locked" => st.locked = Some(g), "sub_base" => sub_base = Some(g), "sub_locked" => sub_locked = Some(g), _ => return Err("the file put aside for this result is damaged".into()) }
+    }
+    if let (Some(h), Some(base)) = (head.sub, sub_base) { st.sub = Some(Sub { for_locked: h.for_locked, prefix: h.prefix, base, locked: sub_locked, summary: h.summary }); }
+    Ok(st)
 }
 
 pub fn save_file(st: &State3, memo: &str, path: &str) -> Result<(), String> {
@@ -145,6 +229,44 @@ pub fn load_file(path: &str) -> Result<(State3, String), String> {
 mod tests {
     use super::*;
     use crate::study::*;
+
+    /// A solve put aside on disk and brought back reports the same numbers, can still be taken
+    /// further, and a solve continued in two steps equals one solved straight through.
+    #[test]
+    fn a_parked_solve_comes_back_whole_and_continuing_matches_one_long_solve() {
+        let spec = |iters: u32| Spec3 {
+            ranges: ["99-22,A9s-A2s,KTs+,QTs+,ATo+,KQo".into(), "TT-22,AJs-A2s,KTs+,QJs,AQo+".into(), "AA-22,AKs-A2s,K9s+,QTs+,AKo-ATo,KJo+".into()],
+            board: "Kh9s6d4c2s".into(), pot: 30.0, stack: 60.0, bet_sizes: "66%".into(), raise_sizes: "60%".into(), max_raises: 1, allin_spr: 1.0, threads: 1,
+            accuracy_pct: 0.0, max_iter: iters, ..Default::default()
+        };
+        let prog = Progress3::default();
+        let mut st = solve3(&spec(40), &prog).unwrap();
+        assert!(st.summary.as_ref().unwrap().can_continue);
+        let before = st.view(false, &[], true).unwrap();
+        let path = std::env::temp_dir().join(format!("pontiac-park-test-{}.bin", std::process::id()));
+        st.park(&path).unwrap();
+        assert!(st.base.is_none() && st.parked.is_some() && st.held_bytes() == 0);
+        st.wake().unwrap();
+        let after = st.view(false, &[], true).unwrap();
+        assert_eq!(before.action_freqs, after.action_freqs);
+        assert_eq!(before.ev, after.ev);
+        // 40 steps, put aside, brought back, 40 more: the same as 80 in one go
+        let sum = continue3(&mut st, 0.0, 40, &prog).unwrap();
+        assert_eq!(sum.base_iters, 80);
+        let whole = solve3(&spec(80), &prog).unwrap();
+        let (a, b) = (st.view(false, &[], true).unwrap(), whole.view(false, &[], true).unwrap());
+        for (x, y) in a.action_freqs.iter().zip(&b.action_freqs) { assert!((x - y).abs() < 1e-4, "{x} against {y}"); }
+        assert!((sum.base_ev[0] - whole.summary.as_ref().unwrap().base_ev[0]).abs() < 1e-3);
+        st.clear();
+        assert!(!path.exists());
+        // one player's play rounded to one action a hand: locked at every one of that player's decisions
+        let st2 = solve3(&spec(40), &prog).unwrap();
+        let (lg, s2) = relock3_full(&st2, &[], &prog, false, Some((0, 0.5))).unwrap();
+        assert!(s2.locked && s2.locked_nodes > 0);
+        let strat = lg.nodes[0].locked.as_ref().unwrap();
+        let (na, nh) = (lg.nodes[0].actions.len(), lg.hands[0].len());
+        for h in 0..nh { let top = (0..na).map(|a| strat[a * nh + h]).fold(0.0f32, f32::max); assert!(top > 0.999, "hand {h} still mixes: {top}"); }
+    }
 
     /// A solve with a lock (so two trees), saved and reopened: every decision's report is identical.
     #[test]

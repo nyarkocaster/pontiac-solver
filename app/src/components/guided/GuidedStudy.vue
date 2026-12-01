@@ -798,6 +798,7 @@ function openFurther() {
 async function solveFurther() {
   if (furthering.value || !(furtherPct.value > 0)) return;
   const before = summary.value?.base_expl_pct ?? 0; const hadLocked = !!summary.value?.locked;
+  if (furtherPct.value >= before) { furtherNote.value = `It is already within ${before.toFixed(2)}%. Ask for a smaller figure.`; furtherBad.value = false; furtherOpen.value = false; return; }
   furthering.value = true; furtherOpen.value = false; furtherNote.value = ""; furtherBad.value = false; iter.value = summary.value?.base_iters ?? 0; expl.value = 100;
   const t = window.setInterval(async () => { try { const [, it, mx, ex] = await sapi.studyProgress(); iter.value = it; maxIter.value = mx || 1; expl.value = ex > 1e5 ? 100 : ex; } catch { /* keep the last reading */ } }, 500);
   try {

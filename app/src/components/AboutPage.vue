@@ -55,7 +55,7 @@
           <p>Type your own cards under <i>Your hand</i> (like AhKd) to follow one hand through the line. At that hand's own decisions a roll from 1 to 100 picks one action in proportion to the frequencies, for playing a mix the way the solver does.</p>
           <p><i>Copy as range text</i> under the chart copies the hands a player holds here, or the hands taking one action, to paste into a range box.</p>
           <h2>Several results at once</h2>
-          <p>Each two-player solve opens in its own tab above the result, up to six. A tab keeps its place in the hand, its locks and its tracked hand. The ◫ button on a tab puts it beside the result on screen, to compare two boards or two versions of a spot; click in either result to give it the keyboard. Results that are not on screen wait on disk and come back when you return to them. Closing a tab drops the solve, so save it to the library first if you want it later.</p>
+          <p>Each solve, with two players or three, opens in its own tab above the result, up to six (three-player tabs are marked with a 3). A tab keeps its place in the hand, its locks and its tracked hand. The ◫ button on a tab puts it beside the result on screen, to compare two boards or two versions of a spot; click in either result to give it the keyboard. Results that are not on screen wait on disk and come back when you return to them. Closing a tab drops the solve, so save it to the library first if you want it later.</p>
           <h2>Solving further</h2>
           <p><i>Solve further</i>, beside the accuracy figure, carries a solve on to a tighter accuracy from where it stopped. This also works after <i>Stop early</i>, which keeps the answer so far.</p>
           <h2>Making it simpler to play</h2>
@@ -88,6 +88,7 @@
         <section id="three">
           <h1>Three players</h1>
           <p>When three players see the flop, the three-player solver is chosen for you. If more than three would see it, pick the two opponents who matter most; the others' money stays in the pot.</p>
+          <p>A three-player result has the same tabs, side-by-side view, <i>Solve further</i>, range copy, chart picture and <i>less mixing</i> as a two-player one. It does not list rarely used bet sizes; choose fewer sizes in Study a spot instead.</p>
           <p>Three-player games have no single correct answer the way two-player games do. The result is a strategy where no one player can gain much by changing alone, and the screen shows how much is left for each. On flops and turns the later cards are a sample unless you choose every card, which needs much more memory.</p>
         </section>
 

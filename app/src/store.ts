@@ -217,7 +217,7 @@ export const useStore = defineStore("app", {
     /** which screen holds the result of the last solve started from the builder */
     lastResult: "" as "" | "guided" | "threeway",
     /** two-player results open as tabs; each has its own solve in the backend, numbered by `id` */
-    tabs: [] as { id: number; title: string; ready: boolean }[],
+    tabs: [] as { id: number; title: string; ready: boolean; kind: "two" | "three" }[],
     activeTab: 0,
     /** the tab shown beside the active one, or 0 for a single view */
     splitTab: 0,

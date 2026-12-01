@@ -3,7 +3,10 @@
 use crate::cards::*;
 use crate::game::*;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::Instant;
 
 #[derive(Default)]
@@ -111,6 +114,9 @@ pub struct Summary3 {
     /// present when the spot was played for prize money
     #[serde(default)]
     pub icm: Option<IcmSummary3>,
+    /// the solver's working numbers are in memory, so the normal solve can be taken further
+    #[serde(default)]
+    pub can_continue: bool,
 }
 
 /// Each player's expected share of the prize pool (percent) after the spot: in the normal solve,
@@ -174,6 +180,45 @@ pub struct State3 {
     pub spec: Option<Spec3>,
     /// an exact turn solve grafted onto a flop solve
     pub sub: Option<Sub>,
+    /// set while the solves are put aside on disk to free memory: the file to read them back from
+    pub parked: Option<PathBuf>,
+}
+
+/// Every three-player solve the app holds, one per result tab. Each is locked on its own.
+#[derive(Default)]
+pub struct Slots3 { map: Mutex<HashMap<u32, Arc<RwLock<State3>>>> }
+
+impl Slots3 {
+    pub fn get(&self, slot: Option<u32>) -> Arc<RwLock<State3>> {
+        self.map.lock().unwrap().entry(slot.unwrap_or(0)).or_insert_with(|| Arc::new(RwLock::new(State3::default()))).clone()
+    }
+    /// The slot's state with its solves in memory: read back from disk first if they were put aside.
+    pub fn awake(&self, slot: Option<u32>) -> Result<Arc<RwLock<State3>>, String> {
+        let st = self.get(slot);
+        if st.read().unwrap().parked.is_some() { st.write().unwrap().wake()?; }
+        Ok(st)
+    }
+    /// Frees a slot's solve and its file on disk.
+    pub fn drop_slot(&self, slot: u32) {
+        let st = self.map.lock().unwrap().remove(&slot);
+        if let Some(st) = st { st.write().unwrap().clear(); }
+    }
+    pub fn reset_all(&self) {
+        let all: Vec<_> = self.map.lock().unwrap().drain().map(|(_, v)| v).collect();
+        for st in all { st.write().unwrap().clear(); }
+    }
+    /// Memory held by every slot that is not busy right now.
+    pub fn held_bytes(&self) -> u64 {
+        let all: Vec<_> = self.map.lock().unwrap().values().cloned().collect();
+        all.iter().map(|st| st.try_read().map(|s| s.held_bytes()).unwrap_or(0)).sum()
+    }
+    /// (slot, bytes held in memory, parked on disk) for every slot with a solve.
+    pub fn status(&self) -> Vec<(u32, u64, bool)> {
+        let all: Vec<_> = self.map.lock().unwrap().iter().map(|(k, v)| (*k, v.clone())).collect();
+        let mut out: Vec<(u32, u64, bool)> = all.iter().filter_map(|(k, st)| st.try_read().ok().filter(|s| s.summary.is_some()).map(|s| (*k, s.held_bytes(), s.parked.is_some()))).collect();
+        out.sort();
+        out
+    }
 }
 
 /// An exact turn + river solve started from one line and turn card of a flop solve.
@@ -287,9 +332,13 @@ fn gains(game: &Game) -> ([f64; 3], [f64; 3]) {
     ([e[0].0, e[1].0, e[2].0], [100.0 * (e[0].1 - e[0].0) / pot, 100.0 * (e[1].1 - e[1].0) / pot, 100.0 * (e[2].1 - e[2].0) / pot])
 }
 
-fn run(game: &Game, spec: &Spec3, prog: &Progress3) -> (u32, [f64; 3], [f64; 3], bool) {
-    let max_iter = spec.max_iter.max(20);
-    prog.iter.store(0, Ordering::Relaxed);
+fn run(game: &Game, spec: &Spec3, prog: &Progress3) -> (u32, [f64; 3], [f64; 3], bool) { run_from(game, spec, prog, 0) }
+
+/// Runs solver steps after step `start` (0 for a new solve; a continued solve passes the steps
+/// already done, since the step number sets how much weight later steps get).
+fn run_from(game: &Game, spec: &Spec3, prog: &Progress3, start: u32) -> (u32, [f64; 3], [f64; 3], bool) {
+    let max_iter = spec.max_iter.max(start + 20);
+    prog.iter.store(start, Ordering::Relaxed);
     prog.max_iter.store(max_iter, Ordering::Relaxed);
     prog.gain_milli_pct.store(100_000, Ordering::Relaxed);
     let started = Instant::now();
@@ -305,7 +354,7 @@ fn run(game: &Game, spec: &Spec3, prog: &Progress3) -> (u32, [f64; 3], [f64; 3],
                 std::thread::sleep(std::time::Duration::from_millis(50));
             }
         });
-        let r = run_steps(game, spec, prog, max_iter, every, started);
+        let r = run_steps(game, spec, prog, start, max_iter, every, started);
         done.store(true, Ordering::Relaxed);
         r
     });
@@ -313,9 +362,9 @@ fn run(game: &Game, spec: &Spec3, prog: &Progress3) -> (u32, [f64; 3], [f64; 3],
     out
 }
 
-fn run_steps(game: &Game, spec: &Spec3, prog: &Progress3, max_iter: u32, every: u32, started: Instant) -> (u32, [f64; 3], [f64; 3], bool) {
-    let mut t = 0u32;
-    let (mut next_check, mut last): (u32, Option<(f64, f64)>) = (every, None);
+fn run_steps(game: &Game, spec: &Spec3, prog: &Progress3, start: u32, max_iter: u32, every: u32, started: Instant) -> (u32, [f64; 3], [f64; 3], bool) {
+    let mut t = start;
+    let (mut next_check, mut last): (u32, Option<(f64, f64)>) = (start + every, None);
     loop {
         t += 1;
         game.iterate(t);
@@ -363,6 +412,15 @@ fn apply_leak(strat: &mut [f32], actions: &[Action], n: usize, leak: &Leak3, equ
                 let tot: f32 = aggr.iter().map(|&a| strat[g(a)]).sum();
                 strat[g(check[0])] -= moved;
                 if tot > 1e-6 { for &a in &aggr { let share = strat[g(a)] / tot; strat[g(a)] += moved * share; } } else { strat[g(aggr[0])] += moved; }
+            }
+            // a simplification of one's own play, not a habit: drop the actions this hand takes
+            // less than `strength` of the time and play the rest in proportion
+            "round" => {
+                let na = actions.len();
+                let best = (0..na).max_by(|&a, &b| strat[g(a)].total_cmp(&strat[g(b)])).unwrap_or(0);
+                let mut kept = 0.0;
+                for a in 0..na { if a != best && strat[g(a)] < x { strat[g(a)] = 0.0; } kept += strat[g(a)]; }
+                if kept > 0.0 { for a in 0..na { strat[g(a)] /= kept; } }
             }
             _ => {}
         }
@@ -615,7 +673,9 @@ pub fn solve3(spec: &Spec3, prog: &Progress3) -> Result<State3, String> {
     let pool = rayon::ThreadPoolBuilder::new().num_threads(thread_count(spec)).build().map_err(|e| e.to_string())?;
     let cfg = build_game(spec, false)?.cfg;
     let (base, locked, sum) = solve_cfg(&cfg, spec, &spec.leaks, &spec.node_locks, prog, &pool)?;
-    Ok(State3 { base: Some(base), locked, summary: Some(sum), spec: Some(spec.clone()), sub: None })
+    let mut sum = sum;
+    sum.can_continue = true;
+    Ok(State3 { base: Some(base), locked, summary: Some(sum), spec: Some(spec.clone()), sub: None, parked: None })
 }
 
 /// Walks a history and returns the node reached and everyone's reach there.
@@ -659,9 +719,16 @@ pub fn relock3(st: &State3, locks: &[ManualLock3], prog: &Progress3) -> Result<(
 
 /// As `relock3`, with a say over the habit from the first solve: with `use_habit` false the habit
 /// is left out, so the locks are solved on their own against otherwise balanced play.
-pub fn relock3_with(st: &State3, locks: &[ManualLock3], prog: &Progress3, use_habit: bool) -> Result<(Game, Summary3), String> {
+pub fn relock3_with(st: &State3, locks: &[ManualLock3], prog: &Progress3, use_habit: bool) -> Result<(Game, Summary3), String> { relock3_full(st, locks, prog, use_habit, None) }
+
+/// As `relock3_with`, and with `round = (player, share)` that player's own play is simplified at
+/// every decision: each hand drops the actions it takes less than `share` of the time. The others
+/// are then solved against it, which prices the simplification.
+pub fn relock3_full(st: &State3, locks: &[ManualLock3], prog: &Progress3, use_habit: bool, round: Option<(usize, f32)>) -> Result<(Game, Summary3), String> {
     let (Some(base), Some(spec), Some(old)) = (st.base.as_ref(), st.spec.as_ref(), st.summary.as_ref()) else { return Err("solve a spot first".into()) };
-    let habit = use_habit && !spec.leaks.is_empty();
+    let mut walk_leaks: Vec<Leak3> = if use_habit { spec.leaks.clone() } else { vec![] };
+    if let Some((p, x)) = round { if p > 2 { return Err("the player to simplify must be 0, 1 or 2".into()); } walk_leaks.push(Leak3 { player: p, street: "all".into(), effect: "round".into(), strength: x }); }
+    let habit = !walk_leaks.is_empty();
     if locks.is_empty() && !habit && spec.node_locks.is_empty() { return Err("add a lock first".into()); }
     let names = names_of(spec);
     let pool = rayon::ThreadPoolBuilder::new().num_threads(thread_count(spec)).build().map_err(|e| e.to_string())?;
@@ -669,7 +736,7 @@ pub fn relock3_with(st: &State3, locks: &[ManualLock3], prog: &Progress3, use_ha
     prog.phase.store(2, Ordering::Relaxed); prog.iter.store(0, Ordering::Relaxed);
     let mut lg = Game::new(base.cfg.clone(), true)?;
     let mut count = 0;
-    if habit { let r = base.cfg.ranges.clone(); pool.install(|| lock_walk(base, &mut lg, 0, &r, &spec.leaks, &mut count)); }
+    if habit { let r = base.cfg.ranges.clone(); pool.install(|| lock_walk(base, &mut lg, 0, &r, &walk_leaks, &mut count)); }
     for l in &spec.node_locks {
         let (_, id) = resolve_path(base, &names, &l.node, spec.chips_per_bb)?;
         if base.nodes[id].kind != Kind::Decision { return Err(format!("node_locks: '{}' is not a decision", l.node)); }
@@ -853,7 +920,109 @@ pub fn node_view(game: &Game, history: &[usize], with_ev: bool) -> Result<NodeVi
     Ok(v)
 }
 
+// What the app's commands do, kept here so the desktop app and the development server share it.
+impl Slots3 {
+    /// Solves `spec` into a slot, replacing what it held.
+    pub fn solve(&self, slot: Option<u32>, spec: &Spec3, prog: &Progress3) -> Summary3 {
+        let st = self.get(slot);
+        st.write().unwrap().clear();
+        match solve3(spec, prog) {
+            Ok(out) => { let summary = out.summary.clone().unwrap_or_default(); *st.write().unwrap() = out; prog.phase.store(4, Ordering::Relaxed); summary }
+            Err(e) => { prog.phase.store(5, Ordering::Relaxed); Summary3 { error: Some(e), ..Default::default() } }
+        }
+    }
+    pub fn node(&self, slot: Option<u32>, locked: bool, history: &[usize], ev: bool) -> Result<NodeView3, String> {
+        self.awake(slot)?.read().unwrap().view(locked, history, ev)
+    }
+    /// After a flop solve: solves one turn card exactly from the ranges that reach it.
+    pub fn resolve(&self, slot: Option<u32>, locked: bool, history: &[usize], card: u8, prog: &Progress3) -> Summary3 {
+        let fail = |e: String| { prog.phase.store(5, Ordering::Relaxed); Summary3 { error: Some(e), ..Default::default() } };
+        let st = match self.awake(slot) { Ok(s) => s, Err(e) => return fail(e) };
+        st.write().unwrap().sub = None; // free the previous exact solve before starting the next one
+        let out = { let g = st.read().unwrap(); resolve_turn(&g, locked, history, card, prog) };
+        match out {
+            Ok(sub) => { let summary = sub.summary.clone(); st.write().unwrap().sub = Some(sub); prog.phase.store(4, Ordering::Relaxed); summary }
+            Err(e) => fail(e),
+        }
+    }
+    /// Solves again with hand-made locks, with or without the first solve's habit, and optionally
+    /// with one player's play simplified (`round`), reusing the normal solve.
+    pub fn relock(&self, slot: Option<u32>, locks: &[ManualLock3], habit: bool, round: Option<(usize, f32)>, prog: &Progress3) -> Summary3 {
+        let st = match self.awake(slot) { Ok(s) => s, Err(e) => { prog.phase.store(5, Ordering::Relaxed); return Summary3 { error: Some(e), ..Default::default() } } };
+        {
+            // free the previous locked solve (and any exact turn solve built on it) before making the next
+            let mut g = st.write().unwrap();
+            g.locked = None;
+            if g.sub.as_ref().map_or(false, |s| s.for_locked) { g.sub = None; }
+            if let Some(s) = g.summary.as_mut() { s.locked = false; }
+        }
+        let out = { let g = st.read().unwrap(); relock3_full(&g, locks, prog, habit, round) };
+        match out {
+            Ok((game, summary)) => { let mut g = st.write().unwrap(); g.locked = Some(game); g.summary = Some(summary.clone()); prog.phase.store(4, Ordering::Relaxed); summary }
+            Err(e) => { prog.phase.store(5, Ordering::Relaxed); let mut s = st.read().unwrap().summary.clone().unwrap_or_default(); s.error = Some(e); s }
+        }
+    }
+    /// Takes the slot's normal solve further (see `continue3`). On failure the old summary comes back with the reason.
+    pub fn further(&self, slot: Option<u32>, accuracy_pct: f64, more_iters: u32, prog: &Progress3) -> Summary3 {
+        let fail = |st: &State3, e: String| { prog.phase.store(5, Ordering::Relaxed); let mut s = st.summary.clone().unwrap_or_default(); s.error = Some(e); s };
+        let st = match self.awake(slot) { Ok(s) => s, Err(e) => return fail(&State3::default(), e) };
+        let mut g = st.write().unwrap();
+        match continue3(&mut g, accuracy_pct, more_iters, prog) {
+            Ok(s) => { prog.phase.store(4, Ordering::Relaxed); s }
+            Err(e) => fail(&g, e),
+        }
+    }
+    /// Puts a slot's solves aside in `path`.
+    pub fn park(&self, slot: u32, path: &Path) -> Result<(), String> { self.get(Some(slot)).write().unwrap().park(path) }
+}
+
+/// Takes the normal solve further: to `accuracy_pct`, or `more_iters` more steps, whichever comes
+/// first. The solver's working numbers are still in memory after a solve, so this simply carries
+/// on. Any locked solve and any exact turn solve were built on the old answer and are dropped.
+pub fn continue3(st: &mut State3, accuracy_pct: f64, more_iters: u32, prog: &Progress3) -> Result<Summary3, String> {
+    let (Some(base), Some(spec), Some(old)) = (st.base.as_ref(), st.spec.as_ref(), st.summary.as_ref()) else { return Err("solve a spot first".into()) };
+    if !base.allocated { return Err("This solve was opened from a file, which keeps the answer but not the solver's working numbers, so it cannot be taken further. Solve the spot again from Study a spot.".into()); }
+    let mut sp = spec.clone();
+    sp.accuracy_pct = accuracy_pct; sp.max_iter = old.base_iters.saturating_add(more_iters.max(1)); sp.max_seconds = 0.0;
+    let pool = rayon::ThreadPoolBuilder::new().num_threads(thread_count(spec)).build().map_err(|e| e.to_string())?;
+    prog.cancel.store(false, Ordering::Relaxed);
+    prog.phase.store(1, Ordering::Relaxed);
+    let t0 = Instant::now();
+    let (it, ev, g, cancelled) = pool.install(|| run_from(base, &sp, prog, old.base_iters));
+    let mut sum = old.clone();
+    sum.base_iters = it; sum.base_ev = ev; sum.base_gain_pct = g; sum.base_secs += t0.elapsed().as_secs_f64();
+    sum.cancelled = cancelled; sum.locked = false; sum.locked_nodes = 0; sum.error = None; sum.can_continue = true;
+    sum.memory_mb = base.memory_bytes() as f64 / 1e6;
+    if let (Some(icm), Some(i)) = (&base.icm, sum.icm.as_mut()) { i.base_share = [icm.share_pct(0, ev[0]), icm.share_pct(1, ev[1]), icm.share_pct(2, ev[2])]; i.locked_share = [0.0; 3]; }
+    st.locked = None; st.sub = None;
+    st.summary = Some(sum.clone());
+    Ok(sum)
+}
+
 impl State3 {
+    /// Writes the solves to `path` and frees their memory; `wake` reads them back. The working
+    /// numbers go too, so a solve put aside can still be taken further afterwards.
+    pub fn park(&mut self, path: &Path) -> Result<(), String> {
+        if self.base.is_none() || self.parked.is_some() { return Ok(()); }
+        crate::save::park_file(self, path)?;
+        self.base = None; self.locked = None; self.sub = None;
+        self.parked = Some(path.to_path_buf());
+        Ok(())
+    }
+    pub fn wake(&mut self) -> Result<(), String> {
+        let Some(path) = self.parked.clone() else { return Ok(()) };
+        let back = crate::save::unpark_file(&path)?;
+        self.base = back.base; self.locked = back.locked; self.sub = back.sub;
+        self.parked = None;
+        let _ = std::fs::remove_file(&path); // the next put-aside writes a fresh one
+        Ok(())
+    }
+    /// Frees everything, including a file on disk.
+    pub fn clear(&mut self) {
+        if let Some(p) = self.parked.take() { let _ = std::fs::remove_file(p); }
+        *self = State3::default();
+    }
+
     /// Memory held by the solves kept for browsing (released when the next solve starts).
     pub fn held_bytes(&self) -> u64 {
         let sub = self.sub.as_ref().map_or(0, |s| s.base.memory_bytes() + s.locked.as_ref().map_or(0, |g| g.memory_bytes())) as u64;

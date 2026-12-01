@@ -10,7 +10,7 @@ fn main() {
     let server = Arc::new(tiny_http::Server::http("127.0.0.1:8765").unwrap());
     let state = Arc::new(Slots::default());
     let prog = Arc::new(StudyProgress::default());
-    let mstate = Arc::new(std::sync::RwLock::new(mw::State3::default()));
+    let mstate = Arc::new(mw::Slots3::default());
     let mprog = Arc::new(mw::Progress3::default());
     println!("dev server on 8765");
     for req in server.incoming_requests() {
@@ -19,7 +19,7 @@ fn main() {
     }
 }
 
-fn handle(mut req: tiny_http::Request, slots: Arc<Slots>, prog: Arc<StudyProgress>, mstate: Arc<std::sync::RwLock<mw::State3>>, mprog: Arc<mw::Progress3>) {
+fn handle(mut req: tiny_http::Request, slots: Arc<Slots>, prog: Arc<StudyProgress>, mslots: Arc<mw::Slots3>, mprog: Arc<mw::Progress3>) {
     let cors = tiny_http::Header::from_bytes(&b"Access-Control-Allow-Origin"[..], &b"*"[..]).unwrap();
     if req.method() == &tiny_http::Method::Options {
         let h2 = tiny_http::Header::from_bytes(&b"Access-Control-Allow-Headers"[..], &b"*"[..]).unwrap();
@@ -41,46 +41,33 @@ fn handle(mut req: tiny_http::Request, slots: Arc<Slots>, prog: Arc<StudyProgres
         }
         "mw_solve" => {
             let spec: mw::Spec3 = serde_json::from_value(args["spec"].clone()).map_err(|e| e.to_string())?;
-            *mstate.write().unwrap() = mw::State3::default();
-            match mw::solve3(&spec, &mprog) {
-                Ok(out) => { let s = out.summary.clone().unwrap_or_default(); *mstate.write().unwrap() = out; mprog.phase.store(4, Ordering::Relaxed); Ok(serde_json::to_value(s).unwrap()) }
-                Err(e) => { mprog.phase.store(5, Ordering::Relaxed); Ok(serde_json::to_value(mw::Summary3 { error: Some(e), ..Default::default() }).unwrap()) }
-            }
+            Ok(serde_json::to_value(mslots.solve(slot, &spec, &mprog)).unwrap())
         }
         "mw_node" => {
-            let which = args["which"].as_str().unwrap_or("base").to_string();
-            let hist: Vec<usize> = serde_json::from_value(args["history"].clone()).unwrap_or_default();
-            let ev = args["ev"].as_bool().unwrap_or(true);
-            Ok(serde_json::to_value(mstate.read().unwrap().view(which == "locked", &hist, ev)?).unwrap())
+            let hist: Vec<usize> = serde_json::from_value(args["history"].clone()).map_err(|e| e.to_string())?;
+            Ok(serde_json::to_value(mslots.node(slot, args["which"].as_str() == Some("locked"), &hist, args["ev"].as_bool().unwrap_or(true))?).unwrap())
         }
         "mw_resolve" => {
-            let which = args["which"].as_str().unwrap_or("base").to_string();
-            let hist: Vec<usize> = serde_json::from_value(args["history"].clone()).unwrap_or_default();
-            let card = args["card"].as_u64().unwrap_or(99) as u8;
-            mstate.write().unwrap().sub = None;
-            let out = { let st = mstate.read().unwrap(); mw::resolve_turn(&st, which == "locked", &hist, card, &mprog) };
-            match out {
-                Ok(sub) => { let s = sub.summary.clone(); mstate.write().unwrap().sub = Some(sub); mprog.phase.store(4, Ordering::Relaxed); Ok(serde_json::to_value(s).unwrap()) }
-                Err(e) => { mprog.phase.store(5, Ordering::Relaxed); Ok(serde_json::to_value(mw::Summary3 { error: Some(e), ..Default::default() }).unwrap()) }
-            }
+            let hist: Vec<usize> = serde_json::from_value(args["history"].clone()).map_err(|e| e.to_string())?;
+            Ok(serde_json::to_value(mslots.resolve(slot, args["which"].as_str() == Some("locked"), &hist, args["card"].as_u64().unwrap_or(0) as u8, &mprog)).unwrap())
         }
         "mw_relock" => {
             let locks: Vec<mw::ManualLock3> = serde_json::from_value(args["locks"].clone()).map_err(|e| e.to_string())?;
-            { let mut st = mstate.write().unwrap(); st.locked = None; if st.sub.as_ref().map_or(false, |s| s.for_locked) { st.sub = None; } if let Some(s) = st.summary.as_mut() { s.locked = false; } }
-            let out = { let st = mstate.read().unwrap(); mw::relock3_with(&st, &locks, &mprog, args["habit"].as_bool().unwrap_or(true)) };
-            match out {
-                Ok((g, s)) => { let mut st = mstate.write().unwrap(); st.locked = Some(g); st.summary = Some(s.clone()); mprog.phase.store(4, Ordering::Relaxed); Ok(serde_json::to_value(s).unwrap()) }
-                Err(e) => { mprog.phase.store(5, Ordering::Relaxed); let mut s = mstate.read().unwrap().summary.clone().unwrap_or_default(); s.error = Some(e); Ok(serde_json::to_value(s).unwrap()) }
-            }
+            let round = args["roundPlayer"].as_u64().map(|p| p as usize).zip(args["roundShare"].as_f64().map(|x| x as f32));
+            Ok(serde_json::to_value(mslots.relock(slot, &locks, args["habit"].as_bool().unwrap_or(true), round, &mprog)).unwrap())
         }
+        "mw_continue" => Ok(serde_json::to_value(mslots.further(slot, args["accuracyPct"].as_f64().unwrap_or(0.5), args["moreIters"].as_u64().unwrap_or(500) as u32, &mprog)).unwrap()),
+        "mw_park" => { mslots.park(slot.unwrap_or(0), &slot_dir(slot.unwrap_or(0)).join("three.bin"))?; Ok(Value::Null) }
+        "mw_drop" => { mslots.drop_slot(slot.unwrap_or(0)); Ok(Value::Null) }
+        "mw_status" => Ok(json!(mslots.status())),
         "pushfold_solve" => Ok(serde_json::to_value(pushfold::solve(args["stack"].as_f64().unwrap_or(0.0), args["sb"].as_f64().unwrap_or(0.5), args["ante"].as_f64().unwrap_or(0.0))?).unwrap()),
         "preflop_solve" => { let spec: pushfold::preflop::PreSpec = serde_json::from_value(args["spec"].clone()).map_err(|e| e.to_string())?; Ok(serde_json::to_value(pushfold::preflop::solve(&spec)?).unwrap()) }
         "pushfold3_solve" => { let spot: pushfold::three::Spot3 = serde_json::from_value(args["spot"].clone()).map_err(|e| e.to_string())?; Ok(serde_json::to_value(pushfold::three::solve(&spot)?).unwrap()) }
         "icm_values" => { let st: Vec<f64> = serde_json::from_value(args["stacks"].clone()).unwrap_or_default(); let pay: Vec<f64> = serde_json::from_value(args["payouts"].clone()).unwrap_or_default(); Ok(json!(pushfold::icm::icm(&st, &pay))) }
         "cpu_threads" => Ok(json!(2)),
         "memory" => Ok(json!([6u64<<30, 8u64<<30])),
-        "memory_status" => { let free = std::env::var("PONTIAC_FAKE_FREE_MB").ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(2048) << 20; Ok(json!([free, 8u64<<30, slots.held_bytes(), mstate.try_read().map(|s| s.held_bytes()).unwrap_or(0), 4u64<<30])) }
-        "release_solve" => { if args["which"].as_str() == Some("guided") { slots.reset_all(); } else { *mstate.write().unwrap() = mw::State3::default(); } Ok(Value::Null) }
+        "memory_status" => { let free = std::env::var("PONTIAC_FAKE_FREE_MB").ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(2048) << 20; Ok(json!([free, 8u64<<30, slots.held_bytes(), mslots.held_bytes(), 4u64<<30])) }
+        "release_solve" => { if args["which"].as_str() == Some("guided") { slots.reset_all(); } else { mslots.reset_all(); } Ok(Value::Null) }
         "study_progress" => Ok(json!([prog.phase.load(Ordering::Relaxed), prog.iter.load(Ordering::Relaxed), prog.max_iter.load(Ordering::Relaxed), prog.expl_milli_pct.load(Ordering::Relaxed) as f64 / 1000.0])),
         "study_cancel" => { prog.cancel.store(true, Ordering::Relaxed); Ok(Value::Null) }
         "study_memory_estimate" => {
@@ -124,12 +111,13 @@ fn handle(mut req: tiny_http::Request, slots: Arc<Slots>, prog: Arc<StudyProgres
         "library_entries" => Ok(serde_json::to_value(library_list()).unwrap()),
         "library_remove" => { library_delete(args["id"].as_str().unwrap_or(""))?; Ok(Value::Null) }
         "library_save_two" => Ok(serde_json::to_value(state.lock().unwrap().library_save(args["name"].as_str().unwrap_or(""), args["meta"].clone())?).unwrap()),
-        "library_save_three" => Ok(serde_json::to_value(library_save_three(Some(&mstate.read().unwrap()), args["name"].as_str().unwrap_or(""), args["meta"].clone())?).unwrap()),
+        "library_save_three" => { let st = mslots.awake(slot)?; let g = st.read().unwrap(); Ok(serde_json::to_value(library_save_three(Some(&g), args["name"].as_str().unwrap_or(""), args["meta"].clone())?).unwrap()) }
         "library_open_three" => {
-            *mstate.write().unwrap() = mw::State3::default();
+            let slot_state = mslots.get(slot);
+            slot_state.write().unwrap().clear();
             let st = library_open_three(args["id"].as_str().unwrap_or(""))?;
             let s = st.summary.clone().unwrap_or_default();
-            *mstate.write().unwrap() = st;
+            *slot_state.write().unwrap() = st;
             Ok(serde_json::to_value(s).unwrap())
         }
         "library_share" => Ok(serde_json::to_value(state.lock().unwrap().library_share(args["name"].as_str().unwrap_or(""), args["meta"].clone())?).unwrap()),

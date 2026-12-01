@@ -6,24 +6,22 @@
       <SpotBuilder :run2="run2" :run3="run3" :preview2="preview2" :preview3="preview3" :quick-flop="quickFlop" @done="showResult" />
     </div>
 
-    <div v-show="store.navView === 'guided' || store.navView === 'threeway'" class="flex flex-col" style="height: calc(100% - 2.5rem)">
-      <ResultTabs @show="showTab" @close="closeTab" @beside="beside" @three="store.navView = 'threeway'; store.lastResult = 'threeway'" />
-      <div v-show="store.navView === 'guided'" class="flex-1 min-h-0 flex">
+    <div v-show="store.navView === 'guided'" class="flex flex-col" style="height: calc(100% - 2.5rem)">
+      <ResultTabs @show="showTab" @close="closeTab" @beside="beside" />
+      <div class="flex-1 min-h-0 flex">
         <div
           v-for="t in store.tabs" v-show="t.ready && (t.id === store.activeTab || t.id === store.splitTab)" :key="t.id"
           class="h-full min-w-0" :class="[store.splitTab ? 'w-1/2' : 'w-full', store.splitTab && t.id === store.activeTab ? 'pane-key' : '']"
           @pointerdown.capture="takeKeys(t.id)"
         >
-          <GuidedStudy :ref="(el) => setPane(t.id, el)" :slot="t.id" :active="store.navView === 'guided' && t.id === store.activeTab" :narrow="!!store.splitTab" :open-new="openNew" @new="store.navView = 'builder'" />
+          <GuidedStudy v-if="t.kind === 'two'" :ref="(el) => setPane(t.id, el)" :slot="t.id" :active="store.navView === 'guided' && t.id === store.activeTab" :narrow="!!store.splitTab" :open-new="openNew" @new="store.navView = 'builder'" />
+          <ThreeWayRiver v-else :ref="(el) => setPane3(t.id, el)" :slot="t.id" :active="store.navView === 'guided' && t.id === store.activeTab" :narrow="!!store.splitTab" @new="store.navView = 'builder'" />
         </div>
         <div v-if="!store.tabs.some((t) => t.ready)" class="w-full h-full"><GuidedStudy :slot="0" :active="false" @new="store.navView = 'builder'" /></div>
       </div>
-      <div v-show="store.navView === 'threeway'" class="flex-1 min-h-0">
-        <ThreeWayRiver ref="threeway" @new="store.navView = 'builder'" />
-      </div>
     </div>
-    <!-- never shown: does the estimates and the flop report's quick solves, away from the open results -->
-    <div v-show="false"><GuidedStudy ref="scratch" :slot="0" :active="false" /></div>
+    <!-- never shown: do the estimates and the flop report's quick solves, away from the open results -->
+    <div v-show="false"><GuidedStudy ref="scratch" :slot="0" :active="false" /><ThreeWayRiver ref="scratch3" :slot="0" :active="false" /></div>
 
     <div v-show="store.navView === 'library'" style="height: calc(100% - 2.5rem)">
       <Library :active="store.navView === 'library'" :open2="open2" :open3="run3" :open3saved="open3saved" @done="showResult" />
@@ -46,6 +44,7 @@ import { useStore } from "../store";
 import NavBar from "./NavBar.vue";
 import ResultTabs from "./ResultTabs.vue";
 import { slotDrop, slotPark } from "../guided/api";
+import { mwDrop, mwPark } from "../guided/api3";
 import { memory, refreshMemory } from "../guided/memory";
 import { SUIT_SYMBOL, cardStr } from "../guided/data";
 import AboutPage from "./AboutPage.vue";
@@ -57,29 +56,30 @@ import type { LibraryEntry } from "../guided/api";
 import SpotBuilder, { type Solve2, type Solve3 } from "./guided/SpotBuilder.vue";
 
 type Pane = InstanceType<typeof GuidedStudy>;
+type Pane3 = InstanceType<typeof ThreeWayRiver>;
 const scratch = ref<Pane | null>(null);
-const threeway = ref<InstanceType<typeof ThreeWayRiver> | null>(null);
+const scratch3 = ref<Pane3 | null>(null);
 const fail = { ok: false, error: "The solver screen is not ready yet. Try again." };
 
-// ---- two-player results open as tabs; each tab's solve lives in its own backend slot
+// ---- results open as tabs, two-player and three-player alike; each tab's solve lives in its own backend slot
 const MAX_TABS = 6;
 const panes: Record<number, Pane> = {};
+const panes3: Record<number, Pane3> = {};
 const setPane = (id: number, el: unknown) => { if (el) panes[id] = el as Pane; else delete panes[id]; };
+const setPane3 = (id: number, el: unknown) => { if (el) panes3[id] = el as Pane3; else delete panes3[id]; };
 const onScreen = (id: number) => id === store.activeTab || id === store.splitTab;
 /** Puts every result that is not on screen aside on disk, so only what is looked at holds memory. */
 async function parkHidden(all = false) {
-  await Promise.all(store.tabs.filter((t) => t.ready && (all || !onScreen(t.id))).map((t) => slotPark(t.id).catch(() => undefined)));
+  await Promise.all(store.tabs.filter((t) => t.ready && (all || !onScreen(t.id))).map((t) => (t.kind === "two" ? slotPark(t.id) : mwPark(t.id)).catch(() => undefined)));
   await refreshMemory();
 }
 function closeTab(id: number) {
+  const tab = store.tabs.find((t) => t.id === id);
   store.tabs = store.tabs.filter((t) => t.id !== id);
-  void slotDrop(id).then(refreshMemory).catch(() => undefined);
+  if (tab) void (tab.kind === "two" ? slotDrop(id) : mwDrop(id)).then(refreshMemory).catch(() => undefined);
   if (store.splitTab === id) store.splitTab = 0;
   if (store.activeTab === id) { store.activeTab = store.splitTab || store.tabs.filter((t) => t.ready).slice(-1)[0]?.id || 0; if (store.activeTab === store.splitTab) store.splitTab = 0; }
-  if (!store.activeTab) {
-    if (store.lastResult === "guided") store.lastResult = store.threeOpen ? "threeway" : "";
-    if (store.navView === "guided") store.navView = store.threeOpen ? "threeway" : "builder";
-  }
+  if (!store.activeTab) { store.lastResult = ""; if (store.navView === "guided") store.navView = "builder"; }
 }
 function showTab(id: number) {
   if (id !== store.splitTab) store.activeTab = id; else [store.activeTab, store.splitTab] = [id, store.activeTab];
@@ -91,14 +91,14 @@ function beside(id: number) { store.splitTab = id; store.lastResult = "guided"; 
 /** In a side-by-side view the result last clicked takes the keyboard. */
 function takeKeys(id: number) { if (store.splitTab === id) [store.activeTab, store.splitTab] = [id, store.activeTab]; }
 const short = (t: string) => (t.length > 46 ? t.slice(0, 44).trimEnd() + "…" : t);
-/** Opens a new tab, runs `fill` on its screen, and keeps the tab only if that worked. */
-async function inNewTab(title: string, fill: (p: Pane) => Promise<{ ok: boolean; error: string }>) {
+/** Opens a new tab of one kind, runs `fill` on its screen, and keeps the tab only if that worked. */
+async function inNewTab<K extends "two" | "three">(kind: K, title: string, fill: (p: K extends "two" ? Pane : Pane3) => Promise<{ ok: boolean; error: string }>) {
   await parkHidden(true); // a solve gets all the memory there is; the open results wait on disk
   while (store.tabs.length >= MAX_TABS) { const old = store.tabs.find((t) => !onScreen(t.id)) ?? store.tabs[0]; closeTab(old.id); }
   const id = store.nextTab++;
-  store.tabs = [...store.tabs, { id, title: short(title), ready: false }];
+  store.tabs = [...store.tabs, { id, title: short(title), ready: false, kind }];
   await nextTick();
-  const pane = panes[id];
+  const pane = (kind === "two" ? panes[id] : panes3[id]) as (K extends "two" ? Pane : Pane3) | undefined;
   let r = fail;
   try { if (pane) r = await fill(pane); } catch (e) { r = { ok: false, error: String((e as Error).message ?? e) }; }
   if (!r.ok) { closeTab(id); return r; }
@@ -108,29 +108,28 @@ async function inNewTab(title: string, fill: (p: Pane) => Promise<{ ok: boolean;
   return r;
 }
 /** A result asks for a variant of its spot to be solved beside it (the simpler tree). */
-const openNew = (p: Parameters<Pane["loadCustom"]>[0], title: string) => inNewTab(title, (pane) => pane.loadCustom(p));
+const openNew = (p: Parameters<Pane["loadCustom"]>[0], title: string) => inNewTab("two", title, (pane) => pane.loadCustom(p));
 const boardText = (b: number[]) => b.map((c) => { const x = cardStr(c); return (x[0] === "T" ? "10" : x[0]) + SUIT_SYMBOL[x[1]]; }).join(" ");
 // `saveAs`: also save the finished solve to the library under that name (the queue does this)
-const run2 = (p: Solve2, saveAs?: string) => inNewTab(`${p.res.description.replace(/\.$/, "")} · ${boardText(p.board)}`, async (pane) => {
+const run2 = (p: Solve2, saveAs?: string) => inNewTab("two", `${boardText(p.board)} · ${p.res.description}`, async (pane) => {
   const r = await pane.loadCustom(p);
   return r.ok && saveAs ? pane.saveNamed(saveAs) : r;
 });
-const run3 = async (p: Solve3, saveAs?: string) => {
-  const r = (await threeway.value?.loadCustom(p)) ?? fail;
-  if (r.ok) store.threeOpen = true;
-  return r.ok && saveAs && threeway.value ? threeway.value.saveNamed() : r;
-};
+const run3 = (p: Solve3, saveAs?: string) => inNewTab("three", `${boardText(p.board)} · ${p.names.join(", ")}`, async (pane) => {
+  const r = await pane.loadCustom(p);
+  return r.ok && saveAs ? pane.saveNamed() : r;
+});
 const preview2 = async (p: Solve2) => (await scratch.value?.previewCustom(p)) ?? { text: "", problem: "" };
-const preview3 = async (p: Solve3) => (await threeway.value?.previewCustom(p)) ?? { text: "", problem: "" };
+const preview3 = async (p: Solve3) => (await scratch3.value?.previewCustom(p)) ?? { text: "", problem: "" };
 const quickFlop = async (p: Solve2, flop: number[]) => { if (!scratch.value) throw new Error(fail.error); await parkHidden(true); return scratch.value.quickFlop(p, flop); };
-const open2 = (e: LibraryEntry) => inNewTab(e.name, (pane) => pane.openSaved(e));
-const open3saved = async (e: LibraryEntry) => (await threeway.value?.openSaved(e)) ?? fail;
-const showResult = (kind: "guided" | "threeway") => { if (kind === "threeway") store.threeOpen = true; store.lastResult = kind; store.navView = kind; };
+const open2 = (e: LibraryEntry) => inNewTab("two", e.name, (pane) => pane.openSaved(e));
+const open3saved = (e: LibraryEntry) => inNewTab("three", e.name, (pane) => pane.openSaved(e));
+const showResult = (_kind: "guided" | "threeway") => { store.lastResult = "guided"; store.navView = "guided"; };
 
 const store = useStore();
 // the three-player screen asked for the two-player results' memory: they are gone, so close their tabs
-watch(() => memory.released.guided, () => { for (const t of [...store.tabs]) closeTab(t.id); });
-watch(() => memory.released.threeway, () => { store.threeOpen = false; if (store.lastResult === "threeway") store.lastResult = store.activeTab ? "guided" : ""; });
+watch(() => memory.released.guided, () => { for (const t of store.tabs.filter((x) => x.kind === "two")) closeTab(t.id); });
+watch(() => memory.released.threeway, () => { for (const t of store.tabs.filter((x) => x.kind === "three")) closeTab(t.id); });
 
 const clientHeight = ref(0);
 const updateClientHeight = () => {

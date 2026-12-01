@@ -17,7 +17,7 @@ fn main() {
     tauri::Builder::default()
         .manage(Slots::default())
         .manage(Arc::new(StudyProgress::default()))
-        .manage(std::sync::RwLock::new(multiway::study::State3::default()))
+        .manage(multiway::study::Slots3::default())
         .manage(Arc::new(multiway::study::Progress3::default()))
         .invoke_handler(tauri::generate_handler![
             memory,
@@ -59,6 +59,9 @@ fn main() {
             mw_node,
             mw_resolve,
             mw_relock,
+            mw_continue,
+            mw_park,
+            mw_drop,
             pushfold_solve,
             pushfold3_solve,
             preflop_solve,
@@ -81,18 +84,18 @@ fn memory() -> (u64, u64) {
 /// counted as free. The page file figure tells the screen whether a solve larger than the free
 /// memory can still be started (slowly) without the allocation failing.
 #[tauri::command]
-fn memory_status(study: tauri::State<Slots>, mw: tauri::State<std::sync::RwLock<multiway::study::State3>>) -> (u64, u64, u64, u64, u64) {
+fn memory_status(study: tauri::State<Slots>, mw: tauri::State<multiway::study::Slots3>) -> (u64, u64, u64, u64, u64) {
     let mut system = System::new();
     system.refresh_memory();
     let guided = study.held_bytes();
-    let three = mw.try_read().map(|s| s.held_bytes()).unwrap_or(0);
+    let three = mw.held_bytes();
     (system.available_memory(), system.total_memory(), guided, three, system.free_swap())
 }
 
 /// Drops a tab's stored solve to give its memory back ("guided" or "threeway").
 #[tauri::command]
-fn release_solve(study: tauri::State<Slots>, mw: tauri::State<std::sync::RwLock<multiway::study::State3>>, which: String) {
-    if which == "guided" { study.reset_all(); } else { *mw.write().unwrap() = multiway::study::State3::default(); }
+fn release_solve(study: tauri::State<Slots>, mw: tauri::State<multiway::study::Slots3>, which: String) {
+    if which == "guided" { study.reset_all(); } else { mw.reset_all(); }
 }
 
 #[tauri::command]
