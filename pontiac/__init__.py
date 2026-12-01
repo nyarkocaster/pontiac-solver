@@ -16,7 +16,7 @@ from pathlib import Path
 
 from ._binary import binary
 
-__version__ = "0.14.0"
+__version__ = "0.15.0"
 __all__ = ["solve", "sweep", "sweep_flops", "query", "pack", "info", "estimate", "pushfold", "pushfold3", "preflop", "icm", "version", "SolverError", "binary",
            "example", "examples", "guide", "selftest"]
 

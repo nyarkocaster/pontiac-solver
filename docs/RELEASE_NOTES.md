@@ -1,4 +1,6 @@
-# Pontiac Solver 0.14.0
+# Pontiac Solver 0.15.0
+
+**New in 0.15.0 (in progress, not released):** nothing yet. Builds of `main` carry this number so a test build can be told from the 0.14.0 release.
 
 **New in 0.14.0, a screen that stays put, hand-painted ranges, node locks you can switch on and off, and a guide:**
 

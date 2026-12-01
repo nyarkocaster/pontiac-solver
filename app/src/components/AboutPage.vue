@@ -9,7 +9,7 @@
           </li>
         </ul>
         <div class="mt-5 text-xs text-muted leading-relaxed">
-          <p>Pontiac Solver v0.14.0</p>
+          <p>Pontiac Solver v0.15.0</p>
           <p>Free and open source under the AGPL-3.0-or-later licence.</p>
           <p class="mt-1"><a target="_blank" class="link" href="https://github.com/nyarkocaster/pontiac-solver">github.com/nyarkocaster/pontiac-solver</a></p>
           <p class="mt-2">Built on Desktop Postflop and postflop-solver, Copyright (C) 2022 Wataru Inariba.</p>
