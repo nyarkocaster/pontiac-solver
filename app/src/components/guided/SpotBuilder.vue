@@ -486,6 +486,9 @@
             <button class="btn-quiet shrink-0 !px-2.5" :disabled="!!problem || !!estimate.problem || queueRunning" title="Line this spot up to be solved later with others, one after another, each saved to the library" @click="addToQueue">Queue</button>
           </div>
           <p v-if="problem || estimate.problem || runError" class="mt-2 text-sm font-bold text-danger">{{ problem || estimate.problem || runError }}</p>
+          <p v-if="spot.players.length && board.length >= 3 && !solving" class="mt-1.5 text-xs">
+            <button class="underline text-muted hover:text-felt" title="Ranges, board, pot, stacks and bet sizes as plain text, to paste into another solver or a note" @click="copySetup">{{ setupCopied || "Copy this setup as text" }}</button>
+          </p>
           <div v-if="!problem && !solving && (estimate.problem || estimate.slow) && canShrink" class="mt-2 text-sm">
             <button class="btn-quiet" @click="shrink">Make it smaller: one bet size per street</button>
             <p class="hint mt-1">Keeps the first size typed for each street{{ spot.players.length === 3 ? " and a sample of later cards" : "" }}. Starting on the turn (a fourth board card) shrinks a spot far more.</p>
@@ -930,6 +933,23 @@ async function useSetup(x: SavedSetup) { if (await restore(x.data)) mineOpen.val
 if (!store.preflopLine) void restore(lastSetup.read());
 let keepTimer: number | undefined;
 watch(() => JSON.stringify(snapshot()), () => { if (restoring) return; window.clearTimeout(keepTimer); keepTimer = window.setTimeout(() => lastSetup.write(snapshot()), 800); });
+
+// the setup as plain text, for another solver or a note; ranges are in the text form most solvers read
+const setupCopied = ref("");
+async function copySetup() {
+  const ps = spot.value.players; const two = ps.length === 2;
+  const lines = [
+    pre.value.story,
+    `Board: ${boardCards.value.join(" ")}`,
+    `Pot: ${amt(pre.value.pot)}`,
+    ...ps.map((p, i) => `${i + 1}. ${p.name} (acts ${["first", "second", "third"][i]} after the flop), ${amt(p.behind)} behind\n   Range: ${edits[p.seat] ?? ""}`),
+    ...(two ? [`Flop bets: raiser ${sizes.pfrFlop}; caller ${sizes.callerFlop}`, `Turn bets: ${sizes.turn}`, `River bets: ${sizes.river}`, `Raises: ${sizes.raise}`,
+      ...(adv.turnLead.trim() ? [`Turn leads: ${adv.turnLead}`] : []), ...(adv.riverLead.trim() ? [`River leads: ${adv.riverLead}`] : []),
+      ...(table.game === "cash" && adv.rakePct > 0 ? [`Rake: ${adv.rakePct}%${adv.rakeCap > 0 ? `, cap $${adv.rakeCap}` : ""}`] : [])] : []),
+  ];
+  try { await navigator.clipboard.writeText(lines.join("\n")); setupCopied.value = "Copied"; } catch { setupCopied.value = "Could not reach the clipboard"; }
+  window.setTimeout(() => { setupCopied.value = ""; }, 2000);
+}
 
 // a spot that does not fit: the cheapest cut is one bet size a street
 const firstSize = (t: string) => t.split(",")[0].trim();
