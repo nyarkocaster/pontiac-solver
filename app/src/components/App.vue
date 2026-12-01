@@ -15,7 +15,7 @@
           @pointerdown.capture="takeKeys(t.id)"
         >
           <GuidedStudy v-if="t.kind === 'two'" :ref="(el) => setPane(t.id, el)" :slot="t.id" :active="store.navView === 'guided' && t.id === store.activeTab" :narrow="!!store.splitTab" :open-new="openNew" @new="store.navView = 'builder'" />
-          <ThreeWayRiver v-else :ref="(el) => setPane3(t.id, el)" :slot="t.id" :active="store.navView === 'guided' && t.id === store.activeTab" :narrow="!!store.splitTab" @new="store.navView = 'builder'" />
+          <ThreeWayRiver v-else :ref="(el) => setPane3(t.id, el)" :slot="t.id" :active="store.navView === 'guided' && t.id === store.activeTab" :narrow="!!store.splitTab" :open-new="openNew3" @new="store.navView = 'builder'" />
         </div>
         <div v-if="!store.tabs.some((t) => t.ready)" class="w-full h-full"><GuidedStudy :slot="0" :active="false" @new="store.navView = 'builder'" /></div>
       </div>
@@ -109,6 +109,7 @@ async function inNewTab<K extends "two" | "three">(kind: K, title: string, fill:
 }
 /** A result asks for a variant of its spot to be solved beside it (the simpler tree). */
 const openNew = (p: Parameters<Pane["loadCustom"]>[0], title: string) => inNewTab("two", title, (pane) => pane.loadCustom(p));
+const openNew3 = (p: Parameters<Pane3["loadCustom"]>[0], title: string) => inNewTab("three", title, (pane) => pane.loadCustom(p));
 const boardText = (b: number[]) => b.map((c) => { const x = cardStr(c); return (x[0] === "T" ? "10" : x[0]) + SUIT_SYMBOL[x[1]]; }).join(" ");
 // `saveAs`: also save the finished solve to the library under that name (the queue does this)
 const run2 = (p: Solve2, saveAs?: string) => inNewTab("two", `${boardText(p.board)} · ${p.res.description}`, async (pane) => {

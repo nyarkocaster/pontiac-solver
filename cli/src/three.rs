@@ -109,7 +109,7 @@ pub fn spec_from(raw: &Value, players: &[String]) -> Result<(Spec3, [String; 3])
         accuracy_pct: num("target_exploitability_pct").unwrap_or(0.5), max_iter: num("max_iterations").unwrap_or([400.0, 300.0, 600.0][cards.clamp(3, 5) - 3]) as u32,
         max_seconds: num("max_seconds").unwrap_or(600.0), threads: num("threads").unwrap_or(0.0) as usize,
         turn_cards, river_cards, rake_rate, rake_cap, leaks, node_locks, names: Some(names.clone()), chips_per_bb: CHIPS,
-        icm_payouts, icm_others,
+        icm_payouts, icm_others, removed_lines: vec![],
     };
     // the engine needs explicit sizes on the street the spot starts on or later; an empty street is check/call only
     Ok((spec, names))

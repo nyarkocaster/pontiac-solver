@@ -33,6 +33,12 @@ pub fn mw_node(state: tauri::State<Slots3>, slot: Option<u32>, which: String, hi
     state.node_with_hand(slot, which == "locked", &history, ev, hand_player.unwrap_or(0), hand.as_deref().unwrap_or(""))
 }
 
+/// The bets and raises the normal solve uses less than `threshold` of the time, over every card.
+#[tauri::command(async)]
+pub fn mw_rare(state: tauri::State<Slots3>, slot: Option<u32>, threshold: f64) -> Result<Vec<RareLine3>, String> {
+    state.rare(slot, threshold)
+}
+
 /// After a flop solve: solves one turn card exactly (every river card) from the ranges that reach it.
 #[tauri::command(async)]
 pub fn mw_resolve(state: tauri::State<Slots3>, prog: tauri::State<Arc<Progress3>>, slot: Option<u32>, which: String, history: Vec<usize>, card: u8) -> Summary3 {

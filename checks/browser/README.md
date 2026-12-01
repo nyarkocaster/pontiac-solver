@@ -27,5 +27,6 @@ Set `PONTIAC_FAKE_FREE_MB` before starting the server to pretend a given amount 
 | `ui23.py` | Three-player tabs, side by side, solve further, less mixing |
 | `ui24.py` | Three-player table drawing, takeaway and the notebook shared with two-player results |
 | `ui25.py` | Three-player "Your hand": a hand followed through the line, the roll, tracking from a square, the cards on the table |
+| `ui26.py` | Three-player "Fewer sizes": the rarely used bets, the simpler tree in a new tab, a second pass on it |
 | `cont.py` | Backend only: a continued solve against one solved straight through |
 | `simp.py` | Backend only: rare lines, the simpler tree, the cost of rounding |

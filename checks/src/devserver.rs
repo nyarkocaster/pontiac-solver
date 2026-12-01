@@ -57,6 +57,7 @@ fn handle(mut req: tiny_http::Request, slots: Arc<Slots>, prog: Arc<StudyProgres
             Ok(serde_json::to_value(mslots.relock(slot, &locks, args["habit"].as_bool().unwrap_or(true), round, &mprog)).unwrap())
         }
         "mw_continue" => Ok(serde_json::to_value(mslots.further(slot, args["accuracyPct"].as_f64().unwrap_or(0.5), args["moreIters"].as_u64().unwrap_or(500) as u32, &mprog)).unwrap()),
+        "mw_rare" => Ok(serde_json::to_value(mslots.rare(slot, args["threshold"].as_f64().unwrap_or(0.03))?).unwrap()),
         "mw_park" => { mslots.park(slot.unwrap_or(0), &slot_dir(slot.unwrap_or(0)).join("three.bin"))?; Ok(Value::Null) }
         "mw_drop" => { mslots.drop_slot(slot.unwrap_or(0)); Ok(Value::Null) }
         "mw_status" => Ok(json!(mslots.status())),

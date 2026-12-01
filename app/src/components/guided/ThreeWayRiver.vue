@@ -256,13 +256,41 @@
               <HandTypes class="mt-2" :combos="node.combos" :board="node.board" :actions="node.actions.map((x) => actionText(x))" :colors="colors" :picked="typePick" @pick="typePick = $event" />
             </div>
             <div class="panel text-sm">
-              <h3 class="font-bold">Make it simpler to play: less mixing</h3>
+              <h3 class="font-bold">Make it simpler to play</h3>
+              <p class="hint mt-1">A solved strategy uses more bet sizes and more mixing than a person can carry to the table. These two tools show what can be dropped and what dropping it costs.</p>
+              <h4 class="font-bold mt-3">Fewer sizes</h4>
+              <p v-if="removedLines.length" class="hint fact mt-1">This result is already solved without {{ removedLines.length }} rarely used {{ removedLines.length === 1 ? "bet or raise" : "bets and raises" }}. Anything found now is dropped as well.</p>
+              <div class="flex flex-wrap items-center gap-2 mt-1">
+                <span>Find bets and raises used under</span>
+                <select v-model.number="rareAt" class="input !py-1 !w-20" aria-label="How rarely a bet or raise is used before it is listed"><option :value="0.02">2%</option><option :value="0.03">3%</option><option :value="0.05">5%</option><option :value="0.1">10%</option></select>
+                <span>of the time</span>
+                <button class="btn-quiet" :disabled="rareBusy" @click="findRare">{{ rareBusy ? "Counting…" : "Find them" }}</button>
+              </div>
+              <template v-if="rare">
+                <p v-if="!rare.length" class="mt-2">Every bet and raise in this tree is used at least {{ Math.round(rareAt * 100) }}% of the time at its decision. Nothing to drop.</p>
+                <template v-else>
+                  <p class="mt-2"><b>{{ rare.length }}</b> could go. "Used" is how often the action is taken when its decision comes up, over every turn and river card in the solve.</p>
+                  <ul class="mt-1 max-h-44 overflow-y-auto pr-1">
+                    <li v-for="r in rare" :key="r.edit" class="flex items-baseline gap-2 border-t border-rule py-0.5">
+                      <span class="flex-1 min-w-0"><span class="text-muted"><span class="capitalize">{{ r.street }}</span>, {{ players[r.player].name }}:</span> {{ rareLabel(r) }}</span>
+                      <span class="tabular-nums shrink-0">used {{ (r.used * 100).toFixed(1) }}%</span>
+                    </li>
+                  </ul>
+                  <div class="flex flex-wrap items-center gap-2 mt-2">
+                    <button class="btn-quiet" :disabled="!!simplerBusy || !canSimpler" @click="solveSimpler">{{ simplerBusy || "Solve without them, in a new tab" }}</button>
+                    <span v-if="canSimpler" class="hint">Then put the two results side by side with ◫ to compare.</span>
+                    <span v-else class="hint fact">Only a spot set up in Study a spot can be solved again from here.</span>
+                  </div>
+                </template>
+              </template>
+              <p v-if="rareError" class="font-bold text-danger mt-1" role="alert">{{ rareError }}</p>
+              <h4 class="font-bold mt-4">Less mixing</h4>
               <div class="flex flex-wrap items-center gap-2 mt-1">
                 <span>With each of {{ players[heroSolved].name === "You" || players[heroSolved].name.startsWith("You ") ? "my" : players[heroSolved].name + "'s" }} hands dropping actions it takes under</span>
                 <select v-model.number="roundAt" class="input !py-1 !w-44" aria-label="How rarely a hand takes an action before the action is dropped"><option :value="0.1">10% of the time</option><option :value="0.25">25% of the time</option><option :value="0.5">50% (one action a hand)</option></select>
                 <button class="btn-quiet" :disabled="relocking || furthering" @click="costOfRounding">{{ relocking && roundRunning ? `Solving… step ${progress[1]}` : "What does it cost?" }}</button>
               </div>
-              <p class="hint mt-1">That player's play is fixed that way at every decision and the other two are solved again against it. The answer shows as a second strategy to switch to at the top. Dropping bet sizes from a three-player tree is done in Study a spot, by choosing fewer sizes.</p>
+              <p class="hint mt-1">That player's play is fixed that way at every decision and the other two are solved again against it. The answer shows as a second strategy to switch to at the top.</p>
             </div>
             <div class="panel text-sm">
               <h3 class="font-bold">How good is this solution?</h3>
@@ -379,7 +407,7 @@ const RANKS_DESC = [12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0];
 const step = ref<"setup" | "results">("setup");
 const emit = defineEmits<{ (e: "new"): void }>();
 // `slot`: which backend solve this screen shows (one per result tab)
-const props = withDefaults(defineProps<{ slot?: number; active?: boolean; narrow?: boolean }>(), { slot: 0, active: true, narrow: false });
+const props = withDefaults(defineProps<{ slot?: number; active?: boolean; narrow?: boolean; /** solves a spot in a new result tab (the simpler tree) */ openNew?: (p: Custom3, title: string) => Promise<{ ok: boolean; error: string }> }>(), { slot: 0, active: true, narrow: false, openNew: undefined });
 const sapi = api.api3For(props.slot); const sapi2 = api2.apiFor(props.slot);
 const fromBuilder = ref(false);
 const newSpot = () => emit("new"); // the result stays open in its tab
@@ -434,12 +462,14 @@ watch(() => board.value.length, (n, old) => {
   if (n === 5 && old === 3) sizingId.value = "std";
 });
 const habitSeat = ref(-1);
+const removedLines = ref<string[]>([]);
 const profileId = ref("station");
 const combos = ref<number[]>([0, 0, 0]);
 const estimate = ref<api.Estimate3 | null>(null);
 const estimateError = ref("");
 
 function pickScenario(id: string) {
+  removedLines.value = [];
   const s = SCENARIOS3.find((x) => x.id === id)!;
   scenarioId.value = id;
   const tier = depth.value < 23 ? "short" : "deep";
@@ -494,6 +524,7 @@ const spec = computed<api.Spec3>(() => {
     turn_cards: detail.value.turn, river_cards: board.value.length === 5 ? 0 : detail.value.river,
     accuracy_pct: [0.5, 0.3, 0.1][board.value.length - 3] ?? 0.1, max_iter: [400, 300, 600][board.value.length - 3] ?? 600, leaks: leaks.value,
     ...(icm.value ? { icm_payouts: icm.value.payouts, icm_others: icm.value.others.map((x) => x * scale.value) } : {}),
+    ...(removedLines.value.length ? { removed_lines: removedLines.value } : {}),
   };
 });
 const problem = computed(() => {
@@ -547,7 +578,7 @@ const progressPct = computed(() => {
   const byIter = progress.value[2] ? progress.value[1] / progress.value[2] : 0;
   return Math.round(100 * Math.max(byAccuracy, byIter));
 });
-type Custom3 = { format: "cash" | "tourney"; names: string[]; ranges: string[]; hero: number; pot: number; stacks: number[]; board: number[]; rakePct: number; rakeCap: number; habitSeat: number; profile: string | null; sizingId: string; laterId: string; icm?: { payouts: number[]; others: number[] } };
+type Custom3 = { format: "cash" | "tourney"; names: string[]; ranges: string[]; hero: number; pot: number; stacks: number[]; board: number[]; rakePct: number; rakeCap: number; habitSeat: number; profile: string | null; sizingId: string; laterId: string; icm?: { payouts: number[]; others: number[] }; /** bets and raises left out of the tree (the simpler tree) */ removed?: string[] };
 /** Size and time of a spot from the spot builder, without touching what is on this screen. */
 async function previewCustom(p: Custom3): Promise<{ text: string; problem: string; slow?: string }> {
   const sz = SIZINGS3.find((x) => x.id === p.sizingId) ?? SIZINGS3[0];
@@ -575,7 +606,7 @@ async function previewCustom(p: Custom3): Promise<{ text: string; problem: strin
 }
 /** Takes a spot from the spot builder and solves it. Resolves when the solve is over. */
 const chartMode = ref<"strategy" | "ev" | "equity">("strategy");
-let lastPayload: Custom3 | null = null;
+let lastPayload: Custom3 | null = null; const lastPayloadSet = ref(false);
 const saveState = ref<"" | "busy" | "done">(""); const saveError = ref("");
 async function saveSpot() {
   if (!lastPayload) { saveError.value = "Only spots set up in Study a spot can be saved."; return; }
@@ -586,11 +617,12 @@ async function saveSpot() {
 }
 /** Puts a spot from the spot builder on this screen, ready to solve or to show a stored solve. */
 async function applyCustom(p: Custom3) {
-  lastPayload = p; saveState.value = "";
+  lastPayload = p; lastPayloadSet.value = true; saveState.value = "";
   fromBuilder.value = true; format.value = p.format;
   p.names.forEach((n, i) => { players[i].name = n; players[i].preset = ""; players[i].range = p.ranges[i]; });
   hero.value = p.hero; pot.value = p.pot; stacks.splice(0, 3, p.stacks[0], p.stacks[1], p.stacks[2]);
   board.value = [...p.board]; rakePct.value = p.rakePct; rakeCap.value = p.rakeCap;
+  removedLines.value = [...(p.removed ?? [])];
   habitSeat.value = p.habitSeat; icm.value = p.icm && p.format === "tourney" ? { payouts: [...p.icm.payouts], others: [...p.icm.others] } : null;
   if (p.profile && PROFILES.some((x) => x.id === p.profile)) profileId.value = p.profile;
   await nextTick();
@@ -627,7 +659,7 @@ async function showSolved(s: api.Summary3, locks: api.ManualLock3[] = []) {
   heroSolved.value = hero.value; habitSolved.value = Math.max(habitSeat.value, 0);
   which.value = s.locked ? "locked" : "base";
   history.value = []; line.value = []; selected.value = null; exactAt.value = null; exactSummary.value = null; resolveError.value = "";
-  myHand.value = ""; myHandInput.value = ""; myHandError.value = "";
+  myHand.value = ""; myHandInput.value = ""; myHandError.value = ""; rare.value = null; rareError.value = "";
   await load();
   takeaway.value = suggestTakeaway(); noteSaved.value = false;
   step.value = "results";
@@ -952,6 +984,27 @@ const notes = computed(() => {
   }
   return out;
 });
+
+// ---------- fewer sizes: the rarely used bets and raises, and the same spot solved without them in a new tab ----------
+const rareAt = ref(0.03); const rare = ref<api.RareLine3[] | null>(null); const rareBusy = ref(false); const rareError = ref(""); const simplerBusy = ref("");
+const canSimpler = computed(() => !!lastPayloadSet.value && !!props.openNew);
+const rareLabel = (r: api.RareLine3) => r.label.replace(/(Bet|Raise to|All-in) (\d+)/g, (_m, w: string, n: string) => `${w} ${money(Number(n))}`);
+async function findRare() {
+  rareBusy.value = true; rareError.value = ""; rare.value = null;
+  try { rare.value = await sapi.mwRare(rareAt.value); } catch (e) { rareError.value = String((e as Error).message ?? e).replace(/^"|"$/g, ""); }
+  finally { rareBusy.value = false; }
+}
+watch(rareAt, () => { rare.value = null; });
+async function solveSimpler() {
+  if (!lastPayload || !rare.value?.length || !props.openNew) return;
+  // the habit is left out: the simpler tree is compared with normal play
+  const p: Custom3 = { ...lastPayload, habitSeat: -1, profile: null, removed: [...(lastPayload.removed ?? []), ...rare.value.map((r) => r.edit)] };
+  simplerBusy.value = "Solving the simpler tree…"; rareError.value = "";
+  const cards = lastPayload.board.map((c) => { const r = RANK_CHARS[c >> 2]; return (r === "T" ? "10" : r) + SUIT_SYMBOL[SUIT_CHARS[c & 3]]; }).join(" ");
+  try { const r = await props.openNew(p, `Simpler: ${cards} · ${lastPayload.names.join(", ")}`); if (!r.ok) rareError.value = r.error; }
+  catch (e) { rareError.value = String((e as Error).message ?? e); }
+  finally { simplerBusy.value = ""; }
+}
 
 // ---------- your hand: one exact hand followed through the result ----------
 const myHandInput = ref(""); const myHand = ref(""); const myHandError = ref("");

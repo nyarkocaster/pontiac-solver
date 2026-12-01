@@ -24,6 +24,8 @@ export interface Spec3 {
   stacks?: [number, number, number] | null; rake_rate?: number; rake_cap?: number;
   /** play for tournament prize money: prizes (first place first) and the stacks of players not in the hand, in the spot's chips */
   icm_payouts?: number[]; icm_others?: number[];
+  /** bets and raises left out of the tree, as mwRare lists them */
+  removed_lines?: string[];
 }
 export interface Summary3 {
   base_ev: number[]; base_gain_pct: number[]; base_secs: number; base_iters: number;
@@ -55,6 +57,9 @@ export const mwEstimate = (spec: Spec3) => call<Estimate3>("mw_estimate", { spec
 /** `hand` follows one exact hand of one player, e.g. { player: 1, hand: "AsKd" }; the answer comes back in `tracked`. */
 export const mwNode = (which: "base" | "locked", history: number[], ev = true, hand?: { player: number; hand: string } | null) =>
   call<NodeView3>("mw_node", { which, history, ev, ...(hand && hand.hand ? { handPlayer: hand.player, hand: hand.hand } : {}) });
+/** A bet or raise the solve hardly uses; `edit` goes into Spec3.removed_lines to solve without it. */
+export interface RareLine3 { edit: string; label: string; player: number; street: string; used: number; reached: number }
+export const mwRare = (threshold: number) => call<RareLine3[]>("mw_rare", { threshold });
 /** After a flop solve: solve one turn card exactly (every river card) from the ranges that reach it. */
 export const mwResolve = (which: "base" | "locked", history: number[], card: number) => call<Summary3>("mw_resolve", { which, history, card });
 

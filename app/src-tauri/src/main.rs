@@ -57,6 +57,7 @@ fn main() {
             mw_estimate,
             mw_solve,
             mw_node,
+            mw_rare,
             mw_resolve,
             mw_relock,
             mw_continue,

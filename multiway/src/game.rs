@@ -61,6 +61,8 @@ pub struct Node {
     /// fixed strategy (actions x hands[player]). A hand whose entries are all zero or negative
     /// is not locked and keeps being solved.
     pub locked: Option<Vec<f32>>,
+    /// where this node sits among the removed lines (`NO_CUTS` = nothing below here is removed)
+    pub cuts_at: u32,
     /// true when every hand at this node is locked
     pub full_lock: bool,
 }
@@ -102,6 +104,42 @@ pub struct Extra {
     pub raise_mults: Vec<f64>,
     /// play for tournament prize money instead of chips
     pub icm: Option<crate::icm3::IcmCfg>,
+    /// bets and raises left out of the tree. Each is a betting line from the start of the tree,
+    /// written as the number of each action in the full list at its decision, joined by "-"
+    /// ("0-2" = the first action, then the third). Cards are not part of a line: a removed bet is
+    /// gone on every turn and river card.
+    #[serde(default)]
+    pub removed: Vec<String>,
+    /// where in `removed` this tree starts (a tree cut out of a bigger one, as an exact turn solve is)
+    #[serde(default)]
+    pub removed_start: u32,
+}
+
+/// The removed lines as a tree of action numbers, walked alongside the game tree while it is built.
+#[derive(Default, Clone)]
+pub struct Cuts { kids: Vec<HashMap<u8, u32>>, cut: Vec<bool> }
+pub const NO_CUTS: u32 = u32::MAX;
+impl Cuts {
+    pub fn new(lines: &[String]) -> Result<Self, String> {
+        let mut c = Cuts { kids: vec![HashMap::new()], cut: vec![false] };
+        for line in lines {
+            let mut at = 0usize;
+            for part in line.split('-') {
+                let a: u8 = part.trim().parse().map_err(|_| format!("'{line}' is not a line to remove"))?;
+                at = match c.kids[at].get(&a) { Some(&n) => n as usize, None => { c.kids.push(HashMap::new()); c.cut.push(false); let n = c.kids.len() - 1; c.kids[at].insert(a, n as u32); n } };
+            }
+            if at == 0 { return Err("a line to remove cannot be empty".into()); }
+            c.cut[at] = true;
+        }
+        Ok(c)
+    }
+    /// The place reached from `at` by action number `a` of the full list.
+    pub fn step(&self, at: u32, a: usize) -> u32 {
+        if at == NO_CUTS || a > 255 { return NO_CUTS; }
+        self.kids.get(at as usize).and_then(|k| k.get(&(a as u8))).copied().unwrap_or(NO_CUTS)
+    }
+    /// True when action number `a` at `at` is one of the removed lines.
+    pub fn is_cut(&self, at: u32, a: usize) -> bool { let n = self.step(at, a); n != NO_CUTS && self.cut[n as usize] }
 }
 
 /// One hand in a showdown sweep: hand index, strength group, its two cards, position in the player's hand list.
@@ -149,6 +187,8 @@ pub struct Game {
     pub icm: Option<crate::icm3::Icm3>,
     /// set to abandon a solver step part-way: nothing is learned after it is set
     pub stop: std::sync::atomic::AtomicBool,
+    /// the removed lines of `cfg.extra.removed`
+    pub cuts: Cuts,
 }
 
 // Solver threads only ever touch disjoint river subtrees at the same time.
@@ -159,7 +199,7 @@ unsafe impl Sync for Node {}
 pub enum Mode { Train(u32), Average, BestResponse }
 
 #[derive(Clone)]
-struct St { inv: [f64; 3], folded: [bool; 3], acted: [bool; 3], raises: usize, last_inc: f64, base: f64 }
+struct St { inv: [f64; 3], folded: [bool; 3], acted: [bool; 3], raises: usize, last_inc: f64, base: f64, cuts_at: u32 }
 
 fn make_street(deck: &Deck, board: &[u8], card: u8, hands: &[Vec<u16>; 3]) -> Street {
     let mut strength = vec![0u32; NH];
@@ -359,7 +399,7 @@ impl Game {
         let stacks = cfg.extra.stacks.unwrap_or([cfg.stack; 3]);
         if stacks.iter().any(|&x| x < 0.0) { return Err("a stack cannot be negative".into()); }
         if cfg.extra.folded.iter().filter(|&&f| !f).count() < 2 { return Err("at least two players must still be in the hand".into()); }
-        let mut g = Game { deck, cfg, stacks, nodes: vec![], streets: vec![], street_of: HashMap::new(), samples: HashMap::new(), valid, card_hands, hands, hpos, allocated: allocate, br_ignores_locks: false, icm: None, stop: std::sync::atomic::AtomicBool::new(false),
+        let mut g = Game { deck, cfg, stacks, nodes: vec![], streets: vec![], street_of: HashMap::new(), samples: HashMap::new(), valid, card_hands, hands, hpos, allocated: allocate, br_ignores_locks: false, icm: None, cuts: Cuts::default(), stop: std::sync::atomic::AtomicBool::new(false),
             id: NEXT_GAME_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed) };
         // deal structure: which turn and river cards exist in this tree
         let b0 = g.cfg.board.clone();
@@ -372,7 +412,9 @@ impl Game {
                 g.samples.insert(254, turns);
             }
         }
-        let st = St { inv: [0.0; 3], folded: g.cfg.extra.folded, acted: [false; 3], raises: 0, last_inc: 0.0, base: 0.0 };
+        g.cuts = Cuts::new(&g.cfg.extra.removed)?;
+        let start = if g.cfg.extra.removed.is_empty() { NO_CUTS } else { g.cfg.extra.removed_start };
+        let st = St { inv: [0.0; 3], folded: g.cfg.extra.folded, acted: [false; 3], raises: 0, last_inc: 0.0, base: 0.0, cuts_at: start };
         let street = if b0.len() == 5 { 0 } else { NO_STREET };
         g.build(st, 0, &Ctx { board: b0, dealt: [255, 255], street });
         if let Some(c) = g.cfg.extra.icm.clone() { g.icm = Some(crate::icm3::Icm3::new(&g, c)?); }
@@ -399,7 +441,7 @@ impl Game {
     fn push(&mut self, kind: Kind, player: usize, st: &St, cx: &Ctx) -> usize {
         let pots = match kind { Kind::FoldEnd | Kind::Showdown => self.pots(st), _ => vec![] };
         self.nodes.push(Node { kind, player, actions: vec![], children: vec![], cards: vec![], weights: vec![], remaining: 0.0, dealt: cx.dealt, street: cx.street,
-            invested: st.inv, folded: st.folded, base: st.base, pots, data: UnsafeCell::new(NodeData::default()), locked: None, full_lock: false });
+            invested: st.inv, folded: st.folded, base: st.base, cuts_at: st.cuts_at, pots, data: UnsafeCell::new(NodeData::default()), locked: None, full_lock: false });
         self.nodes.len() - 1
     }
 
@@ -470,7 +512,7 @@ impl Game {
                 let deal = self.samples[&key].clone();
                 let mut children = vec![];
                 for &(c, _) in &deal {
-                    let ns = St { inv: st.inv, folded: st.folded, acted: [false; 3], raises: 0, last_inc: 0.0, base: maxinv };
+                    let ns = St { inv: st.inv, folded: st.folded, acted: [false; 3], raises: 0, last_inc: 0.0, base: maxinv, cuts_at: st.cuts_at };
                     let mut b = cx.board.clone(); b.push(c);
                     let ncx = if blen == 3 { Ctx { board: b, dealt: [c, 255], street: NO_STREET } }
                         else { Ctx { board: b, dealt: [cx.dealt[0], c], street: self.street_of[&(cx.dealt[0], c)] } };
@@ -513,10 +555,16 @@ impl Game {
             }
             if allin || (top - maxinv) <= self.cfg.allin_spr * pot_now { acts.push(Action::AllIn(top)); }
         }
+        // bets and raises on the list of removed lines are left out; `full` numbers the actions before that
+        let full = acts;
+        let mut acts: Vec<Action> = vec![];
         let mut children = vec![];
-        for a in &acts {
+        for (num, a) in full.iter().enumerate() {
+            if matches!(a, Action::Bet(_) | Action::Raise(_) | Action::AllIn(_)) && self.cuts.is_cut(st.cuts_at, num) { continue; }
+            acts.push(a.clone());
             let mut s = st.clone();
             s.acted[p] = true;
+            s.cuts_at = self.cuts.step(st.cuts_at, num);
             match a {
                 Action::Fold => s.folded[p] = true,
                 Action::Check => {}
@@ -532,6 +580,18 @@ impl Game {
         node.actions = acts; node.children = children;
         if alloc { *node.data.get_mut() = NodeData { regrets: vec![0; n], strat_sum: vec![0; n], regret_scale: 0.0, sum_scale: 0.0 }; }
         id
+    }
+
+    /// For each action at a decision, its number in the full list before any line was removed.
+    pub fn full_numbers(&self, id: usize) -> Vec<usize> {
+        let node = &self.nodes[id];
+        let (mut out, mut num) = (Vec::with_capacity(node.actions.len()), 0usize);
+        for a in &node.actions {
+            // only bets and raises are ever removed, so the gaps are exactly the cut numbers
+            while matches!(a, Action::Bet(_) | Action::Raise(_) | Action::AllIn(_)) && self.cuts.is_cut(node.cuts_at, num) { num += 1; }
+            out.push(num); num += 1;
+        }
+        out
     }
 
     /// Fixes the strategy at a decision. Hands whose entries are all zero or negative stay free.

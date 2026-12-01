@@ -92,6 +92,9 @@ pub struct Spec3 {
     pub max_iter: u32,
     #[serde(default)]
     pub leaks: Vec<Leak3>,
+    /// bets and raises to leave out of the tree, as `rare3` lists them (see `Extra::removed`)
+    #[serde(default)]
+    pub removed_lines: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
@@ -310,7 +313,7 @@ pub fn build_game(spec: &Spec3, allocate: bool) -> Result<Game, String> {
         flop_max_raises: if spec.flop_max_raises == 0 { turn_max } else { spec.flop_max_raises.clamp(1, 4) },
         turn_max_raises: turn_max, max_raises, allin_spr: spec.allin_spr.max(0.0),
         turn_cards: spec.turn_cards, river_cards: spec.river_cards,
-        extra: Extra { stacks: spec.stacks, folded: spec.folded, rake_rate: spec.rake_rate.max(0.0), rake_cap: spec.rake_cap.max(0.0), raise_mults: parse_mults(&spec.raise_mults)?,
+        extra: Extra { stacks: spec.stacks, folded: spec.folded, rake_rate: spec.rake_rate.max(0.0), rake_cap: spec.rake_cap.max(0.0), raise_mults: parse_mults(&spec.raise_mults)?, removed: spec.removed_lines.clone(), removed_start: 0,
             icm: if spec.icm_payouts.is_empty() { None } else { Some(crate::icm3::IcmCfg { payouts: spec.icm_payouts.clone(), others: spec.icm_others.clone() }) } },
     }, allocate)
 }
@@ -813,6 +816,8 @@ pub fn resolve_turn(st: &State3, for_locked: bool, history: &[usize], card: u8, 
     for p in 0..3 { stacks[p] = (g.stacks[p] - node.invested[p]).max(0.0); }
     cfg.extra.stacks = Some(stacks);
     cfg.extra.folded = node.folded;
+    // the removed lines carry on from where this point sits among them
+    if node.cuts_at == NO_CUTS { cfg.extra.removed.clear(); cfg.extra.removed_start = 0; } else { cfg.extra.removed_start = node.cuts_at; }
     cfg.river_cards = 0;
     cfg.ranges = nr;
     let mut sp = spec.clone();
@@ -825,6 +830,87 @@ pub fn resolve_turn(st: &State3, for_locked: bool, history: &[usize], card: u8, 
     let (base, locked, summary) = solve_cfg(&cfg, &sp, &leaks, &[], prog, &pool)?;
     let mut prefix = history.to_vec(); prefix.push(card as usize);
     Ok(Sub { for_locked, prefix, base, locked, summary })
+}
+
+/// A bet or raise the solve hardly uses, found by `rare3`.
+#[derive(Serialize, Clone, Debug)]
+pub struct RareLine3 {
+    /// the line to give `Spec3::removed_lines` to solve without it
+    pub edit: String,
+    /// the same line in words ("Check, Bet 20")
+    pub label: String,
+    pub player: usize,
+    pub street: String,
+    /// how often the action is taken when its decision is reached, over all cards, 0 to 1
+    pub used: f64,
+    /// how often its decision is reached at all, 0 to 1
+    pub reached: f64,
+}
+
+/// Every bet, raise and all-in the solved game takes less than `threshold` of the time at its
+/// decision, counted over every turn and river card in the tree. An action below a removed one
+/// is not listed separately. Lines are numbered against the full tree, so a list found on a tree
+/// that already has lines removed can be added to the earlier list.
+pub fn rare3(game: &Game, threshold: f64) -> Vec<RareLine3> {
+    struct Seen { reach: f64, used: Vec<f64>, actions: Vec<Action>, nums: Vec<usize>, player: usize, board_len: usize, words: Vec<String> }
+    fn go(game: &Game, id: usize, r: [Vec<f32>; 3], reach: f64, line: Vec<usize>, words: Vec<String>, seen: &mut HashMap<Vec<usize>, Seen>) {
+        let node = &game.nodes[id];
+        match node.kind {
+            Kind::FoldEnd | Kind::Showdown => {}
+            Kind::Chance => {
+                let total: f64 = node.weights.iter().map(|&w| w as f64).sum();
+                for (k, &c) in node.cards.iter().enumerate() {
+                    let share = if total > 0.0 { node.weights[k] as f64 / total } else { 0.0 };
+                    if reach * share < 1e-7 { continue; }
+                    go(game, node.children[k], game.without_card([&r[0], &r[1], &r[2]], c), reach * share, line.clone(), words.clone(), seen);
+                }
+            }
+            Kind::Decision => {
+                let p = node.player; let nh = game.hands[p].len(); let na = node.actions.len();
+                let s = game.avg_strategy(id);
+                let z = game.reach_sum(p, &r[(p + 1) % 3], &r[(p + 2) % 3]);
+                let (mut total, mut freq) = (0f64, vec![0f64; na]);
+                for (k, &h) in game.hands[p].iter().enumerate() {
+                    let w = r[p][h as usize] as f64 * z[k];
+                    total += w;
+                    for a in 0..na { freq[a] += w * s[a * nh + k] as f64; }
+                }
+                if total > 0.0 { for f in freq.iter_mut() { *f /= total; } }
+                let nums = game.full_numbers(id);
+                let e = seen.entry(line.clone()).or_insert_with(|| Seen { reach: 0.0, used: vec![0.0; na], actions: node.actions.clone(), nums: nums.clone(), player: p, board_len: game.board_len(node), words: words.clone() });
+                e.reach += reach;
+                for a in 0..na { e.used[a] += reach * freq[a]; }
+                for a in 0..na {
+                    if reach * freq[a] < 1e-7 { continue; } // a branch nobody takes adds nothing to any count
+                    let mut nr = r.clone();
+                    for (k, &h) in game.hands[p].iter().enumerate() { nr[p][h as usize] *= s[a * nh + k]; }
+                    let mut l = line.clone(); l.push(nums[a]);
+                    let mut w = words.clone(); w.push(node.actions[a].label());
+                    go(game, node.children[a], nr, reach * freq[a], l, w, seen);
+                }
+            }
+        }
+    }
+    let mut seen: HashMap<Vec<usize>, Seen> = HashMap::new();
+    go(game, 0, game.cfg.ranges.clone(), 1.0, vec![], vec![], &mut seen);
+    let mut out: Vec<(Vec<usize>, RareLine3)> = vec![];
+    for (line, e) in &seen {
+        if e.reach <= 0.0 { continue; }
+        for (a, act) in e.actions.iter().enumerate() {
+            if !matches!(act, Action::Bet(_) | Action::Raise(_) | Action::AllIn(_)) { continue; }
+            let share = e.used[a] / e.reach;
+            if share >= threshold { continue; }
+            let mut full = line.clone(); full.push(e.nums[a]);
+            let mut words = e.words.clone(); words.push(act.label());
+            out.push((full.clone(), RareLine3 { edit: full.iter().map(|n| n.to_string()).collect::<Vec<_>>().join("-"), label: words.join(", "), player: e.player,
+                street: match e.board_len { 3 => "flop".into(), 4 => "turn".into(), _ => "river".into() }, used: share, reached: e.reach }));
+        }
+    }
+    // shortest first, and drop any line that sits below another one being removed
+    out.sort_by(|a, b| a.0.len().cmp(&b.0.len()).then(a.0.cmp(&b.0)));
+    let mut kept: Vec<(Vec<usize>, RareLine3)> = vec![];
+    for (line, r) in out { if !kept.iter().any(|(k, _)| line.len() > k.len() && line[..k.len()] == k[..]) { kept.push((line, r)); } }
+    kept.into_iter().map(|(_, r)| r).collect()
 }
 
 pub fn grid_index(cards: (u8, u8)) -> usize {
@@ -992,6 +1078,11 @@ impl Slots3 {
     }
     pub fn node(&self, slot: Option<u32>, locked: bool, history: &[usize], ev: bool) -> Result<NodeView3, String> {
         self.awake(slot)?.read().unwrap().view(locked, history, ev)
+    }
+    /// The rarely used bets and raises of the normal solve in a slot.
+    pub fn rare(&self, slot: Option<u32>, threshold: f64) -> Result<Vec<RareLine3>, String> {
+        let st = self.awake(slot)?; let st = st.read().unwrap();
+        Ok(rare3(st.base.as_ref().ok_or("solve a spot first")?, threshold.clamp(0.0, 0.5)))
     }
     /// The node view with one exact hand of `player` followed (see `Tracked3`). An empty hand follows nothing.
     pub fn node_with_hand(&self, slot: Option<u32>, locked: bool, history: &[usize], ev: bool, player: usize, hand: &str) -> Result<NodeView3, String> {
@@ -1163,5 +1254,83 @@ mod tests {
         assert!(!t.blocked && !t.in_range && t.left == 0.0);
         assert!(parse_hand("AsAs").is_err() && parse_hand("Ax").is_err() && parse_hand("AsK").is_err() && parse_hand("Zs2d").is_err());
         assert!(st.view_tracked(false, &[], false, Some((3, (0, 1)))).is_err());
+    }
+
+    /// Every betting line of a tree as words, cards left out.
+    fn lines_of(g: &Game) -> std::collections::BTreeSet<String> {
+        fn go(g: &Game, id: usize, line: String, out: &mut std::collections::BTreeSet<String>) {
+            let n = &g.nodes[id];
+            match n.kind {
+                Kind::Chance => for &c in &n.children { go(g, c, line.clone(), out) },
+                Kind::Decision => for (a, &c) in n.children.iter().enumerate() { let l = format!("{line}/{}", n.actions[a].label()); out.insert(l.clone()); go(g, c, l, out); },
+                _ => {}
+            }
+        }
+        let mut out = Default::default(); go(g, 0, String::new(), &mut out); out
+    }
+
+    /// Removing the rarely used bets gives the same tree without exactly those lines and what
+    /// lies below them, on every card; a second list found on the smaller tree adds to the first;
+    /// and an exact turn solve cut out of a flop tree leaves the same lines out.
+    #[test]
+    fn removed_lines_leave_the_tree_and_nothing_else() {
+        let spec = |board: &str, removed: Vec<String>| Spec3 {
+            ranges: ["99-22,A9s-A2s,KTs+,QTs+,ATo+,KQo".into(), "TT-22,AJs-A2s,KTs+,QJs,AQo+".into(), "AA-22,AKs-A2s,K9s+,QTs+,AKo-ATo,KJo+".into()],
+            board: board.into(), pot: 30.0, stack: 100.0, bet_sizes: "33%,75%".into(), raise_sizes: "60%".into(), max_raises: 1, allin_spr: 1.0, threads: 1,
+            turn_cards: 1, river_cards: 1, accuracy_pct: 0.0, max_iter: 20, removed_lines: removed, ..Default::default()
+        };
+        let prog = Progress3::default();
+        // a turn start, so each line exists on many river cards
+        let st = solve3(&spec("Kh9s6d4c", vec![]), &prog).unwrap();
+        let full = st.base.as_ref().unwrap();
+        assert!(rare3(full, 0.0).is_empty(), "nothing is used less than never");
+        let rare = rare3(full, 0.2);
+        assert!(!rare.is_empty(), "a 30-step solve of two sizes should leave something under 20%");
+        for r in &rare { assert!(r.used < 0.2 && r.reached > 0.0 && !r.label.is_empty()); }
+        // no listed line sits below another
+        for a in &rare { for b in &rare { assert!(a.edit == b.edit || !b.edit.starts_with(&format!("{}-", a.edit))); } }
+        let edits: Vec<String> = rare.iter().map(|r| r.edit.clone()).collect();
+        let small = build_game(&spec("Kh9s6d4c", edits.clone()), false).unwrap();
+        let gone: Vec<String> = rare.iter().map(|r| format!("/{}", r.label.replace(", ", "/"))).collect();
+        let want: std::collections::BTreeSet<String> = lines_of(full).into_iter().filter(|l| !gone.iter().any(|g| l == g || l.starts_with(&format!("{g}/")))).collect();
+        assert_eq!(lines_of(&small), want);
+        assert!(small.nodes.len() < full.nodes.len());
+        // the smaller tree solves, and what it lists next is numbered against the full tree
+        let st2 = solve3(&spec("Kh9s6d4c", edits.clone()), &prog).unwrap();
+        let more = rare3(st2.base.as_ref().unwrap(), 0.35);
+        if let Some(m) = more.first() {
+            let mut both = edits.clone(); both.push(m.edit.clone());
+            let smaller = build_game(&spec("Kh9s6d4c", both), false).unwrap();
+            let gone2 = format!("/{}", m.label.replace(", ", "/"));
+            let want2: std::collections::BTreeSet<String> = lines_of(&small).into_iter().filter(|l| *l != gone2 && !l.starts_with(&format!("{gone2}/"))).collect();
+            assert_eq!(lines_of(&smaller), want2);
+        }
+        // text that is not a line is refused
+        assert!(build_game(&spec("Kh9s6d4c", vec!["x-1".into()]), false).is_err());
+        assert!(build_game(&spec("Kh9s6d4c", vec!["".into()]), false).is_err());
+        // a saved tree comes back the same
+        let cfg: Config = serde_json::from_slice(&serde_json::to_vec(&small.cfg).unwrap()).unwrap();
+        assert_eq!(lines_of(&Game::new(cfg, false).unwrap()), lines_of(&small));
+        // a flop tree: remove a turn bet, then cut an exact turn solve out of it after check, check, check
+        let spec = |board: &str, removed: Vec<String>| Spec3 {
+            ranges: ["AA-JJ,AKs".into(), "TT-88,AQs".into(), "KK-QQ,AKo".into()],
+            board: board.into(), pot: 30.0, stack: 40.0, bet_sizes: "50%".into(), raise_sizes: "60%".into(), max_raises: 1, allin_spr: 0.0, threads: 1,
+            turn_cards: 1, river_cards: 1, accuracy_pct: 0.0, max_iter: 3, removed_lines: removed, ..Default::default()
+        };
+        let flop = solve3(&spec("Kh9s6d", vec![]), &prog).unwrap();
+        let fg = flop.base.as_ref().unwrap();
+        let turn_id = { let mut id = 0; for _ in 0..3 { id = fg.nodes[id].children[0]; } assert!(fg.nodes[id].kind == Kind::Chance); fg.nodes[id].children[0] };
+        let tn = &fg.nodes[turn_id];
+        let bet = tn.actions.iter().position(|a| matches!(a, Action::Bet(_))).unwrap();
+        let label = tn.actions[bet].label();
+        let cut = solve3(&spec("Kh9s6d", vec![format!("0-0-0-{bet}")]), &prog).unwrap();
+        let cg = cut.base.as_ref().unwrap();
+        assert!(!lines_of(cg).contains(&format!("/Check/Check/Check/{label}")) && lines_of(fg).contains(&format!("/Check/Check/Check/{label}")));
+        let card = cg.nodes[{ let mut id = 0; for _ in 0..3 { id = cg.nodes[id].children[0]; } id }].cards[0];
+        let sub = resolve_turn(&cut, false, &[0, 0, 0], card, &prog).unwrap();
+        let first: Vec<String> = sub.base.nodes[0].actions.iter().map(|a| a.label()).collect();
+        let whole = resolve_turn(&flop, false, &[0, 0, 0], card, &prog).unwrap();
+        let first_whole: Vec<String> = whole.base.nodes[0].actions.iter().map(|a| a.label()).collect();
+        assert_eq!(first.len() + 1, first_whole.len(), "{first:?} against {first_whole:?}");
     }
 }
