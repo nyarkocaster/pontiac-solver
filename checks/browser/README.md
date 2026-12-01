@@ -29,5 +29,8 @@ Set `PONTIAC_FAKE_FREE_MB` before starting the server to pretend a given amount 
 | `ui25.py` | Three-player "Your hand": a hand followed through the line, the roll, tracking from a square, the cards on the table |
 | `ui26.py` | Three-player "Fewer sizes": the rarely used bets, the simpler tree in a new tab, a second pass on it |
 | `ui27.py [all]` | Tools page at four window sizes: how far each column scrolls, chart squares below the window, anything off the right edge |
+| `ui28.py [late]` | Three-player result, less common paths: a habit, tournament amounts, a cash flop start (about 18 minutes on two cores), a simpler result saved and reopened, light colours and Pro mode, the short-window switch on Range against range |
+| `ui29.py` | Three-player flop start with tournament stacks: a turn card from the sample, one outside it solved exactly, the result hidden behind another tab and brought back |
+| `ui30.py` | A pasted three-player hand: its cards are tracked on the result |
 | `cont.py` | Backend only: a continued solve against one solved straight through |
 | `simp.py` | Backend only: rare lines, the simpler tree, the cost of rounding |

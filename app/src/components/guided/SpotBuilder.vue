@@ -547,6 +547,8 @@ export interface Solve2 { autoSizes?: boolean; res: ScenarioResult; format: "liv
 export interface Solve3 {
   format: "cash" | "tourney"; names: string[]; ranges: string[]; hero: number; pot: number; stacks: number[]; board: number[];
   rakePct: number; rakeCap: number; habitSeat: number; profile: string | null; sizingId: string; laterId: string;
+  /** the cards of a pasted hand, tracked on the result */
+  heroHand?: string;
   /** play for prize money: prizes (first place first) and the stacks, in big blinds, of players not in the hand */
   icm?: { payouts: number[]; others: number[] };
 }
@@ -789,6 +791,7 @@ function payload(): { two?: Solve2; three?: Solve3 } {
   return { three: {
     format: table.game, names: ps.map((p) => p.name), ranges: ps.map((p) => edits[p.seat]), hero: ps.findIndex((p) => p.hero), pot: pre.value.pot, stacks: ps.map((p) => p.behind),
     board: [...board.value], rakePct: tourney ? 0 : rakePct.value, rakeCap: tourney ? 0 : rakeCap.value, habitSeat: hab ? ps.indexOf(hab) : -1, profile, sizingId: sizing3.value, laterId: later3.value,
+    ...(heroHand.value ? { heroHand: heroHand.value } : {}),
     ...(icmActive.value && icmOthers.value.length && numList(icmPayouts.value).length ? { icm: { payouts: numList(icmPayouts.value), others: [...icmOthers.value] } } : {}),
   } };
 }

@@ -25,8 +25,12 @@
           </div>
         </div>
         <template v-if="out">
-          <h3 class="font-bold text-sm mt-3">What {{ s.name }} holds, and how each kind does</h3>
-          <table class="w-full text-sm mt-1 tabular-nums">
+          <div v-if="!tall" class="seg mt-3" role="group" :aria-label="`What to show for ${s.name}`">
+            <button :class="show === 'kinds' ? 'seg-on' : ''" @click="show = 'kinds'">By kind of hand</button>
+            <button :class="show === 'hands' ? 'seg-on' : ''" @click="show = 'hands'">Hand by hand</button>
+          </div>
+          <h3 v-show="tall || show === 'kinds'" class="font-bold text-sm mt-3">What {{ s.name }} holds, and how each kind does</h3>
+          <table v-show="tall || show === 'kinds'" class="w-full text-sm mt-1 tabular-nums">
             <thead><tr class="text-left text-xs text-muted"><th class="font-normal py-0.5">Kind of hand</th><th class="font-normal text-right">Share of range</th><th class="font-normal text-right">Wins</th></tr></thead>
             <tbody>
               <tr v-for="r in kinds[i].made" :key="r.name" class="border-t border-rule"><td class="py-0.5">{{ r.name }}</td><td class="text-right">{{ share(r.share) }}</td><td class="text-right font-bold">{{ Math.round(r.equity * 100) }}%</td></tr>
@@ -34,8 +38,8 @@
               <tr v-for="r in kinds[i].draws" :key="r.name" class="border-t border-rule"><td class="py-0.5">{{ r.name }}</td><td class="text-right">{{ share(r.share) }}</td><td class="text-right font-bold">{{ Math.round(r.equity * 100) }}%</td></tr>
             </tbody>
           </table>
-          <h3 class="font-bold text-sm mt-3">Chance to win, hand by hand</h3>
-          <div class="grid gap-px mt-1 mx-auto select-none" style="grid-template-columns: repeat(13, minmax(0, 1fr)); max-width: 430px">
+          <h3 v-show="tall || show === 'hands'" class="font-bold text-sm mt-3">Chance to win, hand by hand</h3>
+          <div v-show="tall || show === 'hands'" class="grid gap-px mt-1 mx-auto select-none" :style="{ gridTemplateColumns: 'repeat(13, minmax(0, 1fr))', maxWidth: tall ? '430px' : 'max(260px, min(430px, calc(100vh - 27rem)))' }">
             <div v-for="(c, k) in cells[i]" :key="k" class="aspect-square flex flex-col items-center justify-center text-[9px] leading-none font-bold" :style="c.w > 0 ? { background: `rgb(var(--felt) / ${0.12 + 0.88 * c.eq})`, color: c.eq > 0.45 ? '#fff' : '' } : { background: 'rgb(var(--rule) / 0.4)', color: 'rgb(var(--muted))' }" :title="c.w > 0 ? `${HAND[k]}: wins ${Math.round(c.eq * 100)}%` : `${HAND[k]}: not in the range`">
               <span>{{ HAND[k] }}</span><span v-if="c.w > 0" class="font-normal mt-px">{{ Math.round(c.eq * 100) }}</span>
             </div>
@@ -65,7 +69,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import RangePaint from "./RangePaint.vue";
 import EquityGraph from "./EquityGraph.vue";
 import { equityCount, type EquitySide } from "../../guided/api";
@@ -78,6 +82,13 @@ const RANKS_DESC = [12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0];
 const R = "AKQJT98765432";
 const HAND: string[] = [];
 for (let r = 0; r < 13; r++) for (let c = 0; c < 13; c++) HAND.push(r === c ? R[r] + R[c] : c > r ? R[r] + R[c] + "s" : R[c] + R[r] + "o");
+
+// a window too short for both the table of kinds and the hand-by-hand chart shows one at a time
+const tall = ref(window.innerHeight >= 1000);
+const onResize = () => { tall.value = window.innerHeight >= 1000; };
+onMounted(() => window.addEventListener("resize", onResize));
+onBeforeUnmount(() => window.removeEventListener("resize", onResize));
+const show = ref<"kinds" | "hands">("kinds");
 
 const sides = reactive([
   { name: "Player 1", range: RANGES.hero_open_BTN.range },
@@ -127,6 +138,9 @@ const share = (v: number) => (v < 0.01 ? "<1%" : Math.round(v * 100) + "%");
 </script>
 
 <style scoped>
+.seg { @apply inline-flex rounded-lg border border-ink overflow-hidden; }
+.seg button { @apply px-2.5 py-1 text-xs font-bold bg-surface; }
+.seg .seg-on { @apply bg-felt text-white; }
 .panel { @apply bg-surface rounded-xl border border-rule p-4; }
 .input { @apply rounded-md border-rule text-sm font-normal focus:border-felt focus:ring-felt; }
 .deck-btn { @apply h-8 rounded border border-rule bg-surface text-xs font-bold font-display hover:border-felt disabled:opacity-30 disabled:hover:border-rule; }

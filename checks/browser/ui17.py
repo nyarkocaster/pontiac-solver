@@ -16,7 +16,7 @@ async def main():
         await pg.wait_for_timeout(2500)
         await pg.get_by_role("button", name="Solve this spot").click()
         await pg.wait_for_selector("text=to act", timeout=500000); await pg.wait_for_timeout(1500)
-        seg = lambda: pg.locator("div.seg[aria-label='Which solution to show'] button").all_inner_texts()
+        seg = lambda: pg.locator("div.seg[aria-label='Which strategy to show'] button").all_inner_texts()
         print("after habit solve, switch:", await seg())
         await pg.locator("summary", has_text="node lock").click(); await pg.wait_for_timeout(400)
         hab = pg.locator("details label", has_text="habit from the first solve").locator("input")
@@ -25,7 +25,7 @@ async def main():
         t = await pg.inner_text("body"); print("habit off, no locks -> normal solve back:", "the normal solve is back on screen" in t, "| switch:", await seg())
         await hab.check(); await pg.wait_for_timeout(500)
         await pg.get_by_role("button", name="Solve again with the habit only").click()
-        await pg.wait_for_selector("div.seg[aria-label='Which solution to show']", timeout=300000); await pg.wait_for_timeout(1200)
+        await pg.wait_for_selector("div.seg[aria-label='Which strategy to show']", timeout=300000); await pg.wait_for_timeout(1200)
         print("habit back on and solved, switch:", await seg())
         ev_h = await pg.locator("span[title^='Average amount']").all_inner_texts()
         # a lock without the habit

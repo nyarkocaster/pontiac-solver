@@ -132,7 +132,11 @@
                   </h2>
                   <span class="text-sm text-muted">Pot {{ money(node.pot) }}</span>
                 </div>
-                <p class="text-sm mt-1 text-muted">Click an action to see what happens next.</p>
+                <p class="text-sm mt-1" :class="lineProb < 0.03 ? 'text-danger' : 'text-muted'">
+                  <template v-if="history.length">Players take this line {{ probText(lineProb) }} of the time<template v-if="node.board.length > startLen"> when {{ node.board.length - startLen === 1 ? "this card comes" : "these cards come" }}</template>.</template>
+                  <template v-else>Click an action to see what happens next.</template>
+                  <template v-if="lineProb < 0.03"> That's rare, so the solver spent little effort here: treat these numbers as rough.</template>
+                </p>
                 <div class="mt-4 flex h-7 rounded-lg overflow-hidden border border-rule" role="img" :aria-label="`How ${players[node.player].name} splits the whole range here: ${node.actions.map((a, i) => actionText(a) + ' ' + pct(node!.action_freqs[i])).join(', ')}`">
                   <span
                     v-for="(a, i) in node.actions"
@@ -628,7 +632,7 @@ const progressPct = computed(() => {
   const byIter = progress.value[2] ? progress.value[1] / progress.value[2] : 0;
   return Math.round(100 * Math.max(byAccuracy, byIter));
 });
-type Custom3 = { format: "cash" | "tourney"; names: string[]; ranges: string[]; hero: number; pot: number; stacks: number[]; board: number[]; rakePct: number; rakeCap: number; habitSeat: number; profile: string | null; sizingId: string; laterId: string; icm?: { payouts: number[]; others: number[] }; /** bets and raises left out of the tree (the simpler tree) */ removed?: string[] };
+type Custom3 = { format: "cash" | "tourney"; names: string[]; ranges: string[]; hero: number; pot: number; stacks: number[]; board: number[]; rakePct: number; rakeCap: number; habitSeat: number; profile: string | null; sizingId: string; laterId: string; icm?: { payouts: number[]; others: number[] }; /** bets and raises left out of the tree (the simpler tree) */ removed?: string[]; /** the cards of a pasted hand, tracked on the result */ heroHand?: string };
 /** Size and time of a spot from the spot builder, without touching what is on this screen. */
 async function previewCustom(p: Custom3): Promise<{ text: string; problem: string; slow?: string }> {
   const sz = SIZINGS3.find((x) => x.id === p.sizingId) ?? SIZINGS3[0];
@@ -686,7 +690,9 @@ async function loadCustom(p: Custom3): Promise<{ ok: boolean; error: string }> {
   try { estimate.value = await api.mwEstimate(spec.value); } catch { /* the solve reports it */ }
   if (memoryProblem.value) return { ok: false, error: memoryProblem.value };
   await solve();
-  return { ok: (step.value as string) === "results" && !error.value, error: error.value };
+  const ok = (step.value as string) === "results" && !error.value;
+  if (ok && p.heroHand) await trackNamed(p.heroHand);
+  return { ok, error: error.value };
 }
 /** Shows a three-player solve kept in the library, without solving again. */
 async function openSaved(e: api2.LibraryEntry): Promise<{ ok: boolean; error: string }> {
@@ -698,6 +704,7 @@ async function openSaved(e: api2.LibraryEntry): Promise<{ ok: boolean; error: st
     solvedScale.value = scale.value;
     await showSolved(s, (e.meta.locks as api.ManualLock3[] | undefined) ?? []);
     saveState.value = "done";
+    if (p.heroHand) await trackNamed(p.heroHand);
     return { ok: true, error: "" };
   } catch (x) { step.value = "setup"; return { ok: false, error: String((x as Error).message ?? x) }; }
 }
@@ -735,7 +742,7 @@ async function solve() {
 // ---------- results ----------
 const which = ref<"base" | "locked">("base");
 const history = ref<number[]>([]);
-const line = ref<{ player: number; label: string }[]>([]);
+const line = ref<{ player: number; label: string; p?: number }[]>([]);
 const node = ref<api.NodeView3 | null>(null);
 const other = ref<api.NodeView3 | null>(null);
 const selected = ref<number | null>(null);
@@ -752,7 +759,7 @@ async function load() {
 }
 async function play(i: number) {
   if (!node.value || node.value.kind !== "player" || loading) return;
-  line.value.push({ player: node.value.player, label: actionText(node.value.actions[i]) });
+  line.value.push({ player: node.value.player, label: actionText(node.value.actions[i]), p: lineProb.value * node.value.action_freqs[i] });
   history.value.push(i);
   await load();
 }
@@ -790,9 +797,15 @@ async function deal(card: number) {
     finally { window.clearInterval(timer); resolving.value = false; refreshMemory(); }
   }
   const c = cardStr(card);
-  line.value.push({ player: -1, label: `${v.street === "flop" ? "Turn" : "River"} ${c[0] === "T" ? "10" : c[0]}${SUIT_SYMBOL[c[1]]}` });
+  line.value.push({ player: -1, label: `${v.street === "flop" ? "Turn" : "River"} ${c[0] === "T" ? "10" : c[0]}${SUIT_SYMBOL[c[1]]}`, p: lineProb.value });
   history.value.push(card);
-  await load();
+  try { await load(); }
+  catch (e) {
+    // the card could not be shown (its exact solve was lost, or it is not in this solve): step back to the picker and say so
+    history.value.pop(); line.value.pop(); exactAt.value = null;
+    resolveError.value = String((e as Error).message ?? e).replace(/^"|"$/g, "");
+    await load().catch(() => undefined);
+  }
 }
 /** what the next player does, and who is ahead, if this card comes (from the solve already done) */
 async function loadCard(id: number): Promise<CardRow> {
@@ -1052,6 +1065,11 @@ const spotTitle = computed(() => {
 // keys: a number takes that action; up, down and Enter choose one; left or Backspace goes back a step; Home goes to the start
 const kbd = ref(-1);
 watch(node, () => { kbd.value = -1; });
+// how often the line on screen is taken: each action's share of the whole range, multiplied along the line (cards are not counted)
+const lineProb = computed(() => line.value[line.value.length - 1]?.p ?? 1);
+const probText = (p: number) => (p >= 0.1 ? pct(p) : p >= 0.01 ? `${(p * 100).toFixed(1)}%` : "under 1%");
+// a clicked square belongs to the player who was acting: it is dropped when someone else is to act
+watch(() => (node.value?.kind === "player" ? node.value.player : -1), () => { selected.value = null; });
 function onKey(ev: KeyboardEvent) {
   if (!props.active || step.value !== "results" || relocking.value || ev.ctrlKey || ev.metaKey || ev.altKey) return;
   const t = ev.target as HTMLElement | null;

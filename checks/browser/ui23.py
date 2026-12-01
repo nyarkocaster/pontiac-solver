@@ -37,7 +37,7 @@ async def main():
         await pg.get_by_role("button", name="What does it cost?").click()
         await pg.wait_for_selector("text=it costs you", timeout=300000); await pg.wait_for_timeout(800)
         print("less mixing:", " ".join((await pg.locator("p", has_text="it costs you").first.inner_text()).split())[-230:])
-        print("switch:", await pg.locator("div.seg[aria-label='Which solution to show']:visible button").all_inner_texts())
+        print("switch:", await pg.locator("div.seg[aria-label='Which strategy to show']:visible button").all_inner_texts())
         # a two-player result beside a three-player one
         await pg.get_by_role("button", name="Study a spot").first.click(); await pg.get_by_role("button", name="Tournament").click(); await pg.get_by_role("button", name="Heads-up").click(); await pg.wait_for_timeout(600)
         await pg.get_by_role("button", name="Clear", exact=True).click()
