@@ -7,7 +7,6 @@ async def main():
         ctx = await b.new_context(viewport={"width": 1920, "height": 1080}); pg = await ctx.new_page(); errs=[]
         pg.on("pageerror", lambda e: errs.append(str(e)))
         await pg.goto("http://127.0.0.1:5173/"); await pg.wait_for_timeout(1500)
-        await pg.evaluate("localStorage.setItem('pontiac.table3', 'on')"); await pg.reload(); await pg.wait_for_timeout(1200)
         await pg.get_by_role("button", name="Study a spot").first.click(); await pg.wait_for_timeout(300)
         await pg.get_by_role("button", name="Raise, two callers").click(); await pg.wait_for_timeout(700)
         await pg.get_by_role("button", name="Clear", exact=True).click()

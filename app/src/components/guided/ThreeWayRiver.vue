@@ -8,51 +8,33 @@
         <button class="btn-solve mt-5 !w-auto px-6" @click="emit('new')">Study a spot</button>
       </div>
 
-      <!-- ================= RESULTS ================= -->
+      <!-- ================= RESULTS: laid out like the two-player result; the page never scrolls, each column scrolls on its own ================= -->
       <div v-if="step === 'results' && node && summary" class="flex-1 min-h-0 flex flex-col">
-        <div class="shrink-0 flex items-center justify-between gap-4">
-          <button class="btn-quiet" @click="newSpot">New spot</button>
-          <button class="btn-quiet ml-2" :disabled="saveState === 'busy'" title="Keeps this solve, so it opens again without solving." @click="saveSpot">{{ saveState === "done" ? "Saved to library ✓" : "Save to library" }}</button>
-          <span v-if="saveError" class="ml-2 text-xs font-bold text-danger">{{ saveError }}</span>
-          <button class="btn-quiet ml-2" :aria-pressed="tableOn" title="Draws the spot as a table in place of the three boxes" @click="toggleTable">{{ tableOn ? "Hide the table" : "Show the table" }}</button>
-          <button class="btn-quiet ml-2" @click="notebookOpen = true">
+        <div class="shrink-0 flex items-center gap-3">
+          <button class="btn-quiet shrink-0" @click="newSpot">New spot</button>
+          <div class="flex-1 min-w-0 flex items-center justify-between gap-4">
+            <div class="min-w-0">
+              <h1 class="font-display font-extrabold text-lg leading-tight truncate" :title="spotTitle">{{ spotTitle }}</h1>
+              <p class="text-xs text-muted truncate">
+                {{ summary.cancelled ? "Stopped early, accurate" : "Accurate" }} to within {{ worstGain.toFixed(2) }}% of the pot. Solved in {{ (which === "base" ? summary.base_secs : summary.locked_secs).toFixed(0) }}s.
+                <span v-if="furthering" class="font-bold" role="status">Solving further: step {{ progress[1] }}.</span>
+              </p>
+            </div>
+            <div class="shrink-0 flex items-center gap-2">
+              <span v-if="saveError" class="text-xs font-bold text-danger">{{ saveError }}</span>
+          <button class="btn-quiet" :disabled="saveState === 'busy'" title="Keeps this solve, so it opens again without solving." @click="saveSpot">{{ saveState === "done" ? "Saved to library ✓" : "Save to library" }}</button>
+            </div>
+          </div>
+          <button class="btn-quiet shrink-0" @click="notebookOpen = true">
             Notebook<span v-if="notebook.length" class="ml-1.5 inline-flex min-w-[1.25rem] justify-center rounded-full bg-felt text-white text-xs px-1.5">{{ notebook.length }}</span>
           </button>
-          <span class="flex-1"></span>
-          <div v-if="summary.locked" class="seg" role="group" aria-label="Which solution to show">
+        </div>
+
+        <!-- which solve is on screen -->
+        <div v-if="summary.locked" class="shrink-0 mt-2 rounded-lg border border-mine bg-mine-light px-3 py-1.5">
+          <div class="seg" role="group" aria-label="Which strategy to show">
             <button :class="which === 'base' ? 'seg-on' : ''" @click="setWhich('base')">Normal strategy</button>
             <button :class="which === 'locked' ? 'seg-on' : ''" @click="setWhich('locked')">{{ lockedLabel }}</button>
-          </div>
-        </div>
-
-        <div v-if="summary.icm" class="explain shrink-0 rounded-xl border border-felt bg-felt-light p-3 text-sm mt-2">
-          <b>Solved for prize money.</b>
-          After this spot {{ players[heroSolved].name === "You" || players[heroSolved].name.startsWith("You ") ? "you hold" : players[heroSolved].name + " holds" }}
-          <b>{{ (which === "locked" && summary.locked ? summary.icm.locked_share : summary.icm.base_share)[heroSolved].toFixed(2) }}%</b> of the prize pool on average,
-          against {{ summary.icm.split[heroSolved].toFixed(2) }}% if the pot were shared out now.
-          <span class="text-muted">Others: {{ [0, 1, 2].filter((i) => i !== heroSolved).map((i) => `${players[i].name} ${(which === "locked" && summary!.locked ? summary!.icm!.locked_share : summary!.icm!.base_share)[i].toFixed(2)}%`).join(", ") }}.</span>
-          Amounts won and lost on this screen are prize money in chip-sized units, so the three shares of the pot add up to less than the pot: players outside the hand gain when these three clash, and a player who folds still gains or loses by how the others finish.
-        </div>
-
-        <TableView3 v-if="tableOn" class="shrink-0 mt-2" :board="node.board" :pot="node.pot" :invested="node.invested" :stacks="node.stacks" :folded="node.folded" :acting="node.kind === 'player' ? node.player : -1" :names="players.map((p) => p.name)" :hero="heroSolved" :hero-hand="myHand" :ev="node.ev" :equity="node.equity" :has-ev="node.has_ev" :fmt="money" :fmt-ev="money1" />
-        <div v-else class="panel shrink-0 mt-2 !py-2 flex flex-wrap items-center gap-6">
-          <div>
-            <div class="text-xs text-muted">Pot now</div>
-            <div class="font-display font-extrabold text-2xl tabular-nums">{{ money(node.pot) }}</div>
-          </div>
-          <div class="flex-1 grid grid-cols-3 gap-2">
-            <div v-for="(p, i) in players" :key="i" class="rounded-lg border px-3 py-2" :class="node.kind === 'player' && node.player === i ? 'border-felt bg-felt-light' : 'border-rule'">
-              <div class="flex items-center justify-between gap-2">
-                <span class="font-bold truncate">{{ p.name }}</span>
-                <span v-if="i === heroSolved" class="text-xs font-bold bg-mine-light border border-mine rounded px-1">you</span>
-              </div>
-              <div v-if="node.folded[i]" class="text-sm text-muted">Folded</div>
-              <div v-else class="text-sm tabular-nums">
-                <span title="Average amount of the pot this player ends up with">EV {{ node.has_ev ? money1(node.ev[i]) : "…" }}</span>
-                <span class="text-muted"> · wins {{ pct(node.equity[i]) }} at showdown</span>
-              </div>
-              <div class="text-xs text-muted tabular-nums">{{ node.range_combos[i].toFixed(0) }} hands left<span v-if="node.invested[i] > 0"> · {{ money(node.invested[i]) }} in</span><span v-if="!node.folded[i]"> · {{ node.stacks[i] > 0.5 ? money(node.stacks[i]) + " behind" : "all-in" }}</span></div>
-            </div>
           </div>
         </div>
 
@@ -61,28 +43,119 @@
           <span v-if="node.exact" class="self-center ml-2 text-xs font-bold bg-felt-light border border-felt rounded px-1.5 py-0.5 whitespace-nowrap" title="This turn card was solved on its own with every river card, starting from the ranges the flop solve sends here">exact turn solve</span>
         </ActionBar>
 
-        <div class="grid grid-cols-12 gap-5 mt-3 flex-1 min-h-0">
-          <div class="col-span-5 min-[1500px]:col-span-6 space-y-3 min-h-0 overflow-y-auto pr-1">
-            <div v-if="node.kind === 'player'" class="panel">
-              <h2 class="font-display font-extrabold text-lg">
-                {{ players[node.player].name }} to act
-                <span v-if="node.locked" class="ml-1 align-middle text-xs font-body font-bold bg-mine-light border border-mine rounded px-1.5 py-0.5">{{ lockedHere ? "locked" : "habit applied" }}</span>
-              </h2>
-              <p class="hint">Click an action to follow that line.</p>
-              <div class="mt-3 space-y-2">
-                <button v-for="(a, i) in node.actions" :key="i" class="action-row" @click="play(i)">
-                  <span class="w-3 h-8 rounded" :style="{ background: colors[i] }"></span>
-                  <span class="font-bold w-28 text-left">{{ actionText(a) }}</span>
-                  <span class="flex-1 h-2 bg-paper rounded overflow-hidden"><span class="block h-full" :style="{ width: node.action_freqs[i] * 100 + '%', background: colors[i] }"></span></span>
-                  <span class="w-12 text-right font-bold tabular-nums">{{ pct1(node.action_freqs[i]) }}</span>
-                  <span v-if="other && other.kind === 'player'" class="w-16 text-right text-xs text-muted tabular-nums" :title="which === 'base' ? (manualLocks.length ? 'With the locks' : 'Against the habit') : 'Normal strategy'">
-                    {{ which === "base" ? (manualLocks.length ? "locked" : "habit") : "normal" }} {{ pct1(other.action_freqs[i] ?? 0) }}
-                  </span>
-                </button>
+        <div class="res-grid mt-3 flex-1 min-h-0" :class="wide ? 'res-wide' : ''">
+          <!-- left: the chart, or the card to deal -->
+          <div class="res-col">
+            <div class="bg-surface rounded-xl border border-rule p-4">
+              <template v-if="node.kind === 'player'">
+                <div class="flex items-center justify-between gap-2 flex-wrap">
+                  <h3 class="text-sm font-bold">{{ players[node.player].name }}'s hands</h3>
+                  <ChartMode v-model="chartMode" />
+                  <ul class="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted" aria-label="Colour key">
+                    <li v-for="(a, i) in node.actions" :key="i" class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm" :style="{ background: colors[i] }"></span>{{ actionText(a) }}</li>
+                    <li class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-paper border border-rule"></span>not in range</li>
+                  </ul>
+                </div>
+                <div class="mt-2 mx-auto" style="max-width: max(380px, calc(100vh - 19rem))">
+                  <HandGrid :grid="node.grid" :colors="colors" :values="node.has_ev" :selected="selected" :mine="node.player === heroSolved ? myCell : null" :marks="suitMarks" :mode="node.has_ev ? chartMode : chartMode === 'ev' ? 'strategy' : chartMode" :fmt-ev="money" :lit="typeLit ?? undefined" @select="selected = selected === $event ? null : $event" />
+              <div class="flex flex-wrap items-center gap-1.5 mt-2 text-xs">
+                <span class="font-bold">Copy as range text:</span>
+                <button class="chip" title="Every hand this player still holds here, with how much of each is left" @click="copyRange(-1)">all hands here</button>
+                <button v-for="(a, i) in node.actions" :key="i" class="chip" :title="`The hands that take this action here, each with how often`" @click="copyRange(i)"><span class="inline-block w-2 h-2 rounded-sm mr-1" :style="{ background: colors[i] }"></span>{{ actionText(a) }}</button>
+                <span class="font-bold ml-2">Picture of this chart:</span>
+                <button class="chip" title="Copy the chart as a picture, to paste into a chat or a document" @click="chartPicture('copy')">copy</button>
+                <button class="chip" title="Save the chart as a PNG file" @click="chartPicture('save')">save</button>
+                <span v-if="copied" class="text-felt font-bold" role="status">{{ copied }}</span>
               </div>
-              <ul class="mt-4 space-y-1.5 text-sm">
-                <li v-for="(n, i) in notes" :key="i" class="flex gap-2"><span class="text-felt font-bold">•</span><span>{{ n }}</span></li>
-              </ul>
+              <p v-if="typeOn" class="hint fact mt-2">{{ typeText }} <button class="underline text-felt font-bold" @click="typePick = {}">Show all hands</button></p>
+                  <p class="hint mt-1.5">The fill height shows how much of each hand is still in the range here. A sliver means that hand rarely reaches this point. A dot in the corner marks squares where the suits play differently; click one to see each suit.</p>
+                </div>
+              </template>
+              <template v-else-if="node.kind === 'chance'">
+              <h2 class="font-display font-extrabold text-lg">Deal the {{ node.street === "flop" ? "turn" : "river" }}</h2>
+              <p class="hint">The {{ node.street }} betting is over. Pick the next card to see how everyone plays it.</p>
+              <div class="mt-3 grid gap-[3px]" style="grid-template-columns: repeat(13, minmax(0, 1fr))" role="group" :aria-label="node.street === 'flop' ? 'Choose the turn card' : 'Choose the river card'">
+                <template v-for="s in [3, 2, 1, 0]" :key="s">
+                  <button
+                    v-for="r in RANKS_DESC"
+                    :key="r * 4 + s"
+                    class="deck-btn !h-8 !text-[11px] !px-0"
+                    :class="[SUIT_COLOR[SUIT_CHARS[s]], canExact && !dealable.has(r * 4 + s) && !onBoard.has(r * 4 + s) ? 'deck-extra' : '', exactCard === r * 4 + s ? 'deck-done' : '']"
+                    :disabled="resolving || onBoard.has(r * 4 + s) || (!dealable.has(r * 4 + s) && !canExact)"
+                    :title="cardTitle(r * 4 + s)"
+                    @click="deal(r * 4 + s)"
+                  >
+                    {{ RANK_CHARS[r] }}{{ SUIT_SYMBOL[SUIT_CHARS[s]] }}
+                  </button>
+                </template>
+              </div>
+              <template v-if="!resolving && node.cards.length > 1">
+                <h3 class="font-bold mt-4">Which cards matter</h3>
+                <CardReport class="mt-2" :cards="node.cards" :names="players.map((p) => p.name)" :hero="heroSolved" :street="node.street === 'flop' ? 'turn' : 'river'" :reset-key="which + ':' + history.join(',')" :load="loadCard" @pick="deal($event)" />
+              </template>
+              <div v-if="canExact" class="mt-3 text-sm">
+                <label class="flex items-start gap-2 font-bold">
+                  <input v-model="exactMode" type="checkbox" class="mt-0.5 rounded text-felt focus:ring-felt" :disabled="resolving" />
+                  <span>Solve the card I pick exactly <span class="font-normal text-muted">(every river card, starting from the ranges that reach this point; usually a minute or more)</span></span>
+                </label>
+                <p v-if="node.cards.length < node.cards_possible" class="hint fact mt-1.5">
+                  Cards with a dashed edge were not in the flop solve's sample. Picking one always solves it exactly.
+                </p>
+              </div>
+              <div v-if="resolving" class="mt-3">
+                <div class="flex justify-between text-sm font-bold">
+                  <span>Solving this turn card exactly…</span>
+                  <button class="text-felt underline" @click="api.mwCancel()">Stop early</button>
+                </div>
+                <div class="h-2 bg-paper rounded mt-1.5 overflow-hidden"><div class="h-full bg-felt transition-all" :style="{ width: progressPct + '%' }"></div></div>
+                <p class="hint fact mt-1.5">Step {{ progress[1] }} of up to {{ progress[2] }}, {{ elapsedText }} so far. Best single-player improvement left: {{ progress[3] >= 100 ? "..." : progress[3].toFixed(2) + "% of the pot" }}</p>
+              </div>
+              <p v-if="resolveError" class="mt-2 text-sm font-bold text-danger">{{ resolveError }}</p>
+              </template>
+              <template v-else>
+              <h2 class="font-display font-extrabold text-lg">{{ node.result === "fold" ? `${players[node.winner].name} wins the pot` : "Showdown" }}</h2>
+              <p class="mt-1 text-sm">
+                {{ node.result === "fold" ? "Everyone else folded." : `${stillIn} show their hands. The EV figures above are each player's average share of the ${money(node.pot)} pot.` }}
+              </p>
+              </template>
+            </div>
+          </div>
+
+          <div class="res-right" :class="wide && node.kind === 'player' ? 'res-right-2' : ''">
+            <!-- middle: the decision -->
+            <div v-if="node.kind === 'player'" class="res-col">
+              <div class="bg-surface rounded-xl border border-rule p-4">
+                <div class="flex items-baseline justify-between gap-3">
+                  <h2 class="font-display font-extrabold text-xl">
+                    {{ players[node.player].name }}
+                    <span v-if="node.locked" class="ml-1 align-middle text-xs font-body font-bold bg-mine text-[#1B1417] px-2 py-0.5 rounded">{{ lockedHere ? "locked" : "habit applied" }}</span>
+                  </h2>
+                  <span class="text-sm text-muted">Pot {{ money(node.pot) }}</span>
+                </div>
+                <p class="text-sm mt-1 text-muted">Click an action to see what happens next.</p>
+                <div class="mt-4 flex h-7 rounded-lg overflow-hidden border border-rule" role="img" :aria-label="`How ${players[node.player].name} splits the whole range here: ${node.actions.map((a, i) => actionText(a) + ' ' + pct(node!.action_freqs[i])).join(', ')}`">
+                  <span
+                    v-for="(a, i) in node.actions"
+                    v-show="node.action_freqs[i] >= 0.002"
+                    :key="i"
+                    class="h-full flex items-center justify-center overflow-hidden text-[11px] font-bold text-[#1B1417] whitespace-nowrap"
+                    :style="{ width: node.action_freqs[i] * 100 + '%', background: colors[i] }"
+                    :title="`${actionText(a)} ${pct1(node.action_freqs[i])}`"
+                  >{{ node.action_freqs[i] >= 0.3 ? actionText(a) + " " + pct(node.action_freqs[i]) : node.action_freqs[i] >= 0.07 ? pct(node.action_freqs[i]) : "" }}</span>
+                </div>
+                <div class="mt-2 space-y-1.5">
+                  <button v-for="(a, i) in node.actions" :key="i" class="action-row" :class="kbd === i ? 'action-row-kbd' : ''" @click="play(i)">
+                    <kbd v-if="i < 9" class="w-5 text-center text-[11px] text-muted border border-rule rounded" aria-hidden="true">{{ i + 1 }}</kbd>
+                    <span class="w-3.5 h-3.5 rounded-sm shrink-0" :style="{ background: colors[i] }"></span>
+                    <span class="w-44 font-bold text-left">{{ actionText(a) }}</span>
+                    <span class="flex-1 h-2.5 bg-paper rounded-full overflow-hidden"><span class="block h-full rounded-full" :style="{ width: node.action_freqs[i] * 100 + '%', background: colors[i] }"></span></span>
+                    <span class="w-12 text-right tabular-nums font-bold">{{ pct1(node.action_freqs[i]) }}</span>
+                    <span v-if="other && other.kind === 'player'" class="w-24 text-right text-xs tabular-nums text-muted" :title="which === 'base' ? (manualLocks.length ? 'With the locks' : 'Against the habit') : 'Normal strategy'">
+                      {{ which === "base" ? (manualLocks.length ? "locked" : "vs habit") : "normally" }} {{ pct1(other.action_freqs[i] ?? 0) }}
+                    </span>
+                  </button>
+                </div>
+                <p class="hint mt-2">Keyboard: press a number to take that action, or use the up and down arrows and Enter. The left arrow or Backspace goes back one step; Home goes to the start.</p>
               <details class="mt-3 rounded-lg border border-rule px-3 py-2" :open="lockOpen" @toggle="lockOpen = ($event.target as HTMLDetailsElement).open">
                 <summary class="cursor-pointer text-sm font-bold">Change how {{ players[node.player].name }} plays here (node lock){{ manualLocks.length ? ` · ${manualLocks.length} set` : "" }}</summary>
                 <div v-if="lockOpen" class="mt-2 text-sm">
@@ -131,55 +204,47 @@
                   <p v-if="lockNote" class="text-sm font-bold text-felt mt-2" role="status">{{ lockNote }}</p>
                 </div>
               </details>
-            </div>
-            <div v-else-if="node.kind === 'chance'" class="panel">
-              <h2 class="font-display font-extrabold text-lg">Deal the {{ node.street === "flop" ? "turn" : "river" }}</h2>
-              <p class="hint">The {{ node.street }} betting is over. Pick the next card to see how everyone plays it.</p>
-              <div class="mt-3 grid gap-[3px]" style="grid-template-columns: repeat(13, minmax(0, 1fr))" role="group" :aria-label="node.street === 'flop' ? 'Choose the turn card' : 'Choose the river card'">
-                <template v-for="s in [3, 2, 1, 0]" :key="s">
-                  <button
-                    v-for="r in RANKS_DESC"
-                    :key="r * 4 + s"
-                    class="deck-btn !h-8 !text-[11px] !px-0"
-                    :class="[SUIT_COLOR[SUIT_CHARS[s]], canExact && !dealable.has(r * 4 + s) && !onBoard.has(r * 4 + s) ? 'deck-extra' : '', exactCard === r * 4 + s ? 'deck-done' : '']"
-                    :disabled="resolving || onBoard.has(r * 4 + s) || (!dealable.has(r * 4 + s) && !canExact)"
-                    :title="cardTitle(r * 4 + s)"
-                    @click="deal(r * 4 + s)"
-                  >
-                    {{ RANK_CHARS[r] }}{{ SUIT_SYMBOL[SUIT_CHARS[s]] }}
-                  </button>
-                </template>
               </div>
-              <template v-if="!resolving && node.cards.length > 1">
-                <h3 class="font-bold mt-4">Which cards matter</h3>
-                <CardReport class="mt-2" :cards="node.cards" :names="players.map((p) => p.name)" :hero="heroSolved" :street="node.street === 'flop' ? 'turn' : 'river'" :reset-key="which + ':' + history.join(',')" :load="loadCard" @pick="deal($event)" />
-              </template>
-              <div v-if="canExact" class="mt-3 text-sm">
-                <label class="flex items-start gap-2 font-bold">
-                  <input v-model="exactMode" type="checkbox" class="mt-0.5 rounded text-felt focus:ring-felt" :disabled="resolving" />
-                  <span>Solve the card I pick exactly <span class="font-normal text-muted">(every river card, starting from the ranges that reach this point; usually a minute or more)</span></span>
-                </label>
-                <p v-if="node.cards.length < node.cards_possible" class="hint fact mt-1.5">
-                  Cards with a dashed edge were not in the flop solve's sample. Picking one always solves it exactly.
-                </p>
-              </div>
-              <div v-if="resolving" class="mt-3">
-                <div class="flex justify-between text-sm font-bold">
-                  <span>Solving this turn card exactly…</span>
-                  <button class="text-felt underline" @click="api.mwCancel()">Stop early</button>
-                </div>
-                <div class="h-2 bg-paper rounded mt-1.5 overflow-hidden"><div class="h-full bg-felt transition-all" :style="{ width: progressPct + '%' }"></div></div>
-                <p class="hint fact mt-1.5">Step {{ progress[1] }} of up to {{ progress[2] }}, {{ elapsedText }} so far. Best single-player improvement left: {{ progress[3] >= 100 ? "..." : progress[3].toFixed(2) + "% of the pot" }}</p>
-              </div>
-              <p v-if="resolveError" class="mt-2 text-sm font-bold text-danger">{{ resolveError }}</p>
-            </div>
-            <div v-else class="panel">
-              <h2 class="font-display font-extrabold text-lg">{{ node.result === "fold" ? `${players[node.winner].name} wins the pot` : "Showdown" }}</h2>
-              <p class="mt-1 text-sm">
-                {{ node.result === "fold" ? "Everyone else folded." : `${stillIn} show their hands. The EV figures above are each player's average share of the ${money(node.pot)} pot.` }}
-              </p>
             </div>
 
+            <!-- right: everything else, one tab at a time -->
+            <div class="res-col">
+              <div class="tabs" role="tablist" aria-label="More about this decision">
+                <button v-for="t in sideTabs" :key="t.id" role="tab" :aria-selected="sideTab === t.id" :class="sideTab === t.id ? 'tab-on' : ''" @click="sideTab = t.id">{{ t.label }}</button>
+              </div>
+              <div v-show="sideTab === 'overview'" class="space-y-3 mt-3">
+                <div>
+                  <button class="text-xs text-muted underline" :aria-expanded="tableOn" @click="toggleTable">{{ tableOn ? "Hide the table" : "Show the table" }}</button>
+        <TableView3 v-if="tableOn" class="mt-1" :board="node.board" :pot="node.pot" :invested="node.invested" :stacks="node.stacks" :folded="node.folded" :acting="node.kind === 'player' ? node.player : -1" :names="players.map((p) => p.name)" :hero="heroSolved" :hero-hand="myHand" :ev="node.ev" :equity="node.equity" :has-ev="node.has_ev" :fmt="money" :fmt-ev="money1" />
+        <div v-else class="panel !py-2 mt-1 flex flex-wrap items-center gap-4">
+          <div>
+            <div class="text-xs text-muted">Pot now</div>
+            <div class="font-display font-extrabold text-2xl tabular-nums">{{ money(node.pot) }}</div>
+          </div>
+          <div class="flex-1 min-w-[18rem] grid grid-cols-3 gap-2">
+            <div v-for="(p, i) in players" :key="i" class="rounded-lg border px-3 py-2" :class="node.kind === 'player' && node.player === i ? 'border-felt bg-felt-light' : 'border-rule'">
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-bold truncate">{{ p.name }}</span>
+                <span v-if="i === heroSolved" class="text-xs font-bold bg-mine-light border border-mine rounded px-1">you</span>
+              </div>
+              <div v-if="node.folded[i]" class="text-sm text-muted">Folded</div>
+              <div v-else class="text-sm tabular-nums">
+                <span title="Average amount of the pot this player ends up with">EV {{ node.has_ev ? money1(node.ev[i]) : "…" }}</span>
+                <span class="text-muted"> · wins {{ pct(node.equity[i]) }} at showdown</span>
+              </div>
+              <div class="text-xs text-muted tabular-nums">{{ node.range_combos[i].toFixed(0) }} hands left<span v-if="node.invested[i] > 0"> · {{ money(node.invested[i]) }} in</span><span v-if="!node.folded[i]"> · {{ node.stacks[i] > 0.5 ? money(node.stacks[i]) + " behind" : "all-in" }}</span></div>
+            </div>
+          </div>
+        </div>
+                </div>
+        <div v-if="summary.icm" class="rounded-xl border border-felt bg-felt-light p-3 text-sm">
+          <b>Solved for prize money.</b>
+          After this spot {{ players[heroSolved].name === "You" || players[heroSolved].name.startsWith("You ") ? "you hold" : players[heroSolved].name + " holds" }}
+          <b>{{ (which === "locked" && summary.locked ? summary.icm.locked_share : summary.icm.base_share)[heroSolved].toFixed(2) }}%</b> of the prize pool on average,
+          against {{ summary.icm.split[heroSolved].toFixed(2) }}% if the pot were shared out now.
+          <span class="text-muted">Others: {{ [0, 1, 2].filter((i) => i !== heroSolved).map((i) => `${players[i].name} ${(which === "locked" && summary!.locked ? summary!.icm!.locked_share : summary!.icm!.base_share)[i].toFixed(2)}%`).join(", ") }}.</span>
+          Amounts won and lost on this screen are prize money in chip-sized units, so the three shares of the pot add up to less than the pot: players outside the hand gain when these three clash, and a player who folds still gains or loses by how the others finish.
+        </div>
             <div class="panel border-mine text-sm">
               <h3 class="font-bold text-base">Your hand</h3>
               <div class="flex items-center gap-2 mt-2">
@@ -218,7 +283,17 @@
               </div>
               <p v-else class="hint mt-2">Type one of {{ players[heroSolved].name === "You" || players[heroSolved].name.startsWith("You ") ? "your" : players[heroSolved].name + "'s" }} hands to follow it through every step: what it does at each decision, how often it wins and what it is worth.</p>
             </div>
-
+                <div v-if="node.kind === 'player' && selected !== null" class="panel text-sm">
+                  <h3 class="font-bold">{{ cellName(selected) }}</h3>
+                <SuitBreakdown :combos="cellCombos" :actions="node.actions.map((x) => actionText(x))" :colors="colors" :fmt-ev="money1" :show-ev="node.has_ev" />
+                <p v-if="node.player === heroSolved && cellCombos.length" class="mt-2 text-xs"><span class="font-bold">Track a hand:</span> <button v-for="c in cellCombos.slice(0, 12)" :key="c.hand" class="chip ml-1 mt-1" :class="c.hand === myHand ? '!border-mine' : ''" @click="trackNamed(c.hand)">{{ c.hand }}</button></p>
+                </div>
+                <div v-if="node.kind === 'player' && notes.length" class="panel">
+                  <h3 class="font-bold">Coach notes</h3>
+                  <ul class="mt-2 space-y-1.5 text-sm">
+                    <li v-for="(n, i) in notes" :key="i" class="flex gap-2"><span class="text-felt font-bold">•</span><span>{{ n }}</span></li>
+                  </ul>
+                </div>
             <div v-if="node.kind === 'player'" class="panel">
               <h3 class="font-bold">By hand strength</h3>
               <table class="w-full text-sm mt-2">
@@ -236,7 +311,6 @@
                 </tbody>
               </table>
             </div>
-
             <div v-if="node.kind === 'chance'" class="panel text-sm">
               <h3 class="font-bold">Ranges going to the {{ node.street === "flop" ? "turn" : "river" }}</h3>
               <p class="mt-1">The solver has already removed the hands that folded or took a different line. Each player's remaining hand count is shown above.</p>
@@ -245,15 +319,6 @@
                 <template v-if="canExact">Any other card can be solved on the spot.</template>
                 <template v-else>The greyed-out cards were not solved; pick the same rank in another suit, which plays almost the same unless it changes a flush.</template>
               </p>
-            </div>
-            <div v-if="node.curves && node.curves.some((c) => c.length)" class="panel">
-              <h3 class="font-bold">Who has the stronger range</h3>
-              <EquityGraph class="mt-2" :curves="node.curves" :names="players.map((p) => p.name)" />
-            </div>
-            <div v-if="node.kind === 'player'" class="panel">
-              <h3 class="font-bold">{{ players[node.player].name }}'s play by type of hand</h3>
-              <p class="text-xs text-muted mt-1">Click types to show only those hands in the chart. Ctrl-click (or Shift-click) a type to hide it. <button v-if="typeOn" class="underline text-felt font-bold" @click="typePick = {}">Show all hands</button></p>
-              <HandTypes class="mt-2" :combos="node.combos" :board="node.board" :actions="node.actions.map((x) => actionText(x))" :colors="colors" :picked="typePick" @pick="typePick = $event" />
             </div>
             <div class="panel text-sm">
               <h3 class="font-bold">Make it simpler to play</h3>
@@ -327,33 +392,18 @@
                 <button class="btn-quiet" title="Replaces the text with a summary of the point on screen" @click="takeaway = suggestTakeaway()">Write it for this point</button>
               </div>
             </div>
-          </div>
-
-          <div v-if="node.kind === 'player'" class="col-span-7 min-[1500px]:col-span-6 min-h-0 overflow-y-auto pr-1">
-            <div class="panel">
-              <div class="flex items-baseline justify-between">
-                <h3 class="font-bold">{{ players[node.player].name }}'s hands</h3>
-                <div class="flex flex-wrap gap-3 text-xs">
-                  <span v-for="(a, i) in node.actions" :key="i" class="inline-flex items-center gap-1"><span class="w-3 h-3 rounded-sm" :style="{ background: colors[i] }"></span>{{ actionText(a) }}</span>
-                </div>
               </div>
-              <ChartMode v-model="chartMode" class="mt-2" />
-              <HandGrid class="mt-3 mx-auto" :style="{ maxWidth: `max(380px, calc(100vh - ${tableOn ? 32 : 24}rem))` }" :grid="node.grid" :colors="colors" :values="node.has_ev" :selected="selected" :mine="node.player === heroSolved ? myCell : null" :marks="suitMarks" :mode="node.has_ev ? chartMode : chartMode === 'ev' ? 'strategy' : chartMode" :fmt-ev="money" :lit="typeLit ?? undefined" @select="selected = selected === $event ? null : $event" />
-              <div class="flex flex-wrap items-center gap-1.5 mt-2 text-xs">
-                <span class="font-bold">Copy as range text:</span>
-                <button class="chip" title="Every hand this player still holds here, with how much of each is left" @click="copyRange(-1)">all hands here</button>
-                <button v-for="(a, i) in node.actions" :key="i" class="chip" :title="`The hands that take this action here, each with how often`" @click="copyRange(i)"><span class="inline-block w-2 h-2 rounded-sm mr-1" :style="{ background: colors[i] }"></span>{{ actionText(a) }}</button>
-                <span class="font-bold ml-2">Picture of this chart:</span>
-                <button class="chip" title="Copy the chart as a picture, to paste into a chat or a document" @click="chartPicture('copy')">copy</button>
-                <button class="chip" title="Save the chart as a PNG file" @click="chartPicture('save')">save</button>
-                <span v-if="copied" class="text-felt font-bold" role="status">{{ copied }}</span>
-              </div>
-              <p v-if="typeOn" class="hint fact mt-2">{{ typeText }} <button class="underline text-felt font-bold" @click="typePick = {}">Show all hands</button></p>
-              <p class="hint mt-2">The fill height shows how much of each hand is still here. A sliver means that hand rarely reaches this point, so it barely moves the totals on the left.</p>
-              <p v-if="selected === null" class="hint mt-1">Click a square to see every exact hand in it. A dot in the corner marks squares where the suits play differently.</p>
-              <div v-else class="mt-3">
-                <SuitBreakdown :combos="cellCombos" :actions="node.actions.map((x) => actionText(x))" :colors="colors" :fmt-ev="money1" :show-ev="node.has_ev" />
-                <p v-if="node.player === heroSolved && cellCombos.length" class="mt-2 text-xs"><span class="font-bold">Track a hand:</span> <button v-for="c in cellCombos.slice(0, 12)" :key="c.hand" class="chip ml-1 mt-1" :class="c.hand === myHand ? '!border-mine' : ''" @click="trackNamed(c.hand)">{{ c.hand }}</button></p>
+              <div v-show="sideTab === 'ranges'" class="space-y-3 mt-3">
+            <div v-if="node.curves && node.curves.some((c) => c.length)" class="panel">
+              <h3 class="font-bold">Who has the stronger range</h3>
+              <EquityGraph class="mt-2" :curves="node.curves" :names="players.map((p) => p.name)" />
+            </div>
+            <div v-if="node.kind === 'player'" class="panel">
+              <h3 class="font-bold">{{ players[node.player].name }}'s play by type of hand</h3>
+              <p class="text-xs text-muted mt-1">Click types to show only those hands in the chart. Ctrl-click (or Shift-click) a type to hide it. <button v-if="typeOn" class="underline text-felt font-bold" @click="typePick = {}">Show all hands</button></p>
+              <HandTypes class="mt-2" :combos="node.combos" :board="node.board" :actions="node.actions.map((x) => actionText(x))" :colors="colors" :picked="typePick" @pick="typePick = $event" />
+            </div>
+                <p v-if="!(node.curves && node.curves.some((c) => c.length)) && node.kind !== 'player'" class="hint">Nothing to show about the ranges at this point.</p>
               </div>
             </div>
           </div>
@@ -365,7 +415,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import * as api from "../../guided/api3";
 import { studyRangeGrid } from "../../guided/api";
 import { formatRange, rangePercent } from "../../guided/rangeTools";
@@ -985,6 +1035,44 @@ const notes = computed(() => {
   return out;
 });
 
+// ---------- layout: the same columns, tabs and keys as the two-player result ----------
+const wideNow = ref(window.innerWidth >= 1500);
+const onResize = () => { wideNow.value = window.innerWidth >= 1500; };
+onMounted(() => window.addEventListener("resize", onResize));
+onBeforeUnmount(() => window.removeEventListener("resize", onResize));
+const wide = computed(() => wideNow.value && !props.narrow);
+type SideTab = "overview" | "ranges";
+const sideTab = ref<SideTab>("overview");
+const sideTabs: { id: SideTab; label: string }[] = [{ id: "overview", label: "Overview" }, { id: "ranges", label: "Range details" }];
+const spotTitle = computed(() => {
+  const v = node.value; if (!v) return "";
+  const start = pot.value * solvedScale.value;
+  return `${players.map((p) => p.name).join(", ")}: three players, ${money(start)} in the pot at the start, ${sameStacks.value ? `${money(stacks[0] * solvedScale.value)} behind each` : `${players.map((_p, i) => money(stacks[i] * solvedScale.value)).join(" / ")} behind`}.`;
+});
+// keys: a number takes that action; up, down and Enter choose one; left or Backspace goes back a step; Home goes to the start
+const kbd = ref(-1);
+watch(node, () => { kbd.value = -1; });
+function onKey(ev: KeyboardEvent) {
+  if (!props.active || step.value !== "results" || relocking.value || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+  const t = ev.target as HTMLElement | null;
+  if (t && (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName))) return;
+  const v = node.value; if (!v) return;
+  const n = v.kind === "player" ? v.actions.length : 0;
+  const k = ev.key;
+  if (k === "ArrowLeft" || k === "Backspace") { if (history.value.length) { ev.preventDefault(); void goto(history.value.length - 1); } return; }
+  if (k === "Home") { if (history.value.length) { ev.preventDefault(); void goto(0); } return; }
+  if (!n) return;
+  if (k === "ArrowDown") { ev.preventDefault(); kbd.value = (kbd.value + 1) % n; return; }
+  if (k === "ArrowUp") { ev.preventDefault(); kbd.value = (kbd.value + n - 1 + (kbd.value < 0 ? 1 : 0)) % n; return; }
+  if ((k === "Enter" || k === "ArrowRight") && kbd.value >= 0 && kbd.value < n) {
+    if (t && t.tagName === "BUTTON" && k === "Enter") return; // let a focused button act as itself
+    ev.preventDefault(); void play(kbd.value); return;
+  }
+  if (/^[1-9]$/.test(k) && Number(k) <= n) { ev.preventDefault(); void play(Number(k) - 1); }
+}
+onMounted(() => window.addEventListener("keydown", onKey));
+onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
+
 // ---------- fewer sizes: the rarely used bets and raises, and the same spot solved without them in a new tab ----------
 const rareAt = ref(0.03); const rare = ref<api.RareLine3[] | null>(null); const rareBusy = ref(false); const rareError = ref(""); const simplerBusy = ref("");
 const canSimpler = computed(() => !!lastPayloadSet.value && !!props.openNew);
@@ -1042,9 +1130,9 @@ const rollPick = computed(() => {
 watch(() => history.value.join(), reroll);
 
 // ---------- table drawing, takeaway and notebook ----------
-// The table takes the place of the three boxes. Off until asked for: on a result that fills the window it costs chart height.
-const tableOn = ref(false);
-try { tableOn.value = localStorage.getItem("pontiac.table3") === "on"; } catch { /* no storage: keep it off */ }
+// The table sits at the top of the side column, as on the two-player result; hidden, the three boxes take its place.
+const tableOn = ref(true);
+try { tableOn.value = localStorage.getItem("pontiac.table3") !== "off"; } catch { /* no storage: keep it on */ }
 function toggleTable() { tableOn.value = !tableOn.value; try { localStorage.setItem("pontiac.table3", tableOn.value ? "on" : "off"); } catch { /* not remembered */ } }
 
 const takeaway = ref(""); const noteSaved = ref(false); const noteCopied = ref(false); const notebookOpen = ref(false);
@@ -1103,6 +1191,17 @@ onMounted(() => {
 .chip { @apply inline-flex items-center px-2 py-0.5 rounded-full border border-rule bg-surface font-bold hover:border-felt; }
 .panel { @apply bg-surface rounded-xl border border-rule p-4; }
 .action-row { @apply w-full flex items-center gap-3 rounded-lg border border-rule px-3 py-2 hover:border-felt hover:bg-felt-light/40 transition-colors; }
+.action-row.action-row-kbd { @apply border-felt ring-2 ring-felt/40; }
+.res-grid { display: grid; gap: 1rem; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.res-col { min-height: 0; overflow-y: auto; padding-right: 0.25rem; }
+.res-right { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 1rem; padding-right: 0.25rem; }
+.res-right > .res-col { overflow: visible; flex-shrink: 0; padding-right: 0; }
+.res-wide { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); }
+.res-right-2 { display: grid; grid-template-columns: 440px minmax(0, 1fr); overflow: hidden; padding-right: 0; }
+.res-right-2 > .res-col { overflow-y: auto; height: 100%; padding-right: 0.25rem; }
+.tabs { @apply sticky top-0 z-10 flex flex-wrap gap-1 bg-paper pb-1 border-b border-rule; }
+.tabs > button { @apply px-3 py-1.5 rounded-t-lg text-sm font-bold text-muted border border-transparent hover:text-ink; }
+.tabs > .tab-on { @apply text-ink bg-surface border-rule border-b-transparent; }
 .seg { @apply inline-flex rounded-lg border border-ink overflow-hidden; }
 .seg button { @apply px-3 py-1.5 text-sm font-bold bg-surface; }
 .seg .seg-on { @apply bg-felt text-white; }

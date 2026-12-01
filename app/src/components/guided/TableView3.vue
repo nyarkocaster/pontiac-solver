@@ -1,10 +1,10 @@
 <template>
   <!-- a three-player spot drawn as a table: you at the bottom, the other two across the top in the order they act after you -->
-  <div class="relative mx-auto w-full max-w-3xl h-56 select-none" role="img" :aria-label="label">
-    <div class="absolute inset-x-10 inset-y-9 rounded-[999px] border-[6px] border-[#3a2a1c] bg-[radial-gradient(ellipse_at_center,#2f7a56_0%,#1f5a3e_70%,#174631_100%)] shadow-[inset_0_0_30px_rgba(0,0,0,0.35)]"></div>
+  <div class="relative mx-auto w-full max-w-3xl h-64 select-none" role="img" :aria-label="label">
+    <div class="absolute inset-x-10 inset-y-10 rounded-[999px] border-[6px] border-[#3a2a1c] bg-[radial-gradient(ellipse_at_center,#2f7a56_0%,#1f5a3e_70%,#174631_100%)] shadow-[inset_0_0_30px_rgba(0,0,0,0.35)]"></div>
 
     <!-- middle: board and pot -->
-    <div class="absolute inset-0 flex flex-col items-center justify-center gap-1.5">
+    <div class="absolute inset-0 flex flex-col items-center justify-center gap-1">
       <div class="flex gap-1">
         <PlayingCard v-for="i in 5" :key="i" size="sm" :card="board[i - 1] ?? ''" :class="board[i - 1] ? '' : 'opacity-25'" />
       </div>
@@ -59,9 +59,9 @@ const props = defineProps<{
 }>();
 
 const PLACES = [
-  { place: "bottom-0 left-1/2 -translate-x-1/2", chips: "bottom-[3.9rem] left-1/2 -translate-x-1/2" },
-  { place: "top-0 left-[4%]", chips: "top-[3.9rem] left-[22%]" },
-  { place: "top-0 right-[4%] flex-row-reverse", chips: "top-[3.9rem] right-[22%]" },
+  { place: "bottom-0 left-1/2 -translate-x-1/2", chips: "bottom-[4.1rem] left-1/2 -translate-x-1/2" },
+  { place: "top-0 left-[4%]", chips: "top-[4.1rem] left-[20%]" },
+  { place: "top-0 right-[4%] flex-row-reverse", chips: "top-[4.1rem] right-[20%]" },
 ];
 const seats = computed(() =>
   [0, 1, 2].map((k) => {

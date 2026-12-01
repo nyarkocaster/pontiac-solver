@@ -21,6 +21,9 @@ async def main():
         await solve("Raise, two callers", ["K♠", "7♥", "2♦", "9♣", "4♠"])
         take = pg.locator("div.panel:visible", has_text="Takeaway").locator("textarea")
         first = await take.input_value(); print("takeaway at the start:", first)
+        # the table is on from the start; hiding it shows the three boxes, showing it brings it back
+        await pg.get_by_role("button", name="Hide the table").click(); await pg.wait_for_timeout(400)
+        print("table hidden, boxes shown:", await pg.locator("text=Pot now").first.is_visible())
         await pg.get_by_role("button", name="Show the table").click(); await pg.wait_for_timeout(500)
         print("table:", await pg.locator("[role=img][aria-label^='Table:']:visible").get_attribute("aria-label"))
         print("   no page scroll (down, across):", await scroll())
@@ -33,7 +36,7 @@ async def main():
         await pg.get_by_role("button", name="Save to notebook").click(); await pg.wait_for_timeout(300)
         await pg.screenshot(path="/tmp/z_table3_b.png")
         await pg.reload(); await pg.wait_for_timeout(1500)
-        print("table setting kept after reload:", await pg.evaluate("localStorage.getItem('pontiac.table3')"), "| notes stored:", await pg.evaluate("JSON.parse(localStorage.getItem('ns-notebook')).length"))
+        print("table setting after reload:", await pg.evaluate("localStorage.getItem('pontiac.table3')"), "| notes stored:", await pg.evaluate("JSON.parse(localStorage.getItem('ns-notebook')).length"))
         # a two-player result reads the same notebook and adds to it
         await pg.get_by_role("button", name="Study a spot").first.click(); await pg.get_by_role("button", name="Tournament").click(); await pg.get_by_role("button", name="Heads-up").click(); await pg.wait_for_timeout(600)
         await pg.get_by_role("button", name="Clear", exact=True).click()
