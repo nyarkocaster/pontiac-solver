@@ -503,6 +503,38 @@ fn game_street_start(game: &mut PostFlopGame) -> [i32; 2] {
     start
 }
 
+/// The locks a spot's habits and node locks come to, read off the normal solve in `game`: each is a
+/// line and the fixed strategy at its end. Shared by a single solve and by sweeps.
+fn planned_locks(game: &mut PostFlopGame, spot: &Spot, habits: &[Value], locks: &[Value]) -> Result<Vec<(Vec<usize>, Vec<f32>)>, String> {
+    let raw = &spot.raw;
+    let mut planned: Vec<(Vec<usize>, Vec<f32>)> = vec![];
+    if !habits.is_empty() {
+        let leaks: Vec<Leak> = habits.iter().map(|h| {
+            let name = h.get("player").and_then(|x| x.as_str()).unwrap_or("");
+            let player = spot.names.iter().position(|n| n == name).ok_or(format!("habits: player '{name}' is not in this spot"))?;
+            Ok(Leak { player, street: h.get("street").and_then(|x| x.as_str()).unwrap_or("all").to_string(),
+                effect: h.get("effect").and_then(|x| x.as_str()).ok_or("habits: each habit needs an \"effect\"")?.to_string(),
+                strength: h.get("strength").and_then(|x| x.as_f64()).unwrap_or(0.6) as f32 })
+        }).collect::<Result<_, String>>()?;
+        let freeze = raw.get("freeze_rest").and_then(|x| x.as_bool()).unwrap_or(true);
+        collect_locks(game, &leaks, freeze, |h, st| planned.push((h.to_vec(), st.to_vec())));
+    }
+    for l in locks {
+        let node = l.get("node").and_then(|x| x.as_str()).ok_or("node_locks: each lock needs a \"node\" path")?;
+        let cur = walk(game, &spot.names, node)?;
+        if game.is_terminal_node() || game.is_chance_node() { return Err(format!("node_locks: '{node}' is not a decision")); }
+        let base = game.strategy();
+        let st = lock_strategy(game, &spot.names, l, Some(&base))?;
+        game.apply_history(&cur.history);
+        // an explicit lock overrides a habit at the same node, hand by hand
+        if let Some(p) = planned.iter_mut().find(|p| p.0 == cur.history) {
+            let n = game.private_cards(game.current_player()).len(); let na = st.len() / n;
+            for h in 0..n { if (0..na).any(|a| st[a * n + h] > 0.0) { for a in 0..na { p.1[a * n + h] = st[a * n + h]; } } }
+        } else { planned.push((cur.history, st)); }
+    }
+    Ok(planned)
+}
+
 /// Two solves are needed when the locks depend on the normal solve: habits, or a lock that
 /// leaves some actions unlisted (those keep the normal solve's proportions).
 fn needs_baseline(spot: &Spot, game: &mut PostFlopGame) -> Result<bool, String> {
@@ -714,31 +746,7 @@ fn solve(spot_path: &str, out_path: Option<&str>, save_path: Option<&str>, lib_p
         let s = pool.install(|| run(&mut game, &spot, spot.max_seconds * 0.45, "normal"));
         let mut base_sum = summary(&spot, &mut game, &s);
         if raw.get("baseline_nodes").and_then(|x| x.as_bool()).unwrap_or(true) { base_sum["nodes"] = nodes_report(&spot, &mut game)?; }
-        let mut planned: Vec<(Vec<usize>, Vec<f32>)> = vec![];
-        if !habits.is_empty() {
-            let leaks: Vec<Leak> = habits.iter().map(|h| {
-                let name = h.get("player").and_then(|x| x.as_str()).unwrap_or("");
-                let player = spot.names.iter().position(|n| n == name).ok_or(format!("habits: player '{name}' is not in this spot"))?;
-                Ok(Leak { player, street: h.get("street").and_then(|x| x.as_str()).unwrap_or("all").to_string(),
-                    effect: h.get("effect").and_then(|x| x.as_str()).ok_or("habits: each habit needs an \"effect\"")?.to_string(),
-                    strength: h.get("strength").and_then(|x| x.as_f64()).unwrap_or(0.6) as f32 })
-            }).collect::<Result<_, String>>()?;
-            let freeze = raw.get("freeze_rest").and_then(|x| x.as_bool()).unwrap_or(true);
-            collect_locks(&mut game, &leaks, freeze, |h, st| planned.push((h.to_vec(), st.to_vec())));
-        }
-        for l in &locks {
-            let node = l.get("node").and_then(|x| x.as_str()).ok_or("node_locks: each lock needs a \"node\" path")?;
-            let cur = walk(&mut game, &spot.names, node)?;
-            if game.is_terminal_node() || game.is_chance_node() { return Err(format!("node_locks: '{node}' is not a decision")); }
-            let base = game.strategy();
-            let st = lock_strategy(&mut game, &spot.names, l, Some(&base))?;
-            game.apply_history(&cur.history);
-            // an explicit lock overrides a habit at the same node, hand by hand
-            if let Some(p) = planned.iter_mut().find(|p| p.0 == cur.history) {
-                let n = game.private_cards(game.current_player()).len(); let na = st.len() / n;
-                for h in 0..n { if (0..na).any(|a| st[a * n + h] > 0.0) { for a in 0..na { p.1[a * n + h] = st[a * n + h]; } } }
-            } else { planned.push((cur.history, st)); }
-        }
+        let planned = planned_locks(&mut game, &spot, &habits, &locks)?;
         result.insert("normal".into(), base_sum);
         drop(game);
         game = build(&spot)?;

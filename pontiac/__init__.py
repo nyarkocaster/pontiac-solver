@@ -102,8 +102,10 @@ def sweep(spot, flops=25, out_dir="sweep", seed=1, fresh=False, timeout=None, pr
     """Solves one two-player flop spot over many flops. Each flop is kept as a library file in
     `out_dir` (for `query`), with `summary.json`, `summary.csv` and one row per flop.
     `flops`: "all" (every different flop, 1,755), a number (that many, spread over all flops in
-    proportion to how often each comes), a list of flops, or a file holding a list. The spot's
-    own `board` is ignored; its `max_seconds` and target apply to each flop.
+    proportion to how often each comes), a list of flops, a file holding a list, or the folder
+    of a finished sweep (the same flops and weights, to set two sweeps side by side). The spot's
+    own `board` is ignored; its `max_seconds` and target apply to each flop. A spot with `habits`
+    or `node_locks` is solved twice per flop, and each row gains `with_locks` (see HEADLESS.md).
     A sweep that was stopped carries on from the flops already in `out_dir`; `fresh=True`
     starts over. Returns the summary, with every row under "rows"."""
     path, temp = _spot_file(spot)

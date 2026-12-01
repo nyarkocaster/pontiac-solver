@@ -78,6 +78,10 @@
           <span v-if="hhDone" class="text-sm font-bold text-felt">Loaded{{ hhSite ? ` (${hhSite} hand)` : "" }}. Check steps 1 to 4 below{{ heroHand ? `; your hand ${heroHand} will be tracked on the result` : "" }}.</span>
         </div>
         <p v-if="hhError" class="mt-2 text-sm font-bold text-danger">{{ hhError }}</p>
+        <div v-if="asPlayer" class="mt-2 flex flex-wrap items-center gap-2 text-sm">
+          <label for="as-player">This record shows several players' cards. Read it as the hands of</label>
+          <select id="as-player" v-model="asPlayer" class="input !py-1 !w-auto" :disabled="leaksRunning" @change="loadPasted"><option v-for="p in shown" :key="p.name" :value="p.name">{{ p.name }} ({{ p.hands }} hands)</option></select>
+        </div>
         <div v-if="session" class="mt-3">
           <p class="text-sm"><b>{{ session.total }} hands in this session.</b>
             {{ session.hands.length ? `${session.hands.length} can be studied` : "None can be studied" }}<template v-if="session.left.length">; left out: {{ session.left.map((l) => `${l.count} ${l.why}`).join(", ") }}</template>.
@@ -96,6 +100,81 @@
             </table>
           </div>
           <button v-if="session.hands.length > sessionShown" class="btn-quiet mt-2" @click="sessionShown += 100">Show more ({{ session.hands.length - sessionShown }} left)</button>
+
+          <!-- the leak finder: the session's hands solved one after another and every decision after the flop priced -->
+          <div v-if="session.hands.length" class="mt-3 rounded-lg border border-rule px-3 py-2" aria-label="Leak finder">
+            <h3 class="text-sm font-bold">Find the leaks in this session</h3>
+            <p class="hint mt-1">Solves the hands one after another, biggest first, and prices every decision made after the flop against its solve: what the action taken gave up, added up by street and by kind of mistake. Each hand takes minutes, so choose how many; it can run overnight and be stopped at any time, and what is done is kept. Pots with two or three players at the flop are covered; bigger ones are not available yet.</p>
+            <div class="flex flex-wrap items-center gap-2 mt-2 text-sm">
+              <label for="leak-count">Review the</label>
+              <select id="leak-count" v-model.number="leakCount" class="input !py-1 !w-auto" :disabled="leaksRunning">
+                <option v-for="n in [5, 10, 25, 50, 100].filter((n) => n < session!.hands.length)" :key="n" :value="n">{{ n }} biggest</option>
+                <option :value="0">all {{ session.hands.length }}</option>
+              </select>
+              <span>hands,</span>
+              <label for="leak-size">leaving out solves over</label>
+              <select id="leak-size" v-model.number="leakMaxMb" class="input !py-1 !w-auto" :disabled="leaksRunning" title="A solve's size is the best guide to how long it takes. The big ones are deep-stacked pots with wide ranges.">
+                <option :value="250">250 MB (quickest)</option><option :value="1000">1 GB</option><option :value="3000">3 GB</option><option :value="0">no limit</option>
+              </select>
+              <label class="flex items-center gap-1" title="One bet size on each street. Deep pots then fit in memory and each hand takes far less time; the price of a mistake moves a little."><input id="leak-simple" v-model="leakSimple" type="checkbox" class="rounded border-rule text-felt focus:ring-felt" :disabled="leaksRunning" /> one bet size a street</label>
+              <button v-if="!leaksRunning" class="btn-quiet" :disabled="!!solving || queueRunning || leaksLeft === 0" @click="runLeaks">{{ leaks.length ? (leaksLeft ? `Go on (${leaksLeft} to do)` : "All done") : "Start" }}</button>
+              <button v-else class="btn-quiet" @click="stopLeaks">Stop</button>
+              <button v-if="leaks.length && !leaksRunning" class="text-xs underline text-muted" @click="clearLeaks">Clear the results</button>
+            </div>
+            <div v-if="leaksRunning" class="mt-2" role="status">
+              <div class="flex justify-between text-sm font-bold"><span>Hand {{ leakAt }} of {{ leakGoal }}: {{ solving ? `solving, ${solving} players` : "getting ready" }}</span><span class="font-normal text-muted tabular-nums">{{ leakClock }}</span></div>
+              <div class="h-2 bg-paper rounded mt-1.5 overflow-hidden"><div class="h-full bg-felt transition-all" :style="{ width: (leakGoal ? ((leakAt - 1) / leakGoal) * 100 : 0) + '%' }"></div></div>
+              <p class="hint fact mt-1">{{ leakPace }}</p>
+            </div>
+            <template v-if="leakSum && leakSum.hands">
+              <p class="text-sm mt-3">
+                <b>{{ leakSum.hands }} hand{{ leakSum.hands === 1 ? "" : "s" }} reviewed, {{ leakSum.decisions }} decision{{ leakSum.decisions === 1 ? "" : "s" }}.</b>
+                Given up in total: <b :class="leakSum.perHandBb >= 1 ? 'text-danger' : ''">{{ bb1(leakSum.totalBb) }}</b>, or {{ bb1(leakSum.perHandBb) }} a hand. {{ leakSum.mistakes }} real mistake{{ leakSum.mistakes === 1 ? "" : "s" }} (5% of the pot or more).
+                <template v-if="leakSum.cutShort"> {{ leakSum.cutShort }} review{{ leakSum.cutShort === 1 ? "" : "s" }} ended before the hand did, usually at a bet the solve has no size for.</template>
+              </p>
+              <div class="grid gap-4 mt-2 md:grid-cols-2">
+                <div>
+                  <h4 class="text-xs font-bold text-muted uppercase tracking-wide">Where it goes</h4>
+                  <table class="w-full text-sm mt-1 tabular-nums">
+                    <thead class="text-left text-xs text-muted"><tr><th class="font-normal">Kind of mistake</th><th class="font-normal text-right">Times</th><th class="font-normal text-right">Gave up</th></tr></thead>
+                    <tbody>
+                      <tr v-for="k in leakSum.byKind.slice(0, 8)" :key="k.label" class="border-t border-rule"><td class="py-0.5 pr-2">{{ k.label }}</td><td class="text-right">{{ k.count }}</td><td class="text-right font-bold">{{ bb1(k.lossBb) }}</td></tr>
+                      <tr v-if="!leakSum.byKind.length" class="border-t border-rule"><td colspan="3" class="py-0.5 text-muted">No decision gave up more than half a percent of the pot.</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+                <div>
+                  <h4 class="text-xs font-bold text-muted uppercase tracking-wide">By street</h4>
+                  <table class="w-full text-sm mt-1 tabular-nums">
+                    <thead class="text-left text-xs text-muted"><tr><th class="font-normal">Street</th><th class="font-normal text-right">Decisions</th><th class="font-normal text-right">Real mistakes</th><th class="font-normal text-right">Gave up</th></tr></thead>
+                    <tbody><tr v-for="x in leakSum.byStreet" :key="x.street" class="border-t border-rule"><td class="py-0.5 capitalize">{{ x.street }}</td><td class="text-right">{{ x.decisions }}</td><td class="text-right">{{ x.mistakes }}</td><td class="text-right font-bold">{{ bb1(x.lossBb) }}</td></tr></tbody>
+                  </table>
+                </div>
+              </div>
+              <template v-if="leakSum.worst.length">
+                <h4 class="text-xs font-bold text-muted uppercase tracking-wide mt-3">The costliest decisions</h4>
+                <table class="w-full text-sm mt-1">
+                  <tbody>
+                    <tr v-for="(w, i) in leakSum.worst" :key="i" class="border-t border-rule">
+                      <td class="py-0.5 pr-2 tabular-nums">#{{ w.no }}</td><td class="pr-2 font-mono">{{ w.cards }}</td><td class="pr-2 font-mono">{{ w.board }}</td>
+                      <td class="pr-2"><span class="capitalize">{{ w.street }}</span>: {{ w.what }} <span class="text-muted">(pot {{ bb1(w.potBb) }})</span></td>
+                      <td class="pr-2 text-right tabular-nums font-bold">{{ bb1(w.lossBb) }}</td>
+                      <td class="text-right"><button class="btn-quiet !py-0.5" :disabled="leaksRunning" @click="studyLeak(w.no)">Study</button></td>
+                    </tr>
+                  </tbody>
+                </table>
+              </template>
+            </template>
+            <details v-if="leaks.length" class="mt-2">
+              <summary class="cursor-pointer text-xs text-muted">Each hand ({{ leaks.length }})</summary>
+              <ul class="mt-1 max-h-40 overflow-y-auto text-xs">
+                <li v-for="h in leaks" :key="h.no" class="border-t border-rule py-0.5 flex gap-2"><span class="tabular-nums w-12">#{{ h.no }}</span><span class="font-mono w-12">{{ h.cards }}</span>
+                  <span class="flex-1" :class="h.state === 'failed' ? 'text-danger' : ''">{{ h.state === "done" ? `${h.rows.length} decision${h.rows.length === 1 ? "" : "s"}, gave up ${bb1(h.rows.reduce((a, r) => a + r.lossBb, 0))}${h.stopped ? "; ended early: " + h.stopped : ""}${h.note ? ". " + h.note : ""}` : h.note }}</span>
+                  <span class="text-muted tabular-nums">{{ h.secs }}s</span></li>
+              </ul>
+            </details>
+            <p v-if="leakError" class="text-sm font-bold text-danger mt-1" role="alert">{{ leakError }}</p>
+          </div>
           <details :key="hhSource.length" class="mt-3 rounded-lg border border-rule px-3 py-2" @toggle="($event.target as HTMLDetailsElement).open && loadStats()">
             <summary class="cursor-pointer text-sm font-bold">How each player played in this session (statistics)</summary>
             <div v-if="stats" class="mt-2">
@@ -490,7 +569,7 @@
             <p class="hint mt-1">The result opens by itself when this finishes. You can keep reading this page meanwhile; changes made now apply to the next solve.</p>
           </div>
           <div v-else class="flex items-stretch gap-2 mt-2">
-            <button class="btn-solve" :disabled="!!problem || !!estimate.problem || reporting || queueRunning || (!!estimate.slow && !memory.allowSlow)" @click="go">Solve this spot</button>
+            <button class="btn-solve" :disabled="!!problem || !!estimate.problem || reporting || queueRunning || leaksRunning || (!!estimate.slow && !memory.allowSlow)" @click="go">Solve this spot</button>
             <button class="btn-quiet shrink-0 !px-2.5" :disabled="!!problem || !!estimate.problem || queueRunning" title="Line this spot up to be solved later with others, one after another, each saved to the library" @click="addToQueue">Queue</button>
           </div>
           <p v-if="problem || estimate.problem || runError" class="mt-2 text-sm font-bold text-danger">{{ problem || estimate.problem || runError }}</p>
@@ -530,7 +609,8 @@ import { solveFinished, playSound, type SoundKind } from "../../guided/done";
 import { user, saveRange, removeRange, saveSetup, removeSetup, noteRecent, lastSetup, type SavedSetup } from "../../guided/userData";
 import FlopReport, { type FlopRow } from "./FlopReport.vue";
 import { sessionStats, type PlayerStats, type SessionStats } from "../../guided/handStats";
-import { parseHandHistory, readSession, type LaterStep, type Session, type SessionHand } from "../../guided/handHistory";
+import { parseHandHistory, readSession, dealtPlayers, type LaterStep, type Session, type SessionHand } from "../../guided/handHistory";
+import { summarise, toBb, type LeakHand, type ReviewOutcome } from "../../guided/leaks";
 import { splitHands } from "../../guided/handFormats";
 import type { ReviewStep } from "../../guided/api";
 import { useStore } from "../../store";
@@ -543,11 +623,13 @@ import { mwCancel, mwProgress } from "../../guided/api3";
 import { PLAYER_TYPES, SEAT_NAME, TABLE_SIZES, buildPreflop, fmtAmt, routeFor, seatsFor, spotFor, type Act, type SeatInput, type TableSetup, type TypeId } from "../../guided/preflop";
 
 type Outcome = { ok: boolean; error: string };
-type Preview = { text: string; problem: string; slow?: string };
+type Preview = { text: string; problem: string; slow?: string; /** memory the solve needs, in MB */ mb?: number };
 const props = defineProps<{
   run2: (p: Solve2, saveAs?: string) => Promise<Outcome>; run3: (p: Solve3, saveAs?: string) => Promise<Outcome>;
   preview2: (p: Solve2) => Promise<Preview>; preview3: (p: Solve3) => Promise<Preview>;
   quickFlop: (p: Solve2, flop: number[]) => Promise<FlopRow>;
+  /** solves one hand out of sight and prices its decisions, for the leak finder */
+  review2: (p: Solve2) => Promise<ReviewOutcome>; review3: (p: Solve3) => Promise<ReviewOutcome>;
 }>();
 export interface Solve2 { autoSizes?: boolean; res: ScenarioResult; format: "live" | "hu"; chips?: number; board: number[]; profile: string | null; heroHand?: string; overrides: Record<string, unknown>;
   /** from a pasted hand history: what happened after the flop, for the hand review (amounts in the solve's chips) */
@@ -888,14 +970,20 @@ async function loadPasted() {
   hhError.value = ""; hhNotes.value = []; hhDone.value = false; session.value = null; stats.value = null; statsShown.value = 30; sessionAt.value = 0; sessionShown.value = 100;
   let many = false;
   try { many = splitHands(hhSource.value).length > 1; } catch { /* one hand: let the reader explain */ }
+  // a record that shows several players' cards: one of them has to be chosen as the player
+  shown.value = dealtPlayers(hhSource.value);
+  const several = shown.value.length > 1 && shown.value[0].hands + shown.value[1].hands > (many ? splitHands(hhSource.value).length : 1);
+  if (!several) asPlayer.value = ""; else if (!shown.value.some((p) => p.name === asPlayer.value)) asPlayer.value = shown.value[0].name;
   if (!many) return loadHistory(hhSource.value);
-  try { session.value = readSession(hhSource.value); } catch (e) { hhError.value = String((e as Error).message ?? e); }
+  try { session.value = readSession(hhSource.value, asPlayer.value || undefined); loadLeaks(); } catch (e) { hhError.value = String((e as Error).message ?? e); }
 }
+// whose hands a file with several players' cards is read as
+const shown = ref<{ name: string; hands: number }[]>([]); const asPlayer = ref("");
 async function studyFromSession(h: SessionHand) { await loadHistory(h.text); if (hhDone.value) sessionAt.value = h.no; }
 async function loadHistory(text: string) {
   hhError.value = ""; hhNotes.value = []; hhDone.value = false;
   try {
-    const h = parseHandHistory(text);
+    const h = parseHandHistory(text, asPlayer.value || undefined);
     Object.assign(table, h.table);
     blindId.value = table.game === "cash" ? BLINDS.find((b) => b.sb === h.table.sb && b.bb === h.table.bb)?.id ?? "custom" : blindId.value;
     seats.splice(0, seats.length, ...h.seats);
@@ -906,7 +994,7 @@ async function loadHistory(text: string) {
   } catch (e) { hhError.value = String((e as Error).message ?? e); }
 }
 watch(() => [hero.value, seats.map((x) => x.act).join()], () => { if (!hhDone.value) heroHand.value = ""; });
-const estimate = reactive<Preview>({ text: "", problem: "", slow: "" });
+const estimate = reactive<Preview>({ text: "", problem: "", slow: "", mb: 0 });
 let estTimer: number | undefined; let estToken = 0;
 watch(() => (problem.value ? "" : JSON.stringify(payload())), (key) => {
   window.clearTimeout(estTimer); const token = ++estToken;
@@ -914,7 +1002,7 @@ watch(() => (problem.value ? "" : JSON.stringify(payload())), (key) => {
   estTimer = window.setTimeout(async () => {
     const p = payload();
     const r = p.two ? await props.preview2(p.two) : await props.preview3(p.three!);
-    if (token === estToken) { estimate.text = r.text; estimate.problem = r.problem; estimate.slow = r.slow ?? ""; }
+    if (token === estToken) { estimate.text = r.text; estimate.problem = r.problem; estimate.slow = r.slow ?? ""; estimate.mb = r.mb ?? 0; }
   }, 500);
 }, { immediate: true });
 
@@ -1033,6 +1121,9 @@ async function runQueue() {
       if (q.state !== "waiting") continue;
       q.state = "solving"; q.note = "";
       if (!(await restore(q.data))) { q.state = "skipped"; q.note = "This setup could not be read."; continue; }
+      await nextTick();
+      if (leakSimple.value && canShrink.value) shrink(); // one bet size a street: a deep pot then fits, and a review asks less of the tree than a study does
+      const outside = addHeldHand(); // a hand played from outside the suggested range still has to be in the solve to be priced
       await settle(1500); // the size estimate for the spot now on screen
       if (problem.value || estimate.problem) { q.state = "skipped"; q.note = problem.value || estimate.problem; continue; }
       if (estimate.slow && !memory.allowSlow) { q.state = "skipped"; q.note = "Bigger than the free memory. Tick “Solve anyway” before running the queue to include it."; continue; }
@@ -1046,6 +1137,93 @@ async function runQueue() {
   }
 }
 function stopQueue() { queueStop = true; stopEarly(); }
+
+// ---- the leak finder: the session's hands solved one after another, each decision after the flop priced
+const leakMaxMb = ref(1000);
+const leakSimple = ref(true);
+const RANKS = "AKQJT98765432";
+let heldUndo: { seat: string; before: string } | null = null;
+/** The range goes back to what it was, so the next hand starts from that seat's suggested range again. */
+function undoHeldHand() { if (heldUndo) { edits[heldUndo.seat] = heldUndo.before; heldUndo = null; } }
+/** The held hand's class ("ATs"), added to the player's range when it is missing; returns the class when it was added. */
+function addHeldHand(): string {
+  const c = heroHand.value; if (c.length !== 4) return "";
+  const [a, b] = RANKS.indexOf(c[0]) <= RANKS.indexOf(c[2]) ? [c.slice(0, 2), c.slice(2)] : [c.slice(2), c.slice(0, 2)];
+  const cls = a[0] === b[0] ? a[0] + b[0] : a[0] + b[0] + (a[1] === b[1] ? "s" : "o");
+  const seat = spot.value.players.find((p) => p.hero)?.seat; if (!seat) return "";
+  const now = edits[seat] ?? "";
+  if ((parseRange(now).weights.get(cls) ?? 0) > 0) return "";
+  heldUndo = { seat, before: now };
+  edits[seat] = now.trim() ? `${now.replace(/,\s*$/, "")},${cls}` : cls;
+  return cls;
+}
+const leaks = ref<LeakHand[]>([]); const leakCount = ref(10); const leaksRunning = ref(false); let leakStop = false;
+const leakAt = ref(0); const leakGoal = ref(0); const leakError = ref(""); const leakBegan = ref(0); const leakNow = ref(0);
+const leakSum = computed(() => (leaks.value.length ? summarise(leaks.value) : null));
+const bb1 = (x: number) => `${x >= 9.95 ? x.toFixed(0) : x >= 0.95 || x === 0 ? x.toFixed(1) : x.toFixed(2)} bb`;
+/** results are kept per record and player, so a run can be stopped and gone on with later */
+const leakKey = () => { const t = hhSource.value; let h = 0; for (let i = 0; i < t.length; i += Math.max(1, Math.floor(t.length / 5000))) h = (h * 31 + t.charCodeAt(i)) | 0; return `pontiac.leaks.${t.length}.${h >>> 0}.${asPlayer.value}`; };
+function loadLeaks() { try { const v = JSON.parse(localStorage.getItem(leakKey()) ?? "[]"); leaks.value = Array.isArray(v) ? v : []; } catch { leaks.value = []; } leakError.value = ""; }
+function keepLeaks() { try { localStorage.setItem(leakKey(), JSON.stringify(leaks.value)); } catch { /* storage full: kept until the page closes */ } }
+function clearLeaks() { leaks.value = []; try { localStorage.removeItem(leakKey()); } catch { /* nothing kept */ } }
+const leakTodo = computed(() => { const s = session.value; if (!s) return []; const done = new Set(leaks.value.map((h) => h.no)); const pick = leakCount.value ? s.hands.slice(0, leakCount.value) : s.hands; return pick.filter((h) => !done.has(h.no)); });
+const leaksLeft = computed(() => leakTodo.value.length);
+const clock = (s: number) => (s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s` : `${Math.floor(s / 3600)}h ${String(Math.floor((s % 3600) / 60)).padStart(2, "0")}m`);
+const leakClock = computed(() => clock(Math.max(0, Math.round((leakNow.value - leakBegan.value) / 1000))));
+const leakPace = computed(() => {
+  const done = leaks.value.filter((h) => h.state === "done" && h.secs > 0); const left = leakGoal.value - leakAt.value + 1;
+  if (!done.length) return "The first hand shows how long each one takes on this computer.";
+  const avg = done.reduce((a, h) => a + h.secs, 0) / done.length;
+  return `About ${clock(Math.round(avg))} a hand so far, so roughly ${clock(Math.round(avg * left))} for the ${left} still to do.`;
+});
+async function runLeaks() {
+  if (leaksRunning.value || solving.value || queueRunning.value || !session.value) return;
+  const todo = [...leakTodo.value]; if (!todo.length) return;
+  leaksRunning.value = true; leakStop = false; leakError.value = ""; leakGoal.value = todo.length; leakBegan.value = Date.now(); leakNow.value = Date.now();
+  const mine = snapshot(); const tick = window.setInterval(() => (leakNow.value = Date.now()), 1000); let done = 0;
+  try {
+    for (const [i, h] of todo.entries()) {
+      if (leakStop) break;
+      leakAt.value = i + 1;
+      const row: LeakHand = { no: h.no, cards: h.heroHand, board: h.board, players: h.players, state: "skipped", note: "", secs: 0, rows: [], stopped: null };
+      undoHeldHand();
+      await loadHistory(h.text);
+      if (!hhDone.value) { row.note = hhError.value || "This hand could not be read."; hhError.value = ""; leaks.value.push(row); keepLeaks(); continue; }
+      await nextTick();
+      if (leakSimple.value && canShrink.value) shrink(); // one bet size a street: a deep pot then fits, and a review asks less of the tree than a study does
+      const outside = addHeldHand(); // a hand played from outside the suggested range still has to be in the solve to be priced
+      await settle(1500); // the size estimate for the spot now on screen
+      if (problem.value || estimate.problem) { row.note = problem.value || estimate.problem; leaks.value.push(row); keepLeaks(); continue; }
+      if (estimate.slow && !memory.allowSlow) { row.note = "Bigger than the free memory."; leaks.value.push(row); keepLeaks(); continue; }
+      if (leakMaxMb.value && (estimate.mb ?? 0) > leakMaxMb.value) { row.note = `Left out: its solve needs about ${estimate.mb! >= 1024 ? (estimate.mb! / 1024).toFixed(1) + " GB" : Math.round(estimate.mb!) + " MB"}, over the limit chosen.`; leaks.value.push(row); keepLeaks(); continue; }
+      const p = payload(); const kind = p.two ? "two" : "three";
+      if ((p.two && !p.two.line?.length) || (p.three && !p.three.line?.length)) { row.note = "No play after the flop that the solve can follow."; leaks.value.push(row); keepLeaks(); continue; }
+      solving.value = kind; withHabit.value = false; progress.value = [0, 0, 1, 100];
+      const began = Date.now(); elapsed.value = 0;
+      const timer = window.setInterval(async () => {
+        elapsed.value = Math.round((Date.now() - began) / 1000);
+        try { const g = kind === "two" ? await studyProgress() : await mwProgress(); progress.value = [g[0], g[1], g[2] || 1, g[3] > 1e5 || g[1] === 0 ? 100 : g[3]]; } catch { /* keep the last reading */ }
+      }, 400);
+      let out: ReviewOutcome;
+      try { out = p.two ? await props.review2(p.two) : await props.review3(p.three!); }
+      catch (e) { out = { ok: false, error: String((e as Error).message ?? e), rows: [], startPot: 0, stopped: null, secs: 0 }; }
+      finally { window.clearInterval(timer); solving.value = ""; }
+      row.secs = out.secs;
+      if (leakStop && !out.ok) break; // stopped in the middle of this hand: it is not recorded, so it is done again next time
+      if (out.ok && outside) row.note = `${outside} is not in the range suggested for this seat; it was added for the review.`;
+      if (out.ok) { row.state = "done"; row.rows = toBb(out, pre.value.pot / (table.game === "cash" ? table.bb : 1)); row.stopped = out.stopped; done++; } else { row.state = "failed"; row.note = out.error; }
+      leaks.value.push(row); keepLeaks();
+    }
+  } catch (e) { leakError.value = String((e as Error).message ?? e); }
+  finally {
+    window.clearInterval(tick); heldUndo = null;
+    await restore(mine);
+    leaksRunning.value = false;
+    void solveFinished((Date.now() - leakBegan.value) / 1000, done > 0);
+  }
+}
+function stopLeaks() { leakStop = true; stopEarly(); }
+async function studyLeak(no: number) { const h = session.value?.hands.find((x) => x.no === no); if (h) await studyFromSession(h); }
 function setSound(kind: SoundKind) { store.soundKind = kind; store.soundOn = kind !== "off"; try { localStorage.setItem("pontiac-sound", kind === "chime" ? "on" : kind); } catch { /* not remembered */ } }
 </script>
 

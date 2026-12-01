@@ -19,7 +19,11 @@ const num = (s: string) => Number(s.replace(/[$€£,]/g, ""));
 const cardId = (c: string) => RANKS.indexOf(c[0].toUpperCase()) * 4 + SUITS.indexOf(c[1].toLowerCase());
 const SIZES = [2, 3, 6, 8, 9];
 
-export function parseHandHistory(pasted: string): ParsedHand {
+/**
+ * Reads one hand. `asPlayer` names the player whose hand it is, for files that show several players'
+ * cards (every "Dealt to" line is otherwise taken in turn and the last one wins).
+ */
+export function parseHandHistory(pasted: string, asPlayer?: string): ParsedHand {
   const norm = toStarsLayout(pasted);
   const lines = norm.text.split("\n").map((l) => l.trim()).filter(Boolean);
   if (!lines.length) throw new Error("Paste a hand history first.");
@@ -76,6 +80,7 @@ export function parseHandHistory(pasted: string): ParsedHand {
   let raises = 0; const acted = new Set<string>(); let heroName = "", heroHand = "";
   for (const l of pre) {
     const d = l.match(/^Dealt to (.+?)\s*\[\s*([2-9TJQKA][cdhs])\s*([2-9TJQKA][cdhs])\s*\]/i);
+    if (d && asPlayer && d[1].trim() !== asPlayer) continue;
     if (d) { heroName = nameOf(d[1])?.name ?? ""; heroHand = d[2][0].toUpperCase() + d[2][1].toLowerCase() + d[3][0].toUpperCase() + d[3][1].toLowerCase(); continue; }
     const m = l.match(/^(.+?):?\s+(folds|checks|calls|raises|bets|is all-?in|all-?in)\b(.*)$/i);
     if (!m) continue;
@@ -93,6 +98,7 @@ export function parseHandHistory(pasted: string): ParsedHand {
       if (/all-?in/i.test(l)) notes.push(`${inp.seat} was all-in before the flop. With nothing left to bet, use Push / Fold for that decision instead.`);
     }
   }
+  if (!heroName && asPlayer) throw new Error(`${asPlayer} was not dealt into this hand.`);
   if (!heroName) { notes.push("The hand does not say which cards you held (no \"Dealt to\" line), so the big blind is treated as you. Change it in step 2."); heroName = order[order.length - 1].name; }
 
   // board
@@ -163,16 +169,26 @@ export interface SessionHand {
 }
 export interface Session { hands: SessionHand[]; total: number; left: { why: string; count: number }[] }
 
+/**
+ * The players whose cards a file shows, with how many hands each was dealt, most hands first.
+ * Most sites show one player's cards (the one who saved the file); some records show everyone's.
+ */
+export function dealtPlayers(text: string): { name: string; hands: number }[] {
+  const n = new Map<string, number>();
+  for (const m of text.matchAll(/^Dealt to (.+?)\s*\[\s*[2-9TJQKA][cdhs]\s*[2-9TJQKA][cdhs]\s*\]/gim)) n.set(m[1].trim(), (n.get(m[1].trim()) ?? 0) + 1);
+  return [...n].map(([name, hands]) => ({ name, hands })).sort((a, b) => b.hands - a.hands || a.name.localeCompare(b.name));
+}
+
 /** Reads a whole session (many hands in one paste or file) and lists the hands that can be studied, biggest first. */
-export function readSession(text: string): Session {
+export function readSession(text: string, asPlayer?: string): Session {
   const parts = splitHands(text);
   const hands: SessionHand[] = []; const left = new Map<string, number>();
   const skip = (why: string) => left.set(why, (left.get(why) ?? 0) + 1);
   parts.forEach((part, i) => {
     let p: ParsedHand;
-    try { p = parseHandHistory(part); } catch (e) {
+    try { p = parseHandHistory(part, asPlayer); } catch (e) {
       const m = String((e as Error).message ?? e);
-      skip(/ended before the flop/.test(m) ? "ended before the flop" : /not no-limit hold'em/.test(m) ? "not no-limit hold'em" : /more than nine/.test(m) ? "more than nine players" : "could not be read");
+      skip(/was not dealt into/.test(m) ? "that player was not in the hand" : /ended before the flop/.test(m) ? "ended before the flop" : /not no-limit hold'em/.test(m) ? "not no-limit hold'em" : /more than nine/.test(m) ? "more than nine players" : "could not be read");
       return;
     }
     const acts = p.later.filter((s): s is Extract<LaterStep, { kind: "action" }> => s.kind === "action");

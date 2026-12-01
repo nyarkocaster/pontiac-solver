@@ -547,6 +547,7 @@ import { classify } from "../../guided/handClass";
 import HandsTable from "./HandsTable.vue";
 import TableView from "./TableView.vue";
 import NotebookDrawer from "./NotebookDrawer.vue";
+import { verbOf, type ReviewOutcome } from "../../guided/leaks";
 import { notebook, addNote } from "../../guided/notebook";
 import CardReport, { type CardRow } from "./CardReport.vue";
 import PlayingCard from "./PlayingCard.vue";
@@ -639,7 +640,7 @@ const pickedText = computed(() => {
   return `Bet sizes on the ${p.street} were picked for this spot: ${who}. A rough first solve (${secs(p.secs)}) tried ${SIZES_TRIED.join(", ")}% and these were used most${dropped.length ? `; left out: ${p.street === "flop" ? `${built.value.oopName} ${used(0) || "none"}; ${built.value.ipName} ${used(1) || "none"}` : dropped.join("; ")}` : ""}.`;
 });
 /** Memory a spot from the spot builder needs, without touching what is on this screen. */
-async function previewCustom(p: Custom2): Promise<{ text: string; problem: string; slow?: string }> {
+async function previewCustom(p: Custom2): Promise<{ text: string; problem: string; slow?: string; mb?: number }> {
   const sp = { ...specCore.value, oop_range: p.res.oopRange, ip_range: p.res.ipRange, board: p.board.map((c) => RANK_CHARS[c >> 2] + SUIT_CHARS[c & 3]).join(""), pot: p.res.pot, stack: p.res.stack, leaks: [], ...p.overrides } as api.StudySpec;
   try {
     const [mb] = await sapi.studyMemory(sp);
@@ -648,7 +649,7 @@ async function previewCustom(p: Custom2): Promise<{ text: string; problem: strin
     const free = freeMb.value;
     const how = fit(mb, free);
     const problem = how === "no" ? noFitText(mb) : "";
-    return { text: `Every turn and river card. About ${size(need)} of memory${free ? `, ${size(free)} free` : ""}. Usually seconds to a few minutes${p.profile ? ", twice over for the habit" : ""}.`, problem, slow: how === "slow" ? slowText(mb, free) : "" };
+    return { text: `Every turn and river card. About ${size(need)} of memory${free ? `, ${size(free)} free` : ""}. Usually seconds to a few minutes${p.profile ? ", twice over for the habit" : ""}.`, problem, slow: how === "slow" ? slowText(mb, free) : "", mb: need };
   } catch (e) { return { text: "", problem: String((e as Error).message ?? e) }; }
 }
 /** Takes a spot from the spot builder and solves it. Resolves when the solve is over. */
@@ -689,6 +690,17 @@ const reviewVerdict = (r: api.ReviewRow) => {
   if (r.chosen === r.best || small) return share >= 0.05 ? "Fine: the solve does this too" : "Costs almost nothing, though the solve rarely does it";
   return r.loss >= 0.05 * r.pot ? "A real mistake" : "A small mistake";
 };
+/** For reviewing many hands in turn: solves the spot here, prices the hand's decisions and returns them in plain form. */
+async function reviewCustom(p: Custom2): Promise<ReviewOutcome> {
+  const began = Date.now(); const secs = () => Math.round((Date.now() - began) / 1000);
+  const none = { rows: [], startPot: 0, stopped: null };
+  const r = await loadCustom({ ...p, profile: null });
+  if (!r.ok) return { ok: false, error: r.error || "The solve did not finish.", ...none, secs: secs() };
+  const rv = review.value;
+  if (!rv) return { ok: false, error: reviewError.value || "This hand has no play after the flop to review.", ...none, secs: secs() };
+  const rows = rv.rows.filter((x) => x.hero).map((x) => ({ street: x.street, pot: x.pot, did: reviewAction(x, x.chosen), best: reviewAction(x, x.best), didVerb: verbOf(x.actions[x.chosen]), bestVerb: verbOf(x.actions[x.best]), loss: x.loss, share: x.freqs[x.chosen] ?? 0, nearest: !!x.played_as }));
+  return { ok: true, error: "", rows, startPot: built.value.pot, stopped: rv.stopped, secs: secs() };
+}
 /** Opens the result at one decision of the reviewed hand. */
 async function showReviewRow(r: api.ReviewRow) {
   if (view.value !== "base") view.value = "base";
@@ -943,7 +955,7 @@ async function saveNamed(name: string): Promise<{ ok: boolean; error: string }> 
   try { const e = await sapi.librarySaveTwo(name, { payload: lastPayload, locks: [], board: boardStr.value }); savedId.value = e.id; return { ok: true, error: "" }; }
   catch (e) { return { ok: false, error: String((e as Error).message ?? e) }; }
 }
-defineExpose({ loadCustom, previewCustom, quickFlop, openSaved, saveNamed });
+defineExpose({ loadCustom, previewCustom, quickFlop, openSaved, saveNamed, reviewCustom });
 const oopRangeEdit = ref(""), ipRangeEdit = ref("");
 const resetRanges = () => { oopRangeEdit.value = built.value.oopRange; ipRangeEdit.value = built.value.ipRange; };
 watch(() => [built.value.oopRange, built.value.ipRange], resetRanges, { immediate: true });

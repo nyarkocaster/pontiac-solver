@@ -369,14 +369,16 @@ pontiac.query("btn_vs_bb/Qh8c3h.plib", "flop/BB_check", hand="AKs")   # every fl
 pontiac.sweep_flops(50)              # which flops a choice means, without solving
 ```
 
-Command line: `pontiac sweep spot.json --flops 50 --out-dir btn_vs_bb [--seed 1] [--fresh] [--rows] [--list]`.
+Command line: `pontiac sweep spot.json --flops 50 --out-dir btn_vs_bb [--seed 1] [--fresh] [--rows] [--list]`. `--flops` also takes the folder of a finished sweep.
 
 - **Which flops.** `"all"` is every flop that differs once suits are renamed: 1,755, each with a `weight` saying how many of the 22,100 real flops it stands for. A number takes that many, spread over all flops in proportion to how often each comes (17% paired, 55% two-tone and so on), so every row has weight 1 and plain averages stand for all flops; `seed` shifts the pick. A list or a file of flops is solved as given.
 - **Each row:** `flop`, `texture` (`high_card`, `height`, `pairing`, `suits`, `connected`, `straights_possible`: how many straights two hole cards can already make), and per player `equity`, `ev_bb`, `share_at_75_equity_or_more` (the "nut advantage" figure: how much of the range is far ahead), `share_at_50_to_75`, `share_under_33`. `first_to_act` gives the first player's action mix and `bets` (1 minus checks); `after_a_check` gives the other player's. Then `exploitability_pct`, `seconds`, `stopped_because` and the file name.
 - **Files in the folder:** one `.plib` per flop, `summary.json` (everything above), `summary.csv` (one line per flop, for a spreadsheet), `rows.jsonl` (written as each flop finishes).
 - **Stopping and carrying on.** A sweep that is stopped keeps its finished flops. Running it again with the same spot and folder solves only what is missing; asking for more flops adds to it. A different spot in the same folder is refused; `fresh=True` starts over.
 - **Time** is the number of flops times one solve. The spot's `max_seconds` and target apply to each flop, and `stopped_before_target` lists flops that ran out of time. Three-bet pots with narrow ranges take seconds a flop; wide single-raised pots take minutes and gigabytes, so try three flops first.
-- **Limits:** two players, a flop spot, a normal solve (no locks, habits or prize money).
+- **Habits and node locks.** A spot with `habits` or `node_locks` is solved twice on every flop: normally, then with the locks read off that solve, as a single solve does. Each row gains `with_locks`: `players` (equity, `ev_bb` and the shares, with the locks in place), `first_to_act`, `after_a_check`, `locked_decisions`, and `ev_change_bb` per player (that solve's `ev_bb` minus the normal solve's, so a positive figure is what the habit hands that player). `all_flops` and every group in `by_kind_of_flop` gain `with_locks` with the averages, and `summary.csv` gains four columns. The library file of each flop is the normal solve. A lock whose path does not exist on some flop is reported in that row as `with_locks_error` and listed in `with_locks_failed`; the sweep goes on. The time is twice a normal sweep: `max_seconds` is shared between the two solves of a flop.
+- **The same flops for two sweeps.** Give `flops` the folder of a finished sweep and the new sweep solves exactly those flops with the same weights, so the two can be set side by side: the same spot at another stack depth, with another habit, or with other bet sizes. A number with the same `seed` also gives the same flops; the folder form works for any list.
+- **Limits:** two players, a flop spot, no prize money.
 
 ### MCP server: the solver as tools for an AI assistant
 

@@ -3,7 +3,7 @@
     <NavBar />
 
     <div v-show="store.navView === 'builder'" style="height: calc(100% - 2.5rem)">
-      <SpotBuilder :run2="run2" :run3="run3" :preview2="preview2" :preview3="preview3" :quick-flop="quickFlop" @done="showResult" />
+      <SpotBuilder :run2="run2" :run3="run3" :preview2="preview2" :preview3="preview3" :quick-flop="quickFlop" :review2="review2" :review3="review3" @done="showResult" />
     </div>
 
     <div v-show="store.navView === 'guided'" class="flex flex-col" style="height: calc(100% - 2.5rem)">
@@ -122,6 +122,10 @@ const run3 = (p: Solve3, saveAs?: string) => inNewTab("three", `${boardText(p.bo
 });
 const preview2 = async (p: Solve2) => (await scratch.value?.previewCustom(p)) ?? { text: "", problem: "" };
 const preview3 = async (p: Solve3) => (await scratch3.value?.previewCustom(p)) ?? { text: "", problem: "" };
+// one hand of a session solved and priced out of sight, for the leak finder; open results are put aside first to leave it the memory
+const noReview = (error: string) => ({ ok: false, error, rows: [], startPot: 0, stopped: null, secs: 0 });
+const review2 = async (p: Solve2) => { if (!scratch.value) return noReview(fail.error); await parkHidden(true); return scratch.value.reviewCustom(p); };
+const review3 = async (p: Solve3) => { if (!scratch3.value) return noReview(fail.error); await parkHidden(true); return scratch3.value.reviewCustom(p); };
 const quickFlop = async (p: Solve2, flop: number[]) => { if (!scratch.value) throw new Error(fail.error); await parkHidden(true); return scratch.value.quickFlop(p, flop); };
 const open2 = (e: LibraryEntry) => inNewTab("two", e.name, (pane) => pane.openSaved(e));
 const open3saved = (e: LibraryEntry) => inNewTab("three", e.name, (pane) => pane.openSaved(e));

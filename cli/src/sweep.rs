@@ -73,6 +73,15 @@ fn flop_list(arg: &str, seed: u64) -> Result<Vec<(String, f64)>, String> {
         }
         return Ok(out);
     }
+    // another sweep's folder: the same flops with the same weights, so the two sweeps can be set side by side
+    let folder = std::path::Path::new(arg);
+    if folder.is_dir() {
+        let path = folder.join("summary.json");
+        let v: Value = serde_json::from_str(&std::fs::read_to_string(&path).map_err(|_| format!("{arg} is a folder but holds no finished sweep (no summary.json)"))?).map_err(|e| format!("{}: {e}", path.display()))?;
+        let out: Vec<(String, f64)> = v["rows"].as_array().map(|rows| rows.iter().filter_map(|r| Some((r["flop"].as_str()?.to_string(), r["weight"].as_f64().unwrap_or(1.0)))).collect()).unwrap_or_default();
+        if out.is_empty() { return Err(format!("the sweep in {arg} has no flops")); }
+        return Ok(out);
+    }
     let text = if std::path::Path::new(arg).is_file() { std::fs::read_to_string(arg).map_err(|e| format!("cannot read {arg}: {e}"))? } else { arg.to_string() };
     let mut out = vec![];
     for tok in text.split(|c: char| c == ',' || c.is_whitespace()).filter(|t| !t.is_empty()) {
@@ -139,7 +148,28 @@ fn avg(rows: &[&Value], get: &dyn Fn(&Value) -> Option<f64>) -> Value {
     if w > 0.0 { json!(round(s / w, 4)) } else { Value::Null }
 }
 
+/// Averages of the solves made with the spot's habits and locks, when it has any: what each player
+/// averages then, and how much that is above or below the normal solve.
+fn locked_averages(rows: &[&Value], names: &[String; 2]) -> Option<Value> {
+    let with: Vec<&Value> = rows.iter().copied().filter(|r| r["with_locks"].is_object()).collect();
+    if with.is_empty() { return None; }
+    let per = |f: &dyn Fn(&Value, &String) -> Option<f64>| -> Value { Value::Object(names.iter().map(|n| (n.clone(), avg(&with, &|r| f(r, n)))).collect()) };
+    Some(json!({
+        "flops": with.len(),
+        "ev_bb": per(&|r, n| r["with_locks"]["players"][n]["ev_bb"].as_f64()),
+        "ev_change_bb": per(&|r, n| r["with_locks"]["ev_change_bb"][n].as_f64()),
+        "first_to_act_bets": avg(&with, &|r| r["with_locks"]["first_to_act"]["bets"].as_f64()),
+        "after_a_check_bets": avg(&with, &|r| r["with_locks"]["after_a_check"]["bets"].as_f64()),
+    }))
+}
+
 fn averages(rows: &[&Value], names: &[String; 2]) -> Value {
+    let mut v = averages_normal(rows, names);
+    if let Some(l) = locked_averages(rows, names) { v["with_locks"] = l; }
+    v
+}
+
+fn averages_normal(rows: &[&Value], names: &[String; 2]) -> Value {
     json!({
         "flops": rows.len(),
         "weight": round(rows.iter().map(|r| r["weight"].as_f64().unwrap_or(1.0)).sum::<f64>(), 1),
@@ -155,7 +185,10 @@ pub fn sweep(spot_path: &str, flops_arg: &str, out_dir: &str, seed: u64, bits: u
     let text = std::fs::read_to_string(spot_path).map_err(|e| format!("cannot read {spot_path}: {e}"))?;
     let raw: Value = serde_json::from_str(&text).map_err(|e| format!("{spot_path} is not valid JSON: {e}"))?;
     if three_players(&raw).is_some() { return Err("sweep is for two-player spots".into()); }
-    for k in ["node_locks", "habits"] { if raw.get(k).and_then(|x| x.as_array()).map_or(false, |a| !a.is_empty()) { return Err(format!("sweep keeps normal solves: remove {k}")); } }
+    // with habits or node locks every flop is solved twice: normally, then with the locks read off that solve
+    let locks: Vec<Value> = raw.get("node_locks").and_then(|x| x.as_array()).cloned().unwrap_or_default();
+    let habits: Vec<Value> = raw.get("habits").and_then(|x| x.as_array()).cloned().unwrap_or_default();
+    let two_pass = !locks.is_empty() || !habits.is_empty();
     if raw.get("icm").map_or(false, |x| !x.is_null()) { return Err("sweep is not available with icm yet".into()); }
     let flops = flop_list(flops_arg, seed)?;
     if list_only {
@@ -193,7 +226,7 @@ pub fn sweep(spot_path: &str, flops_arg: &str, out_dir: &str, seed: u64, bits: u
         if let Some(cap) = raw.get("max_memory_mb").and_then(|x| x.as_f64()) { if mem_mb > cap { return Err(format!("this spot needs about {:.0} MB, over max_memory_mb = {cap}", mem_mb)); } }
         game.allocate_memory(compress);
         eprintln!("flop {} of {}: {flop} | {:.0} MB | {} threads", i + 1, flops.len(), mem_mb, threads);
-        let s = pool.install(|| run(&mut game, &spot, spot.max_seconds, flop));
+        let s = pool.install(|| run(&mut game, &spot, if two_pass { spot.max_seconds * 0.45 } else { spot.max_seconds }, flop));
         let pot = spot.tree.starting_pot as f32;
         let mut row = flop_row(&mut game, &spot);
         let expl = round((s.exploit / pot * 100.0) as f64, 3);
@@ -207,6 +240,25 @@ pub fn sweep(spot_path: &str, flops_arg: &str, out_dir: &str, seed: u64, bits: u
         m.insert("seconds".into(), json!(round(s.seconds, 1))); m.insert("stopped_because".into(), json!(s.stopped));
         m.insert("file".into(), json!(format!("{flop}.plib"))); m.insert("bytes".into(), lib["bytes"].clone());
         m.insert("spot_key".into(), json!(spot_key));
+        if two_pass {
+            // the library file above is the normal solve; the solve with the locks is reported beside it
+            let with = (|| -> Result<Value, String> {
+                game.back_to_root();
+                let planned = planned_locks(&mut game, &spot, &habits, &locks)?;
+                drop(game);
+                let mut g2 = build(&spot)?;
+                g2.allocate_memory(compress);
+                for (h, st) in &planned { g2.apply_history(h); g2.lock_current_strategy(st); }
+                g2.back_to_root();
+                let s2 = pool.install(|| run(&mut g2, &spot, spot.max_seconds * 0.55, flop));
+                let lr = flop_row(&mut g2, &spot);
+                let change: Map<String, Value> = spot.names.iter().map(|n| (n.clone(), json!(round(lr["players"][n]["ev_bb"].as_f64().unwrap_or(0.0) - row["players"][n]["ev_bb"].as_f64().unwrap_or(0.0), 3)))).collect();
+                Ok(json!({"locked_decisions": planned.len(), "players": lr["players"], "first_to_act": lr["first_to_act"], "after_a_check": lr["after_a_check"], "ev_change_bb": change,
+                    "iterations": s2.iterations, "seconds": round(s2.seconds, 1), "stopped_because": s2.stopped}))
+            })();
+            let m = row.as_object_mut().unwrap();
+            match with { Ok(v) => { m.insert("with_locks".into(), v); } Err(e) => { m.insert("with_locks_error".into(), json!(e)); } }
+        }
         use std::io::Write;
         let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&rows_path).map_err(|e| format!("cannot write {rows_path}: {e}"))?;
         writeln!(f, "{}", row).map_err(|e| e.to_string())?;
@@ -227,7 +279,9 @@ pub fn sweep(spot_path: &str, flops_arg: &str, out_dir: &str, seed: u64, bits: u
         "spot": raw, "out_of_position": names[0], "in_position": names[1],
         "flops_asked": flops_arg, "flops": rows.len(), "solved_now": solved_now, "kept_from_before": rows.len() - solved_now,
         "total_seconds": round(t_all.elapsed().as_secs_f64(), 1),
-        "units": "frequencies, equity and shares are 0-1; ev_bb counts the pot at the start of the spot; `weight` is how many real flops a row stands for, and every average here uses it; `bets` is 1 minus the share of checks",
+        "units": "frequencies, equity and shares are 0-1; ev_bb counts the pot at the start of the spot; `weight` is how many real flops a row stands for, and every average here uses it; `bets` is 1 minus the share of checks; with habits or node_locks, `with_locks` holds the same figures for the solve with them in place and `ev_change_bb` is that solve's ev_bb minus the normal solve's",
+        "locked": two_pass,
+        "with_locks_failed": rows.iter().filter(|r| r["with_locks_error"].is_string()).map(|r| json!({"flop": r["flop"], "why": r["with_locks_error"]})).collect::<Vec<_>>(),
         "stopped_before_target": not_done,
         "all_flops": averages(&refs, &names),
         "by_kind_of_flop": by,
@@ -236,13 +290,18 @@ pub fn sweep(spot_path: &str, flops_arg: &str, out_dir: &str, seed: u64, bits: u
     });
     std::fs::write(format!("{out_dir}/summary.json"), serde_json::to_string_pretty(&summary).unwrap()).map_err(|e| format!("cannot write summary: {e}"))?;
     // a flat table for spreadsheets
-    let mut csv = format!("flop,weight,high_card,height,pairing,suits,connected,straights_possible,{0}_equity,{1}_equity,{0}_ev_bb,{1}_ev_bb,{0}_share_75_plus,{1}_share_75_plus,{0}_bets,{1}_bets_after_check,exploitability_pct,seconds\n", names[0], names[1]);
+    let mut csv = format!("flop,weight,high_card,height,pairing,suits,connected,straights_possible,{0}_equity,{1}_equity,{0}_ev_bb,{1}_ev_bb,{0}_share_75_plus,{1}_share_75_plus,{0}_bets,{1}_bets_after_check,exploitability_pct,seconds{2}\n", names[0], names[1], if two_pass { format!(",{0}_ev_bb_with_locks,{1}_ev_bb_with_locks,{0}_ev_change_bb,{1}_ev_change_bb", names[0], names[1]) } else { String::new() });
     let num = |v: &Value| v.as_f64().map(|x| x.to_string()).unwrap_or_default();
     for r in summary["rows"].as_array().unwrap() {
         let (t, p) = (&r["texture"], &r["players"]);
         csv += &format!("{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}\n", r["flop"].as_str().unwrap_or(""), num(&r["weight"]), t["high_card"].as_str().unwrap_or(""), t["height"].as_str().unwrap_or(""), t["pairing"].as_str().unwrap_or(""), t["suits"].as_str().unwrap_or(""), t["connected"].as_str().unwrap_or(""), num(&t["straights_possible"]),
             num(&p[&names[0]]["equity"]), num(&p[&names[1]]["equity"]), num(&p[&names[0]]["ev_bb"]), num(&p[&names[1]]["ev_bb"]), num(&p[&names[0]]["share_at_75_equity_or_more"]), num(&p[&names[1]]["share_at_75_equity_or_more"]),
             num(&r["first_to_act"]["bets"]), num(&r["after_a_check"]["bets"]), num(&r["exploitability_pct"]), num(&r["seconds"]));
+        if two_pass {
+            let w = &r["with_locks"];
+            csv.pop(); // the line's newline: four more columns follow
+            csv += &format!(",{},{},{},{}\n", num(&w["players"][&names[0]]["ev_bb"]), num(&w["players"][&names[1]]["ev_bb"]), num(&w["ev_change_bb"][&names[0]]), num(&w["ev_change_bb"][&names[1]]));
+        }
     }
     std::fs::write(format!("{out_dir}/summary.csv"), csv).map_err(|e| format!("cannot write summary.csv: {e}"))?;
     Ok(summary)

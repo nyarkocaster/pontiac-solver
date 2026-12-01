@@ -483,6 +483,7 @@ import CardReport, { type CardRow } from "./CardReport.vue";
 import PlayingCard from "./PlayingCard.vue";
 import TableView3 from "./TableView3.vue";
 import NotebookDrawer from "./NotebookDrawer.vue";
+import { verbOf, type ReviewOutcome } from "../../guided/leaks";
 import { notebook, addNote } from "../../guided/notebook";
 
 interface Seat3 { name: string; preset: string; range: string }
@@ -677,7 +678,7 @@ const progressPct = computed(() => {
 });
 type Custom3 = { format: "cash" | "tourney"; names: string[]; ranges: string[]; hero: number; pot: number; stacks: number[]; board: number[]; rakePct: number; rakeCap: number; habitSeat: number; profile: string | null; sizingId: string; laterId: string; icm?: { payouts: number[]; others: number[] }; /** bets and raises left out of the tree (the simpler tree) */ removed?: string[]; /** the cards of a pasted hand, tracked on the result */ heroHand?: string; /** the pasted hand's play after the flop, in the setup's units, for the review */ line?: api.Review3Step[] };
 /** Size and time of a spot from the spot builder, without touching what is on this screen. */
-async function previewCustom(p: Custom3): Promise<{ text: string; problem: string; slow?: string }> {
+async function previewCustom(p: Custom3): Promise<{ text: string; problem: string; slow?: string; mb?: number }> {
   const sz = SIZINGS3.find((x) => x.id === p.sizingId) ?? SIZINGS3[0];
   const k = p.format === "tourney" ? 100 : 1;
   const opts = p.board.length === 3 ? DETAILS : [{ id: "exact", turn: 0, river: 0 }, { id: "fast", turn: 0, river: 1 }];
@@ -698,7 +699,7 @@ async function previewCustom(p: Custom3): Promise<{ text: string; problem: strin
     const how = fit(e.memory_mb, free);
     const problem = how === "no" ? noFitText(e.memory_mb) : "";
     const size = e.memory_mb >= 1024 ? gb(e.memory_mb) : `${Math.max(1, Math.round(e.memory_mb))} MB`;
-    return { text: `${e.nodes.toLocaleString()} decision points, about ${size} of memory. Rough solve time on this computer: ${duration(secs)}.`, problem, slow: how === "slow" ? slowText(e.memory_mb, free) : "" };
+    return { text: `${e.nodes.toLocaleString()} decision points, about ${size} of memory. Rough solve time on this computer: ${duration(secs)}.`, problem, slow: how === "slow" ? slowText(e.memory_mb, free) : "", mb: e.memory_mb };
   } catch (e) { return { text: "", problem: String((e as Error).message ?? e) }; }
 }
 /** Takes a spot from the spot builder and solves it. Resolves when the solve is over. */
@@ -767,7 +768,7 @@ async function showSolved(s: api.Summary3, locks: api.ManualLock3[] = []) {
   step.value = "results";
 }
 async function saveNamed(): Promise<{ ok: boolean; error: string }> { await saveSpot(); return { ok: saveState.value === "done", error: saveError.value }; }
-defineExpose({ loadCustom, previewCustom, openSaved, saveNamed });
+defineExpose({ loadCustom, previewCustom, openSaved, saveNamed, reviewCustom });
 async function solve() {
   await refreshMemory();
   if (memoryProblem.value) return;
@@ -1128,6 +1129,18 @@ const reviewVerdict = (r: api.Review3Row) => {
 /** bets by the other players that the solve has no exact size for */
 const reviewSizeNotes = computed(() => (review.value?.rows ?? []).filter((r) => !r.hero && r.played_as).map((r) =>
   `On the ${r.street}, ${players[r.player].name}'s ${r.played_as!.split(" to ")[0]} of ${money(Number(r.played_as!.split(" to ")[1]))} is read as ${reviewAction(r, r.chosen).toLowerCase()}, the closest size in the solve, so the figures after it are for that size.`));
+/** For reviewing many hands in turn: solves the spot here, prices the hand's decisions (solving the turn card exactly when the flop solve did not deal it) and returns them in plain form. */
+async function reviewCustom(p: Custom3): Promise<ReviewOutcome> {
+  const began = Date.now(); const secs = () => Math.round((Date.now() - began) / 1000);
+  const none = { rows: [], startPot: 0, stopped: null };
+  const r = await loadCustom({ ...p, habitSeat: -1, profile: null });
+  if (!r.ok) return { ok: false, error: r.error || "The solve did not finish.", ...none, secs: secs() };
+  if (review.value?.needs_turn) await continueReview();
+  const rv = review.value;
+  if (!rv) return { ok: false, error: reviewError.value || "This hand has no play after the flop to review.", ...none, secs: secs() };
+  const rows = rv.rows.filter((x) => x.hero).map((x) => ({ street: x.street, pot: x.pot, did: reviewAction(x, x.chosen), best: reviewAction(x, x.best), didVerb: verbOf(x.actions[x.chosen]), bestVerb: verbOf(x.actions[x.best]), loss: x.loss, share: x.freqs[x.chosen] ?? 0, nearest: !!x.played_as }));
+  return { ok: true, error: "", rows, startPot: pot.value * solvedScale.value, stopped: rv.stopped, secs: secs() };
+}
 const reviewBusy = ref(false);
 const cardLabel = (c: string) => `${c[0] === "T" ? "10" : c[0]}${SUIT_SYMBOL[c[1]] ?? c[1]}`;
 /** Solves the hand's turn card exactly (it was not in the flop solve's sample) and runs the review again. */

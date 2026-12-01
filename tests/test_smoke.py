@@ -432,6 +432,39 @@ def test_sweep_flop_lists():
         pontiac.sweep_flops("Qh8c")
 
 
+def test_sweep_with_a_habit_solves_each_flop_twice(tmp_path):
+    # the big blind folds too little: the button should gain from it on every flop
+    spot = dict(SWEEP_SPOT, habits=[{"player": "BB", "effect": "fold_less", "strength": 0.6, "street": "all"}])
+    out = tmp_path / "habit"
+    r = pontiac.sweep(spot, flops=["KcTd2h", "8c7c5d"], out_dir=out)
+    assert r["locked"] is True and r["flops"] == 2 and r["with_locks_failed"] == []
+    for x in r["rows"]:
+        w = x["with_locks"]
+        assert w["locked_decisions"] > 0
+        # both solves split the same pot
+        assert abs(sum(p["ev_bb"] for p in w["players"].values()) - 6) < 0.05
+        assert abs(sum(w["ev_change_bb"].values())) < 0.1
+        assert abs(w["ev_change_bb"]["BTN"] - (w["players"]["BTN"]["ev_bb"] - x["players"]["BTN"]["ev_bb"])) < 0.002
+        assert w["ev_change_bb"]["BTN"] > -0.05, "a player who can adjust does not lose to a habit"
+    a = r["all_flops"]["with_locks"]
+    assert a["flops"] == 2 and abs(a["ev_change_bb"]["BTN"] + a["ev_change_bb"]["BB"]) < 0.1
+    assert abs(a["ev_change_bb"]["BTN"] - sum(x["with_locks"]["ev_change_bb"]["BTN"] for x in r["rows"]) / 2) < 0.002
+    assert "with_locks" in r["by_kind_of_flop"]["suits"]["rainbow"]
+    head = (out / "summary.csv").read_text().splitlines()[0]
+    assert head.endswith("BB_ev_bb_with_locks,BTN_ev_bb_with_locks,BB_ev_change_bb,BTN_ev_change_bb")  # out of position first
+    assert len((out / "summary.csv").read_text().splitlines()[1].split(",")) == len(head.split(","))
+    # the library files are the normal solves, and a normal sweep in the same folder is a different spot
+    assert (out / "KcTd2h.plib").is_file()
+    with pytest.raises(pontiac.SolverError):
+        pontiac.sweep(SWEEP_SPOT, flops=["KcTd2h"], out_dir=out)
+    # a second sweep takes its flops from the first one's folder: same flops, same weights
+    plain = pontiac.sweep(SWEEP_SPOT, flops=str(out), out_dir=tmp_path / "plain")
+    assert [(x["flop"], x["weight"]) for x in plain["rows"]] == [(x["flop"], x["weight"]) for x in r["rows"]]
+    assert plain["locked"] is False and "with_locks" not in plain["rows"][0] and "with_locks" not in plain["all_flops"]
+    with pytest.raises(pontiac.SolverError):
+        pontiac.sweep(SWEEP_SPOT, flops=str(tmp_path), out_dir=tmp_path / "none")
+
+
 def test_sweep_solves_keeps_files_and_resumes(tmp_path):
     out = tmp_path / "study"
     r = pontiac.sweep(SWEEP_SPOT, flops=["KcTd2h", "8c7c5d"], out_dir=out)

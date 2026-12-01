@@ -115,6 +115,7 @@ jobs:
         run: |
           npm ci
           node scripts/test_hand_formats.mjs
+          node scripts/test_hand_formats.mjs tests/leaks.test.ts
           npm run tauri build -- ${{ matrix.tauri_args }}
 
       - name: Collect the files
