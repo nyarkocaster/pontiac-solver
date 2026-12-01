@@ -58,6 +58,7 @@ fn main() {
             mw_solve,
             mw_node,
             mw_rare,
+            mw_review,
             mw_resolve,
             mw_relock,
             mw_continue,

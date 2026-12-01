@@ -57,6 +57,11 @@ export const mwEstimate = (spec: Spec3) => call<Estimate3>("mw_estimate", { spec
 /** `hand` follows one exact hand of one player, e.g. { player: 1, hand: "AsKd" }; the answer comes back in `tracked`. */
 export const mwNode = (which: "base" | "locked", history: number[], ev = true, hand?: { player: number; hand: string } | null) =>
   call<NodeView3>("mw_node", { which, history, ev, ...(hand && hand.hand ? { handPlayer: hand.player, hand: hand.hand } : {}) });
+/** One thing that happened in a hand being reviewed. `who` is the player's number in the solve; `to` is the player's total on that street, in the solve's chips. */
+export type Review3Step = { kind: "action"; who: number; verb: "fold" | "check" | "call" | "bet" | "raise"; to: number } | { kind: "card"; card: string };
+export interface Review3Row { history: number[]; street: string; board: string[]; pot: number; player: number; hero: boolean; actions: string[]; chosen: number; played_as: string | null; freqs: number[]; evs: number[]; best: number; loss: number }
+export interface Review3 { rows: Review3Row[]; total_loss: number; stopped: string | null; /** it stopped at a turn card the flop solve did not deal; solving that card exactly lets it go on */ needs_turn: { history: number[]; card: number; card_text: string } | null; /** rows from this index on come from an exact turn solve */ exact_from: number | null }
+export const mwReview = (which: "base" | "locked", hero: number, hand: string, steps: Review3Step[]) => call<Review3>("mw_review", { which, hero, hand, steps });
 /** A bet or raise the solve hardly uses; `edit` goes into Spec3.removed_lines to solve without it. */
 export interface RareLine3 { edit: string; label: string; player: number; street: string; used: number; reached: number }
 export const mwRare = (threshold: number) => call<RareLine3[]>("mw_rare", { threshold });

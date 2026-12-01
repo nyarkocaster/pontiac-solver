@@ -552,11 +552,15 @@ const props = defineProps<{
 export interface Solve2 { autoSizes?: boolean; res: ScenarioResult; format: "live" | "hu"; chips?: number; board: number[]; profile: string | null; heroHand?: string; overrides: Record<string, unknown>;
   /** from a pasted hand history: what happened after the flop, for the hand review (amounts in the solve's chips) */
   line?: ReviewStep[] }
+/** One step of a played hand for the three-player review: `who` is the player's place in the solve. */
+export type Line3Step = { kind: "action"; who: number; verb: "fold" | "check" | "call" | "bet" | "raise"; to: number } | { kind: "card"; card: string };
 export interface Solve3 {
   format: "cash" | "tourney"; names: string[]; ranges: string[]; hero: number; pot: number; stacks: number[]; board: number[];
   rakePct: number; rakeCap: number; habitSeat: number; profile: string | null; sizingId: string; laterId: string;
   /** the cards of a pasted hand, tracked on the result */
   heroHand?: string;
+  /** the pasted hand's play after the flop, for the review: `who` is the index in `names`, amounts in the setup's units */
+  line?: Line3Step[];
   /** play for prize money: prizes (first place first) and the stacks, in big blinds, of players not in the hand */
   icm?: { payouts: number[]; others: number[] };
 }
@@ -800,6 +804,7 @@ function payload(): { two?: Solve2; three?: Solve3 } {
     format: table.game, names: ps.map((p) => p.name), ranges: ps.map((p) => edits[p.seat]), hero: ps.findIndex((p) => p.hero), pot: pre.value.pot, stacks: ps.map((p) => p.behind),
     board: [...board.value], rakePct: tourney ? 0 : rakePct.value, rakeCap: tourney ? 0 : rakeCap.value, habitSeat: hab ? ps.indexOf(hab) : -1, profile, sizingId: sizing3.value, laterId: later3.value,
     ...(heroHand.value ? { heroHand: heroHand.value } : {}),
+    ...(board.value.length === 3 && reviewLine3(ps.map((p) => p.seat)) ? { line: reviewLine3(ps.map((p) => p.seat)) } : {}),
     ...(icmActive.value && icmOthers.value.length && numList(icmPayouts.value).length ? { icm: { payouts: numList(icmPayouts.value), others: [...icmOthers.value] } } : {}),
   } };
 }
@@ -842,6 +847,17 @@ function reviewLine(oopSeat: string, ipSeat: string, k: number): ReviewStep[] | 
     if (st.kind === "card") { out.push({ kind: "card", card: st.card }); continue; }
     if (st.seat !== oopSeat && st.seat !== ipSeat) return undefined;
     out.push({ kind: "action", who: st.seat === oopSeat ? 0 : 1, verb: st.verb, to: Math.round(st.to * k * 100) / 100 });
+  }
+  return out;
+}
+/** The same for a three-player solve: `who` is the player's place in `seats`. */
+function reviewLine3(seats: string[]) {
+  if (!hhDone.value || !heroHand.value || !hhLater.value.length || board.value.slice(0, 3).join() !== hhFlop.value) return undefined;
+  const out: Line3Step[] = [];
+  for (const st of hhLater.value) {
+    if (st.kind === "card") { out.push({ kind: "card", card: st.card }); continue; }
+    const who = seats.indexOf(st.seat); if (who < 0) return undefined;
+    out.push({ kind: "action", who, verb: st.verb, to: st.to });
   }
   return out;
 }

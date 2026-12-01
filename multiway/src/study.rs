@@ -832,6 +832,165 @@ pub fn resolve_turn(st: &State3, for_locked: bool, history: &[usize], card: u8, 
     Ok(Sub { for_locked, prefix, base, locked, summary })
 }
 
+// ---------- reviewing a hand that was played ----------
+
+/// One thing that happened after the start of the solve in the hand being reviewed.
+#[derive(Deserialize, Clone, Debug, Default)]
+pub struct Review3Step {
+    /// "action" or "card"
+    pub kind: String,
+    /// who acted: the player's number in the solve, 0 to 2
+    #[serde(default)]
+    pub who: usize,
+    /// fold | check | call | bet | raise
+    #[serde(default)]
+    pub verb: String,
+    /// bets and raises: the player's total on this street after the action, in the solve's chips
+    #[serde(default)]
+    pub to: f64,
+    /// cards: "7h"
+    #[serde(default)]
+    pub card: String,
+}
+
+/// One decision of the hand set against the solve. The same shape as the two-player review's row.
+#[derive(Serialize, Clone, Debug, Default)]
+pub struct Review3Row {
+    /// the line that leads to this decision (for jumping there on the result page)
+    pub history: Vec<usize>,
+    pub street: String,
+    pub board: Vec<String>,
+    pub pot: f64,
+    pub player: usize,
+    /// whether this was the reviewed player's decision
+    pub hero: bool,
+    pub actions: Vec<String>,
+    /// the action in the solve that stands for what was done
+    pub chosen: usize,
+    /// what was done, as the hand history has it, when the solve has no action of exactly that size
+    pub played_as: Option<String>,
+    /// hero rows: how often the solve takes each action with this exact hand, and what each is worth
+    pub freqs: Vec<f64>,
+    pub evs: Vec<f64>,
+    pub best: usize,
+    /// what the action taken gives up against the best one, in the solve's chips (0 when it is the best or tied)
+    pub loss: f64,
+}
+
+#[derive(Serialize, Clone, Debug, Default)]
+pub struct Review3 {
+    pub rows: Vec<Review3Row>,
+    pub total_loss: f64,
+    /// set when the hand leaves what the solve covers before its end, with the reason
+    pub stopped: Option<String>,
+    /// set when it stopped at a turn card the flop solve did not deal: solving that card exactly lets the review go on
+    pub needs_turn: Option<NeedsTurn>,
+    /// rows from this one on come from an exact turn solve
+    pub exact_from: Option<usize>,
+}
+
+/// Where a review stopped for want of a turn card, and what solving that card needs.
+#[derive(Serialize, Clone, Debug, Default)]
+pub struct NeedsTurn {
+    /// the flop line that leads to the card
+    pub history: Vec<usize>,
+    pub card: usize,
+    pub card_text: String,
+    /// which of the steps given was the card
+    pub step: usize,
+    /// what each player had put in by then
+    pub invested: [f64; 3],
+}
+
+/// Follows a played hand through a three-player solve and prices each of `hero`'s decisions for
+/// the exact hand held: what every action is worth, how often the solve takes it, and what the
+/// action actually taken gave up. An action's worth is the hand's value just after taking it,
+/// against the other two players' ranges as they stand at the decision.
+pub fn review3(game: &Game, hero: usize, hand: &str, steps: &[Review3Step]) -> Result<Review3, String> {
+    if hero > 2 { return Err("no such player".into()); }
+    let (c1, c2) = parse_hand(hand).map_err(|_| "The review needs the two cards that were held, like AsKd.".to_string())?;
+    let mut out = Review3::default();
+    let mut r = game.cfg.ranges.clone();
+    let mut id = 0usize;
+    let mut history: Vec<usize> = vec![];
+    let mut board: Vec<String> = game.cfg.board.iter().map(|&c| card_str(c)).collect();
+    let k = game.hands[hero].iter().position(|&h| { let c = game.deck.cards[h as usize]; (c.0 == c1 && c.1 == c2) || (c.0 == c2 && c.1 == c1) });
+    for (step_no, st) in steps.iter().enumerate() {
+        let node = &game.nodes[id];
+        if matches!(node.kind, Kind::FoldEnd | Kind::Showdown) { out.stopped = Some("The solve ends the hand before the hand history does (a fold or an all-in call in the solve).".into()); break; }
+        if st.kind == "card" {
+            let card = parse_card(st.card.trim()).map_err(|_| format!("'{}' is not a card", st.card))?;
+            if node.kind != Kind::Chance { out.stopped = Some("The hand history deals a card where the solve still has betting to do: the two disagree on the bets before it.".into()); break; }
+            if card == c1 || card == c2 || board.contains(&card_str(card)) { out.stopped = Some(format!("The {} cannot come in this solve (it is in a hand or on the board).", st.card)); break; }
+            let Some(n) = node.cards.iter().position(|&c| c == card) else {
+                if board.len() == 3 {
+                    out.stopped = Some(format!("The {} was not one of the turn cards this flop solve dealt (a three-player flop solve deals a sample of them). Solving that turn exactly lets the review go on.", st.card));
+                    out.needs_turn = Some(NeedsTurn { history: history.clone(), card: card as usize, card_text: st.card.trim().to_string(), step: step_no, invested: node.invested });
+                } else {
+                    out.stopped = Some(format!("The {} was not one of the river cards this solve dealt. To review the river, start the spot on the river with that card on the board.", st.card));
+                }
+                break;
+            };
+            r = game.without_card([&r[0], &r[1], &r[2]], card);
+            board.push(card_str(card)); history.push(card as usize); id = node.children[n];
+            continue;
+        }
+        if node.kind == Kind::Chance { out.stopped = Some("The hand history has more betting where the solve deals the next card: the two disagree on the bets before it.".into()); break; }
+        let player = node.player;
+        if player != st.who { out.stopped = Some("The hand history and the solve disagree about whose turn it is. This happens when a bet in the hand was much smaller or larger than any size in the solve, or when a player the solve has all-in still had chips.".into()); break; }
+        let acts = &node.actions;
+        let find = |want: &dyn Fn(&Action) -> bool| acts.iter().position(|a| want(a));
+        // the solve counts chips from its start; the hand history counts them within the street
+        let target = st.to + node.base;
+        let (chosen, played_as) = match st.verb.as_str() {
+            "fold" => (find(&|a| matches!(a, Action::Fold)), None),
+            "check" => (find(&|a| matches!(a, Action::Check)), None),
+            "call" => (find(&|a| matches!(a, Action::Call)), None),
+            _ => {
+                let mut best: Option<(usize, f64)> = None;
+                for (i, a) in acts.iter().enumerate() {
+                    let amt = match a { Action::Bet(x) | Action::Raise(x) | Action::AllIn(x) => *x, _ => continue };
+                    let d = (amt - target).abs();
+                    if best.map_or(true, |b| d < b.1) { best = Some((i, d)); }
+                }
+                match best {
+                    Some((i, d)) => (Some(i), if d > 0.5 + 0.02 * st.to.abs() { Some(format!("{} to {}", if st.verb == "raise" { "raise" } else { "bet" }, st.to)) } else { None }),
+                    None => (None, None),
+                }
+            }
+        };
+        let Some(chosen) = chosen else { out.stopped = Some(format!("The solve has no way to {} at this point, so the review stops here.", if st.verb == "bet" || st.verb == "raise" { "bet or raise" } else { st.verb.as_str() })); break };
+        let nh = game.hands[player].len(); let na = acts.len();
+        let s = game.avg_strategy(id);
+        let mut row = Review3Row {
+            history: history.clone(), street: match board.len() { 3 => "flop".into(), 4 => "turn".into(), _ => "river".into() }, board: board.clone(),
+            pot: game.cfg.pot + node.invested.iter().sum::<f64>(), player, hero: player == hero,
+            actions: acts.iter().map(|a| a.label()).collect(), chosen, played_as, ..Default::default()
+        };
+        if player == hero {
+            let Some(k) = k else { out.stopped = Some("This hand is not in the range the solve gives this player, so its decisions cannot be priced. Widen the range in the setup to include it.".into()); break };
+            let h = game.hands[hero][k] as usize;
+            if game.cfg.ranges[hero][h] <= 0.0 { out.stopped = Some("This hand is not in the range the solve gives this player, so its decisions cannot be priced. Widen the range in the setup to include it.".into()); break; }
+            if !game.hands[hero].iter().any(|&x| r[hero][x as usize] > 0.0) { out.stopped = Some("The solve never gets to this point: an action before it is one the solve never takes, so there is nothing sound to compare with from here on.".into()); break; }
+            if r[hero][h] <= 1e-6 { out.stopped = Some("From here on the solve no longer holds this hand: at an earlier decision it always plays it another way, and a solve cannot price a hand it never has. To study this line anyway, lock that earlier decision to what was done and solve again.".into()); break; }
+            let z = game.reach_sum(hero, &r[(hero + 1) % 3], &r[(hero + 2) % 3]);
+            if z[k] <= 0.0 { out.stopped = Some("The other players' ranges leave no hands that can be held alongside this one here, so it cannot be priced.".into()); break; }
+            row.freqs = (0..na).map(|a| s[a * nh + k] as f64).collect();
+            row.evs = (0..na).map(|a| {
+                let cfv = game.walk(node.children[a], hero, [&r[0], &r[1], &r[2]], Mode::Average);
+                cfv[k] as f64 / z[k] as f64 + node.invested[hero]
+            }).collect();
+            row.best = (0..na).max_by(|&a, &b| row.evs[a].partial_cmp(&row.evs[b]).unwrap_or(std::cmp::Ordering::Equal)).unwrap_or(0);
+            row.loss = (row.evs[row.best] - row.evs[chosen]).max(0.0);
+            out.total_loss += row.loss;
+        }
+        out.rows.push(row);
+        for (i, &h) in game.hands[player].iter().enumerate() { r[player][h as usize] *= s[chosen * nh + i]; }
+        history.push(chosen); id = node.children[chosen];
+    }
+    Ok(out)
+}
+
 /// A bet or raise the solve hardly uses, found by `rare3`.
 #[derive(Serialize, Clone, Debug)]
 pub struct RareLine3 {
@@ -1079,6 +1238,12 @@ impl Slots3 {
     pub fn node(&self, slot: Option<u32>, locked: bool, history: &[usize], ev: bool) -> Result<NodeView3, String> {
         self.awake(slot)?.read().unwrap().view(locked, history, ev)
     }
+    /// A played hand priced against the solve in a slot (see `review3`). Where the hand's turn card was
+    /// not in the flop solve and that turn has been solved exactly, the review goes on inside the exact solve.
+    pub fn review(&self, slot: Option<u32>, locked: bool, hero: usize, hand: &str, steps: &[Review3Step]) -> Result<Review3, String> {
+        let st = self.awake(slot)?; let st = st.read().unwrap();
+        st.review(locked, hero, hand, steps)
+    }
     /// The rarely used bets and raises of the normal solve in a slot.
     pub fn rare(&self, slot: Option<u32>, threshold: f64) -> Result<Vec<RareLine3>, String> {
         let st = self.awake(slot)?; let st = st.read().unwrap();
@@ -1185,6 +1350,25 @@ impl State3 {
     }
 
     pub fn view(&self, locked: bool, history: &[usize], with_ev: bool) -> Result<NodeView3, String> { self.view_tracked(locked, history, with_ev, None) }
+
+    /// A played hand priced against this solve; see `Slots3::review`.
+    pub fn review(&self, locked: bool, hero: usize, hand: &str, steps: &[Review3Step]) -> Result<Review3, String> {
+        let g = if locked { self.locked.as_ref().or(self.base.as_ref()) } else { self.base.as_ref() };
+        let mut out = review3(g.ok_or("solve a spot first")?, hero, hand, steps)?;
+        let (Some(need), Some(sub)) = (out.needs_turn.clone(), self.sub.as_ref()) else { return Ok(out) };
+        let mut prefix = need.history.clone(); prefix.push(need.card);
+        if sub.for_locked != locked || sub.prefix != prefix { return Ok(out); }
+        let sg = if locked { sub.locked.as_ref().unwrap_or(&sub.base) } else { &sub.base };
+        let rest = review3(sg, hero, hand, &steps[need.step + 1..])?;
+        out.exact_from = Some(out.rows.len());
+        for mut row in rest.rows {
+            // values need no shift: in both solves an action's worth is what the hand takes out of the whole pot
+            let mut h = prefix.clone(); h.extend(row.history); row.history = h;
+            out.rows.push(row);
+        }
+        out.total_loss += rest.total_loss; out.stopped = rest.stopped; out.needs_turn = None;
+        Ok(out)
+    }
 
     pub fn view_tracked(&self, locked: bool, history: &[usize], with_ev: bool, track: Option<(usize, (u8, u8))>) -> Result<NodeView3, String> {
         // inside an exact turn re-solve, answer from it
@@ -1332,5 +1516,112 @@ mod tests {
         let whole = resolve_turn(&flop, false, &[0, 0, 0], card, &prog).unwrap();
         let first_whole: Vec<String> = whole.base.nodes[0].actions.iter().map(|a| a.label()).collect();
         assert_eq!(first.len() + 1, first_whole.len(), "{first:?} against {first_whole:?}");
+    }
+
+    /// The review prices a hand's actions so that they add up: weighted by how often the solve
+    /// takes each, the actions' values give the hand's value at that decision; folding is worth
+    /// nothing; the best action gives up nothing. It follows bets by nearest size and says so,
+    /// and it stops with a reason when the hand leaves the solve.
+    #[test]
+    fn a_reviewed_hand_is_priced_consistently() {
+        let spec = Spec3 {
+            ranges: ["99-22,A9s-A2s,KTs+,QTs+,ATo+,KQo".into(), "TT-22,AJs-A2s,KTs+,QJs,AQo+".into(), "AA-22,AKs-A2s,K9s+,QTs+,AKo-ATo,KJo+".into()],
+            board: "Kh9s6d4c2s".into(), pot: 30.0, stack: 60.0, bet_sizes: "66%".into(), raise_sizes: "60%".into(), max_raises: 1, allin_spr: 1.0, threads: 1,
+            accuracy_pct: 0.0, max_iter: 80, ..Default::default()
+        };
+        let st = solve3(&spec, &Progress3::default()).unwrap();
+        let g = st.base.as_ref().unwrap();
+        let root = st.view(false, &[], true).unwrap();
+        let first = root.player;
+        let bet = g.nodes[0].actions.iter().position(|a| matches!(a, Action::Bet(_))).unwrap();
+        let bet_to = match g.nodes[0].actions[bet] { Action::Bet(x) => x, _ => unreachable!() };
+        let step = |who: usize, verb: &str, to: f64| Review3Step { kind: "action".into(), who, verb: verb.into(), to, ..Default::default() };
+        // the first player bets; the next player is the one reviewed, with each of several hands
+        let facing = st.view(false, &[bet], true).unwrap();
+        let hero = facing.player;
+        assert!(hero != first && facing.kind == "player");
+        let mut checked = 0;
+        for c in facing.combos.iter().filter(|c| c.weight > 0.01).step_by(5) {
+            let call = facing.actions.iter().position(|a| a == "Call").unwrap();
+            let rv = review3(g, hero, &c.hand, &[step(first, "bet", bet_to), step(hero, "call", 0.0)]).unwrap();
+            assert!(rv.stopped.is_none(), "{:?}", rv.stopped);
+            assert_eq!(rv.rows.len(), 2);
+            assert!(!rv.rows[0].hero && rv.rows[0].chosen == bet && rv.rows[0].played_as.is_none() && rv.rows[0].freqs.is_empty());
+            let row = &rv.rows[1];
+            assert!(row.hero && row.chosen == call && row.history == vec![bet] && row.street == "river");
+            assert_eq!(row.freqs, c.freqs, "{}", c.hand);
+            // the actions' values, weighted by how often each is taken, are the hand's value here
+            let mixed: f64 = row.freqs.iter().zip(&row.evs).map(|(f, e)| f * e).sum();
+            assert!((mixed - c.ev).abs() < 0.02 + 0.002 * c.ev.abs(), "{}: {} against {}", c.hand, mixed, c.ev);
+            let fold = facing.actions.iter().position(|a| a == "Fold").unwrap();
+            assert!(row.evs[fold].abs() < 1e-3, "folding is worth {}", row.evs[fold]);
+            assert!(row.loss >= 0.0 && (row.loss - (row.evs[row.best] - row.evs[call])).abs() < 1e-9 && (rv.total_loss - row.loss).abs() < 1e-9);
+            let best = review3(g, hero, &c.hand, &[step(first, "bet", bet_to), step(hero, ["fold", "call", "raise"][row.best.min(2)], 1e9)]).unwrap();
+            if best.rows.len() == 2 && best.rows[1].chosen == row.best { assert_eq!(best.total_loss, 0.0); }
+            checked += 1;
+        }
+        assert!(checked >= 4);
+        let hand = facing.combos.iter().find(|c| c.weight > 0.01).unwrap().hand.clone();
+        // a bet of another size is read as the nearest one, and the row says what was really done
+        let off = review3(g, hero, &hand, &[step(first, "bet", bet_to * 0.6), step(hero, "call", 0.0)]).unwrap();
+        assert_eq!(off.rows[0].chosen, bet); assert!(off.rows[0].played_as.as_deref().unwrap().starts_with("bet to "));
+        // the wrong player, a card where betting goes on, a hand outside the range: each stops with a reason
+        let wrong = review3(g, hero, &hand, &[step(hero, "check", 0.0)]).unwrap();
+        assert!(wrong.rows.is_empty() && wrong.stopped.as_deref().unwrap().contains("whose turn"));
+        let card = review3(g, hero, &hand, &[Review3Step { kind: "card".into(), card: "7c".into(), ..Default::default() }]).unwrap();
+        assert!(card.stopped.as_deref().unwrap().contains("still has betting"));
+        let out_of_range = review3(g, hero, "7c3h", &[step(first, "bet", bet_to), step(hero, "call", 0.0)]).unwrap();
+        assert!(out_of_range.rows.len() == 1 && out_of_range.stopped.as_deref().unwrap().contains("not in the range"));
+        assert!(review3(g, hero, "zz", &[]).is_err() && review3(g, 3, &hand, &[]).is_err());
+        // a hand the solve always folds to the bet is not priced after a call it never makes
+        if let Some(f) = facing.combos.iter().find(|c| c.weight > 0.01 && c.freqs[facing.actions.iter().position(|a| a == "Call").unwrap()] < 1e-7 && c.freqs.iter().skip(2).all(|&x| x < 1e-7)) {
+            let third = st.view(false, &[bet, 1], false).unwrap();
+            if third.kind == "player" && third.player != hero {
+                let rv = review3(g, hero, &f.hand, &[step(first, "bet", bet_to), step(hero, "call", 0.0), step(third.player, "call", 0.0)]).unwrap();
+                assert!(rv.stopped.is_none() && rv.rows.len() == 3 && rv.rows[1].loss >= 0.0);
+            }
+        }
+    }
+
+    /// A review that stops at a turn card the flop solve did not deal goes on once that turn is solved exactly.
+    #[test]
+    fn a_review_goes_on_inside_an_exact_turn_solve() {
+        let spec = Spec3 {
+            ranges: ["AA-JJ,AKs".into(), "TT-88,AQs".into(), "KK-QQ,AKo".into()],
+            board: "Kh9s6d".into(), pot: 30.0, stack: 40.0, bet_sizes: "50%".into(), raise_sizes: "60%".into(), max_raises: 1, allin_spr: 0.0, threads: 1,
+            turn_cards: 1, river_cards: 1, accuracy_pct: 0.0, max_iter: 3, ..Default::default()
+        };
+        let prog = Progress3::default();
+        let mut st = solve3(&spec, &prog).unwrap();
+        let g = st.base.as_ref().unwrap();
+        let order: Vec<usize> = { let mut id = 0; let mut v = vec![]; for _ in 0..3 { v.push(g.nodes[id].player); id = g.nodes[id].children[0]; } v };
+        let chance = { let mut id = 0; for _ in 0..3 { id = g.nodes[id].children[0]; } id };
+        assert!(g.nodes[chance].kind == Kind::Chance);
+        let missing = (0u8..52).find(|c| !g.cfg.board.contains(c) && !g.nodes[chance].cards.contains(c) && card_str(*c) != "As" && card_str(*c) != "Ad").expect("a sampled flop solve leaves some turn cards out");
+        let step = |who: usize, verb: &str| Review3Step { kind: "action".into(), who, verb: verb.into(), ..Default::default() };
+        let hero = order[0];
+        let hand = { let v = st.view(false, &[], false).unwrap(); v.combos.iter().find(|c| c.freqs[0] > 0.5 && !c.hand.contains(&card_str(missing))).unwrap().hand.clone() };
+        let steps = vec![step(order[0], "check"), step(order[1], "check"), step(order[2], "check"), Review3Step { kind: "card".into(), card: card_str(missing), ..Default::default() }, step(order[0], "check")];
+        let before = st.review(false, hero, &hand, &steps).unwrap();
+        let need = before.needs_turn.clone().expect("the card is outside the sample");
+        assert_eq!((need.history.clone(), need.card, need.step), (vec![0, 0, 0], missing as usize, 3));
+        assert!(before.rows.len() == 3 && before.exact_from.is_none());
+        let sub = resolve_turn(&st, false, &[0, 0, 0], missing, &prog).unwrap();
+        st.sub = Some(sub);
+        let after = st.review(false, hero, &hand, &steps).unwrap();
+        assert!(after.needs_turn.is_none() && after.exact_from == Some(3), "{:?}", after.stopped);
+        assert_eq!(after.rows.len(), 4);
+        let row = &after.rows[3];
+        assert!(row.hero && row.street == "turn" && row.history == vec![0, 0, 0, missing as usize] && !row.evs.is_empty());
+        // the same figures as the node view of the exact solve at that point
+        let v = st.view_tracked(false, &row.history, true, Some((hero, parse_hand(&hand).unwrap()))).unwrap();
+        assert!(v.exact);
+        let t = v.tracked.unwrap();
+        assert_eq!(t.freqs, row.freqs);
+        let mixed: f64 = row.freqs.iter().zip(&row.evs).map(|(f, e)| f * e).sum();
+        assert!((mixed - t.ev).abs() < 0.05, "{} against {}", mixed, t.ev);
+        let fold = row.actions.iter().position(|a| a == "Fold");
+        if let Some(f) = fold { assert!(row.evs[f].abs() < 1e-3); }
+        assert!((after.total_loss - (before.total_loss + row.loss)).abs() < 1e-9);
     }
 }

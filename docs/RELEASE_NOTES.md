@@ -2,6 +2,7 @@
 
 **New in 0.15.0 (in progress, not released).** Builds of `main` carry this number so a test build can be told from the 0.14.0 release.
 
+- **Hand review for three players.** Paste a hand that three players took to the flop, solve it, and the result opens on "Your hand, decision by decision": each of your decisions priced for the exact hand held, what the solve does with it, and what your action gave up. A bet of a size the solve does not have is read as the closest one and the table says so. If the hand's turn card was not among the cards the flop solve dealt, a button solves that turn exactly and the review goes on through the turn and river. "Show" opens the result at that decision.
 - **An engine for the finished-solve sound.** While a solve runs, "When a long solve finishes, play" now offers a chime, an engine starting up, or nothing, with a "Hear it" button. The engine is made from tones in the app; no sound file is shipped.
 
 **New in 0.14.0, a screen that stays put, hand-painted ranges, node locks you can switch on and off, and a guide:**

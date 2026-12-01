@@ -397,6 +397,49 @@
               </div>
             </div>
               </div>
+              <div v-if="sideTab === 'review'" class="mt-3">
+                <div class="bg-surface border border-rule rounded-xl p-4">
+                  <h2 class="font-display font-extrabold text-lg">Your hand, decision by decision</h2>
+                  <p v-if="reviewError" class="text-sm font-bold text-danger mt-1" role="alert">{{ reviewError }}</p>
+                  <template v-if="review">
+                    <p class="hint fact mt-1">
+                      Each of your decisions in this hand, priced for {{ reviewHand }} against the normal solve. "Gave up" is how much less the action you took is worth than the best one, on average.
+                      <template v-if="reviewRows.length"> In total: <b :class="review.total_loss > 0.02 * pot * solvedScale ? 'text-danger' : ''">{{ money1(review.total_loss) }}</b>.</template>
+                    </p>
+                    <div class="overflow-x-auto">
+                      <table v-if="reviewRows.length" class="w-full text-sm mt-3">
+                        <thead><tr class="text-left text-xs text-muted border-b border-rule"><th class="py-1 pr-3 font-normal">Where</th><th class="py-1 pr-3 font-normal">You</th><th class="py-1 pr-3 font-normal">The solve with this hand</th><th class="py-1 pr-3 font-normal text-right">Gave up</th><th class="py-1 font-normal">Reading</th><th></th></tr></thead>
+                        <tbody>
+                          <tr v-for="x in reviewRows" :key="x.i" class="border-b border-rule align-top">
+                            <td class="py-1.5 pr-3 whitespace-nowrap"><span class="capitalize font-bold">{{ x.r.street }}</span> <span class="text-muted">· pot {{ money(x.r.pot) }}</span></td>
+                            <td class="py-1.5 pr-3">
+                              <b>{{ reviewAction(x.r, x.r.chosen) }}</b>
+                              <div v-if="x.r.played_as" class="text-xs text-muted">you made it {{ money(Number(x.r.played_as.split(" to ")[1])) }}; this is the closest size in the solve</div>
+                            </td>
+                            <td class="py-1.5 pr-3">
+                              <span v-for="(f, a) in x.r.freqs" :key="a" class="inline-block mr-3 whitespace-nowrap" :class="a === x.r.best ? 'font-bold' : ''">{{ reviewAction(x.r, a) }} {{ pct(f) }} <span class="text-muted font-normal">({{ money1(x.r.evs[a]) }})</span></span>
+                            </td>
+                            <td class="py-1.5 pr-3 text-right tabular-nums font-bold" :class="x.r.loss >= 0.05 * x.r.pot ? 'text-danger' : ''">{{ x.r.loss <= 0.005 * x.r.pot ? "–" : money1(x.r.loss) }}</td>
+                            <td class="py-1.5 pr-3">{{ reviewVerdict(x.r) }}</td>
+                            <td class="py-1.5 text-right"><button class="text-xs text-felt underline font-bold whitespace-nowrap" @click="showReviewRow(x.r)">Show</button></td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                    <p v-for="(n, i) in reviewSizeNotes" :key="'n' + i" class="hint fact mt-2">{{ n }}</p>
+                    <p v-if="!reviewRows.length && !review.stopped" class="text-sm mt-2">You had no decisions after the flop in this hand.</p>
+                    <p v-if="review.exact_from !== null" class="hint fact mt-2">The turn and river rows come from an exact solve of the turn card that was dealt.</p>
+                    <p v-if="review.stopped" class="text-sm mt-2"><b>The review stops {{ reviewRows.length ? "there" : "before your first decision" }}.</b> {{ review.stopped }}</p>
+                    <div v-if="review.needs_turn" class="mt-2">
+                      <button class="btn-quiet" :disabled="resolving || reviewBusy" @click="continueReview">{{ resolving || reviewBusy ? "Solving that turn…" : `Solve the ${cardLabel(review.needs_turn.card_text)} turn exactly and go on` }}</button>
+                      <span class="hint ml-2">Usually a minute or more.</span>
+                      <p v-if="resolving" class="hint fact mt-1.5" role="status">Step {{ progress[1] }} of up to {{ progress[2] }}, {{ elapsedText }} so far.</p>
+                      <p v-if="resolveError" class="text-sm font-bold text-danger mt-1" role="alert">{{ resolveError }}</p>
+                    </div>
+                    <p class="hint mt-2">Figures in brackets are what each action is worth with this exact hand. A mixed strategy means the actions are worth about the same, so "fine" covers anything the solve does a fair share of the time.</p>
+                  </template>
+                </div>
+              </div>
               <div v-show="sideTab === 'ranges'" class="space-y-3 mt-3">
             <div v-if="node.curves && node.curves.some((c) => c.length)" class="panel">
               <h3 class="font-bold">Who has the stronger range</h3>
@@ -632,7 +675,7 @@ const progressPct = computed(() => {
   const byIter = progress.value[2] ? progress.value[1] / progress.value[2] : 0;
   return Math.round(100 * Math.max(byAccuracy, byIter));
 });
-type Custom3 = { format: "cash" | "tourney"; names: string[]; ranges: string[]; hero: number; pot: number; stacks: number[]; board: number[]; rakePct: number; rakeCap: number; habitSeat: number; profile: string | null; sizingId: string; laterId: string; icm?: { payouts: number[]; others: number[] }; /** bets and raises left out of the tree (the simpler tree) */ removed?: string[]; /** the cards of a pasted hand, tracked on the result */ heroHand?: string };
+type Custom3 = { format: "cash" | "tourney"; names: string[]; ranges: string[]; hero: number; pot: number; stacks: number[]; board: number[]; rakePct: number; rakeCap: number; habitSeat: number; profile: string | null; sizingId: string; laterId: string; icm?: { payouts: number[]; others: number[] }; /** bets and raises left out of the tree (the simpler tree) */ removed?: string[]; /** the cards of a pasted hand, tracked on the result */ heroHand?: string; /** the pasted hand's play after the flop, in the setup's units, for the review */ line?: api.Review3Step[] };
 /** Size and time of a spot from the spot builder, without touching what is on this screen. */
 async function previewCustom(p: Custom3): Promise<{ text: string; problem: string; slow?: string }> {
   const sz = SIZINGS3.find((x) => x.id === p.sizingId) ?? SIZINGS3[0];
@@ -692,6 +735,7 @@ async function loadCustom(p: Custom3): Promise<{ ok: boolean; error: string }> {
   await solve();
   const ok = (step.value as string) === "results" && !error.value;
   if (ok && p.heroHand) await trackNamed(p.heroHand);
+  if (ok) await runReview();
   return { ok, error: error.value };
 }
 /** Shows a three-player solve kept in the library, without solving again. */
@@ -705,6 +749,7 @@ async function openSaved(e: api2.LibraryEntry): Promise<{ ok: boolean; error: st
     await showSolved(s, (e.meta.locks as api.ManualLock3[] | undefined) ?? []);
     saveState.value = "done";
     if (p.heroHand) await trackNamed(p.heroHand);
+    await runReview();
     return { ok: true, error: "" };
   } catch (x) { step.value = "setup"; return { ok: false, error: String((x as Error).message ?? x) }; }
 }
@@ -1054,9 +1099,55 @@ const onResize = () => { wideNow.value = window.innerWidth >= 1500; };
 onMounted(() => window.addEventListener("resize", onResize));
 onBeforeUnmount(() => window.removeEventListener("resize", onResize));
 const wide = computed(() => wideNow.value && !props.narrow);
-type SideTab = "overview" | "ranges";
+type SideTab = "overview" | "ranges" | "review";
 const sideTab = ref<SideTab>("overview");
-const sideTabs: { id: SideTab; label: string }[] = [{ id: "overview", label: "Overview" }, { id: "ranges", label: "Range details" }];
+const sideTabs = computed<{ id: SideTab; label: string }[]>(() => [
+  { id: "overview", label: "Overview" }, { id: "ranges", label: "Range details" },
+  ...(review.value || reviewError.value ? [{ id: "review" as SideTab, label: "Your hand, decision by decision" }] : []),
+]);
+
+// ---------- review of a pasted hand: each of the tracked player's decisions priced against the normal solve ----------
+const review = ref<api.Review3 | null>(null); const reviewError = ref(""); const reviewHand = ref("");
+const reviewRows = computed(() => (review.value?.rows ?? []).map((r, i) => ({ r, i })).filter((x) => x.r.hero));
+async function runReview() {
+  review.value = null; reviewError.value = "";
+  const p = lastPayload;
+  if (!p?.line?.length || !p.heroHand) return;
+  reviewHand.value = p.heroHand;
+  const steps = p.line.map((st) => (st.kind === "action" ? { ...st, to: Math.round(st.to * solvedScale.value * 100) / 100 } : st));
+  try { review.value = await sapi.mwReview("base", heroSolved.value, p.heroHand, steps); }
+  catch (e) { reviewError.value = String((e as Error).message ?? e).replace(/^"|"$/g, ""); }
+}
+watch(() => !!(review.value || reviewError.value), (on) => { sideTab.value = on ? "review" : sideTab.value === "review" ? "overview" : sideTab.value; });
+const reviewAction = (r: api.Review3Row, a: number) => actionText(r.actions[a]);
+const reviewVerdict = (r: api.Review3Row) => {
+  const share = r.freqs[r.chosen] ?? 0; const small = r.loss <= 0.005 * r.pot;
+  if (r.chosen === r.best || small) return share >= 0.05 ? "Fine: the solve does this too" : "Costs almost nothing, though the solve rarely does it";
+  return r.loss >= 0.05 * r.pot ? "A real mistake" : "A small mistake";
+};
+/** bets by the other players that the solve has no exact size for */
+const reviewSizeNotes = computed(() => (review.value?.rows ?? []).filter((r) => !r.hero && r.played_as).map((r) =>
+  `On the ${r.street}, ${players[r.player].name}'s ${r.played_as!.split(" to ")[0]} of ${money(Number(r.played_as!.split(" to ")[1]))} is read as ${reviewAction(r, r.chosen).toLowerCase()}, the closest size in the solve, so the figures after it are for that size.`));
+const reviewBusy = ref(false);
+const cardLabel = (c: string) => `${c[0] === "T" ? "10" : c[0]}${SUIT_SYMBOL[c[1]] ?? c[1]}`;
+/** Solves the hand's turn card exactly (it was not in the flop solve's sample) and runs the review again. */
+async function continueReview() {
+  const need = review.value?.needs_turn; if (!need || reviewBusy.value) return;
+  reviewBusy.value = true;
+  try {
+    if (which.value !== "base") await setWhich("base");
+    await goto(0);
+    for (const h of need.history) { const v = node.value; if (!v || v.kind !== "player") break; await play(h); }
+    await deal(need.card);
+    if (!resolveError.value) { await runReview(); sideTab.value = "review"; }
+  } finally { reviewBusy.value = false; }
+}
+/** Opens the result at one decision of the reviewed hand. */
+async function showReviewRow(r: api.Review3Row) {
+  if (which.value !== "base") await setWhich("base");
+  await goto(0);
+  for (const h of r.history) { const v = node.value; if (!v) break; if (v.kind === "player") await play(h); else await deal(h); }
+}
 const spotTitle = computed(() => {
   const v = node.value; if (!v) return "";
   const start = pot.value * solvedScale.value;

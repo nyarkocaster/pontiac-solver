@@ -33,5 +33,6 @@ Set `PONTIAC_FAKE_FREE_MB` before starting the server to pretend a given amount 
 | `ui29.py` | Three-player flop start with tournament stacks: a turn card from the sample, one outside it solved exactly, the result hidden behind another tab and brought back |
 | `ui30.py` | A pasted three-player hand: its cards are tracked on the result |
 | `ui31.py` | The finished-solve sound: the choice, that it is remembered, and each sound rendered off-line with its loudness printed |
+| `ui32.py` | Hand review on a three-player result: a pasted three-way hand priced decision by decision, then on through an exact turn solve (about 5 minutes on two cores) |
 | `cont.py` | Backend only: a continued solve against one solved straight through |
 | `simp.py` | Backend only: rare lines, the simpler tree, the cost of rounding |

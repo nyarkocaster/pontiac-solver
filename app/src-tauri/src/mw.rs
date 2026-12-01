@@ -33,6 +33,12 @@ pub fn mw_node(state: tauri::State<Slots3>, slot: Option<u32>, which: String, hi
     state.node_with_hand(slot, which == "locked", &history, ev, hand_player.unwrap_or(0), hand.as_deref().unwrap_or(""))
 }
 
+/// A played hand priced decision by decision against the solve in a slot.
+#[tauri::command(async)]
+pub fn mw_review(state: tauri::State<Slots3>, slot: Option<u32>, which: String, hero: usize, hand: String, steps: Vec<Review3Step>) -> Result<Review3, String> {
+    state.review(slot, which == "locked", hero, &hand, &steps)
+}
+
 /// The bets and raises the normal solve uses less than `threshold` of the time, over every card.
 #[tauri::command(async)]
 pub fn mw_rare(state: tauri::State<Slots3>, slot: Option<u32>, threshold: f64) -> Result<Vec<RareLine3>, String> {
