@@ -160,7 +160,12 @@
                 </table>
               </template>
             </template>
-            <details v-if="leaks.length" class="mt-2">
+            <p v-else-if="leaks.length && !leaksRunning" class="text-sm mt-3 rounded-lg border border-mine bg-mine-light px-3 py-2" role="status">
+              <b>None of the {{ leaks.length }} hand{{ leaks.length === 1 ? "" : "s" }} tried could be reviewed.</b>
+              <template v-if="leaks.some((h) => /over the limit|free memory|more than this computer/.test(h.note))"> Most were left out for the size of their solve: raise the size limit, tick "one bet size a street", or try more hands, since smaller pots come later in the list.</template>
+              The list below says why for each.
+            </p>
+            <details v-if="leaks.length" class="mt-2" :open="!leakSum?.hands && !leaksRunning">
               <summary class="cursor-pointer text-xs text-muted">Each hand ({{ leaks.length }})</summary>
               <ul class="mt-1 max-h-40 overflow-y-auto text-xs">
                 <li v-for="h in leaks" :key="h.no" class="border-t border-rule py-0.5 flex gap-2"><span class="tabular-nums w-12">#{{ h.no }}</span><span class="font-mono w-12">{{ h.cards }}</span>

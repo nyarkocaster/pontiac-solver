@@ -19,8 +19,8 @@ async def main():
             print("reading it as:", await who.input_value())
         box = pg.locator("[aria-label='Leak finder']")
         t = await pg.inner_text("body"); i = t.find("hands in this session"); print("session:", " ".join(t[max(0, i - 6):i + 260].split()))
-        await box.locator("select").first.select_option(COUNT)
-        if len(sys.argv) > 4: await box.locator("#leak-size").select_option(sys.argv[4])
+        await box.locator("#leak-count").fill(COUNT)
+        if len(sys.argv) > 4: await box.locator("#leak-size").fill(sys.argv[4])
         t0 = time.time()
         await box.locator("button", has_text="Start").or_(box.locator("button", has_text="Go on")).first.click()
         last = ""
@@ -33,6 +33,9 @@ async def main():
             if head != last: print(f"   {time.time()-t0:5.0f}s  {line}", flush=True); last = head
         print(f"finished after {time.time()-t0:.0f}s")
         print(" ".join((await box.locator("p.text-sm").first.inner_text()).split()))
+        if await box.locator("p[role=status]", has_text="None of the").count():
+            for li in await box.locator("details li").all_inner_texts(): print("   hand:", " ".join(li.split()))
+            print("errors:", errs[:3]); await b.close(); return
         for tb in await box.locator("table").all():
             for r in await tb.locator("tr").all(): print("   ", " | ".join(" ".join(c.split()) for c in await r.locator("th,td").all_inner_texts()))
             print("   --")

@@ -24,7 +24,7 @@ async def main():
         print("three-player result container", r)
         await pg.screenshot(path="/tmp/t_three.png")
         tiles = pg.locator("nav.action-bar button.tile")
-        acts = pg.locator("button", has_text="Check").first
+        acts = pg.locator("button.action-row:visible").first
         h0 = await pg.locator("h2.font-display:visible").first.inner_text()
         await acts.click(); await pg.wait_for_timeout(1000)
         h1 = await pg.locator("h2.font-display:visible").first.inner_text()

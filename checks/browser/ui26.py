@@ -28,6 +28,7 @@ async def main():
         await panel.get_by_role("button", name="Solve without them, in a new tab").click()
         await pg.wait_for_function("() => document.querySelectorAll('.tabstrip .rtab').length === 2", timeout=900000); await pg.wait_for_timeout(2500)
         print("tabs:", [t[:40] for t in await tabs()], "| slots:", slot())
+        await pg.locator("[role=tab]:visible", has_text="Simplify").first.click(); await pg.wait_for_timeout(300)
         panel = pg.locator("div.panel:visible", has=pg.get_by_role("heading", name="Make it simpler to play"))
         print("note on the simpler result:", " ".join((await panel.locator("p.fact").first.inner_text()).split()))
         await panel.locator("input[type=number]").first.fill("10"); await panel.get_by_role("button", name="Find them").click()

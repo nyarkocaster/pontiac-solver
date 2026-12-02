@@ -19,9 +19,11 @@ async def main():
             await pg.wait_for_function("(n) => document.querySelectorAll('.tabstrip .rtab').length > n || (n === 0 && [...document.querySelectorAll('nav.action-bar')].some(e => e.offsetParent !== null))", arg=n, timeout=600000); await pg.wait_for_timeout(2000)
         scroll = lambda: pg.evaluate("() => [...document.querySelectorAll('.bg-paper.h-full')].filter(e => e.offsetParent !== null).map(e => [e.scrollHeight <= e.clientHeight + 1, e.scrollWidth <= e.clientWidth + 1])")
         await solve("Raise, two callers", ["K♠", "7♥", "2♦", "9♣", "4♠"])
+        await pg.locator("[role=tab]:visible", has_text="Simplify").first.click(); await pg.wait_for_timeout(300)
         take = pg.locator("div.panel:visible", has_text="Takeaway").locator("textarea")
         first = await take.input_value(); print("takeaway at the start:", first)
         # the table is on from the start; hiding it shows the three boxes, showing it brings it back
+        await pg.locator("[role=tab]:visible", has_text="Overview").first.click(); await pg.wait_for_timeout(300)
         await pg.get_by_role("button", name="Hide the table").click(); await pg.wait_for_timeout(400)
         print("table hidden, boxes shown:", await pg.locator("text=Pot now").first.is_visible())
         await pg.get_by_role("button", name="Show the table").click(); await pg.wait_for_timeout(500)
@@ -31,6 +33,7 @@ async def main():
         # play the first action and write the takeaway for the new point
         await pg.locator("button.action-row:visible").first.click(); await pg.wait_for_timeout(1200)
         print("table after one action:", await pg.locator("[role=img][aria-label^='Table:']:visible").get_attribute("aria-label"))
+        await pg.locator("[role=tab]:visible", has_text="Simplify").first.click(); await pg.wait_for_timeout(300)
         await pg.get_by_role("button", name="Write it for this point").click(); await pg.wait_for_timeout(300)
         second = await take.input_value(); print("takeaway there:", second)
         await pg.get_by_role("button", name="Save to notebook").click(); await pg.wait_for_timeout(300)
@@ -43,6 +46,7 @@ async def main():
         for c in ["K♠", "7♥", "2♦", "9♣", "4♠"]: await pg.get_by_role("button", name=c, exact=True).click()
         await pg.wait_for_timeout(2000); await pg.get_by_role("button", name="Solve this spot").click()
         await pg.wait_for_selector("button:visible:has-text('Notebook')", timeout=300000); await pg.wait_for_timeout(2500)
+        await pg.locator("[role=tab]:visible", has_text="Simplify").first.click(); await pg.wait_for_timeout(300)
         print("two-player Notebook button:", " ".join((await pg.locator("button:visible", has_text="Notebook").first.inner_text()).split()))
         await pg.get_by_role("button", name="Save to notebook").first.click(); await pg.wait_for_timeout(300)
         await pg.locator("button:visible", has_text="Notebook").first.click(); await pg.wait_for_timeout(400)

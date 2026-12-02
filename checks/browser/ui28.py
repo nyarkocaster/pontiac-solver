@@ -87,6 +87,7 @@ async def main():
             await pg.get_by_role("button", name="Library").first.click(); await pg.wait_for_timeout(1200)
             await pg.get_by_role("button", name="Open", exact=True).first.click()
             await pg.wait_for_function("(n) => document.querySelectorAll('.tabstrip .rtab').length > n", arg=tabs, timeout=120000); await pg.wait_for_timeout(3000)
+            await pg.locator("[role=tab]:visible", has_text="Simplify").first.click(); await pg.wait_for_timeout(300)
             panel = pg.locator("div.panel:visible", has=pg.get_by_role("heading", name="Make it simpler to play"))
             print("   reopened, note:", " ".join((await panel.locator("p.fact").first.inner_text()).split())[:90])
             print("   reopened, actions at the start:", [" ".join(x.split()) for x in await pg.locator("button.action-row:visible").all_inner_texts()])
