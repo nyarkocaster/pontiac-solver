@@ -4,12 +4,13 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 #[tauri::command]
-pub fn mw_progress(prog: tauri::State<Arc<Progress3>>) -> (u8, u32, u32, f64) {
+pub fn mw_progress(prog: tauri::State<Arc<Progress3>>) -> (u8, u32, u32, f64, u32) {
     (
         prog.phase.load(Ordering::Relaxed),
         prog.iter.load(Ordering::Relaxed),
         prog.max_iter.load(Ordering::Relaxed),
         prog.gain_milli_pct.load(Ordering::Relaxed) as f64 / 1000.0,
+        prog.gain_iter.load(Ordering::Relaxed),
     )
 }
 

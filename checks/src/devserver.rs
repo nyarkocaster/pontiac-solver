@@ -33,7 +33,7 @@ fn handle(mut req: tiny_http::Request, slots: Arc<Slots>, prog: Arc<StudyProgres
     let slot = args["slot"].as_u64().map(|x| x as u32);
     let state = slots.get(slot);
     let result: Result<Value, String> = (|| match cmd.as_str() {
-        "mw_progress" => Ok(json!([mprog.phase.load(Ordering::Relaxed), mprog.iter.load(Ordering::Relaxed), mprog.max_iter.load(Ordering::Relaxed), mprog.gain_milli_pct.load(Ordering::Relaxed) as f64 / 1000.0])),
+        "mw_progress" => Ok(json!([mprog.phase.load(Ordering::Relaxed), mprog.iter.load(Ordering::Relaxed), mprog.max_iter.load(Ordering::Relaxed), mprog.gain_milli_pct.load(Ordering::Relaxed) as f64 / 1000.0, mprog.gain_iter.load(Ordering::Relaxed)])),
         "mw_cancel" => { mprog.cancel.store(true, Ordering::Relaxed); Ok(Value::Null) }
         "mw_estimate" => {
             let spec: mw::Spec3 = serde_json::from_value(args["spec"].clone()).map_err(|e| e.to_string())?;

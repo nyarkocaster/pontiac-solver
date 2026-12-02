@@ -205,7 +205,10 @@ pub fn solve(raw: &Value, players: &[String], save: Option<&str>) -> Result<Valu
             std::thread::sleep(std::time::Duration::from_millis(500));
             let now = (p2.phase.load(Ordering::Relaxed), p2.iter.load(Ordering::Relaxed));
             if now != last && now.1 % 10 == 0 && now.1 > 0 {
-                eprintln!("[{}] step {}: {:.2}% of the pot, {:.0}s", if now.0 == 2 { "locked" } else { "normal" }, now.1, p2.gain_milli_pct.load(Ordering::Relaxed) as f64 / 1000.0, t0.elapsed().as_secs_f64());
+                // the accuracy is measured at widening intervals, so say which step the figure belongs to when it is not this one
+                let (at, gap) = (p2.gain_iter.load(Ordering::Relaxed), p2.gain_milli_pct.load(Ordering::Relaxed) as f64 / 1000.0);
+                let when = if at == 0 { "not measured yet".to_string() } else if at == now.1 { format!("{gap:.2}% of the pot") } else { format!("{gap:.2}% of the pot when last measured, at step {at}") };
+                eprintln!("[{}] step {}: {when}, {:.0}s", if now.0 == 2 { "locked" } else { "normal" }, now.1, t0.elapsed().as_secs_f64());
                 last = now;
             }
         }

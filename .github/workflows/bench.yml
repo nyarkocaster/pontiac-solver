@@ -1,0 +1,42 @@
+name: bench
+# Builds the headless program for Windows twice, with the system's memory allocator and with mimalloc, times both on
+# this runner, and uploads both with the spots and a batch file so the same timing can be run on a real machine.
+on:
+  workflow_dispatch:
+jobs:
+  bench:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: cli
+      - name: Build both
+        working-directory: cli
+        shell: bash
+        run: |
+          mkdir -p ../bench-out
+          cargo build --release
+          cp target/release/pontiac.exe ../bench-out/pontiac-std.exe
+          cargo build --release --features fast-alloc
+          cp target/release/pontiac.exe ../bench-out/pontiac-mimalloc.exe
+      - name: Time them here
+        shell: bash
+        run: python checks/bench/bench.py --flop std=bench-out/pontiac-std.exe mimalloc=bench-out/pontiac-mimalloc.exe
+      - name: Pack for a real machine
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json
+          for name, counts in (("three_turn", (1, 2, 4, 8, 16)), ("two_flop", (1, 4, 8, 16)), ("three_flop", (8, 16))):
+              spot = json.load(open(f"checks/bench/{name}.json"))
+              for t in counts:
+                  spot["threads"] = t
+                  json.dump(spot, open(f"bench-out/{name}_t{t}.json", "w"))
+          PY
+          cp checks/bench/bench.bat bench-out/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pontiac-bench-windows
+          path: bench-out/*

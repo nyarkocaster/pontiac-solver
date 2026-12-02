@@ -1,0 +1,45 @@
+{
+ "players": [
+  "BB",
+  "BTN"
+ ],
+ "effective_stack_bb": 97,
+ "pot_bb": 6.5,
+ "board": "Ts7s2d",
+ "bet_tree": {
+  "flop": {
+   "bet": [
+    0.33,
+    0.75
+   ],
+   "raise": [
+    3.0
+   ]
+  },
+  "turn": {
+   "bet": [
+    0.66
+   ],
+   "raise": [
+    3.0
+   ]
+  },
+  "river": {
+   "bet": [
+    0.75
+   ],
+   "raise": [
+    3.0
+   ]
+  },
+  "allin_threshold": 0.67
+ },
+ "rake": 0,
+ "target_exploitability_pct": 1e-06,
+ "max_seconds": 3600,
+ "ranges": {
+  "BTN": "22+,A2s+,A9o+,K8s+,KJo+,Q9s+,QJo,J9s+,T8s+,97s+,87s,76s",
+  "BB": "AA:0.25,KK:0.5,QQ-22,AKs:0.5,AQs-A2s,AKo:0.5,AQo-A7o,KQs-K5s,KQo-K9o,QJs-Q7s,QJo-Q9o,JTs-J7s,JTo-J9o,T9s-T7s,T9o,98s-96s,98o,87s-85s,76s-74s,65s-63s,54s-53s,43s"
+ },
+ "max_iterations": 20
+}

@@ -108,7 +108,7 @@
                   <button class="text-felt underline" @click="api.mwCancel()">Stop early</button>
                 </div>
                 <div class="h-2 bg-paper rounded mt-1.5 overflow-hidden"><div class="h-full bg-felt transition-all" :style="{ width: progressPct + '%' }"></div></div>
-                <p class="hint fact mt-1.5">Step {{ progress[1] }} of up to {{ progress[2] }}, {{ elapsedText }} so far. Best single-player improvement left: {{ progress[3] >= 100 ? "..." : progress[3].toFixed(2) + "% of the pot" }}</p>
+                <p class="hint fact mt-1.5">Step {{ progress[1] }} of up to {{ progress[2] }}, {{ elapsedText }} so far. Best single-player improvement left: {{ progress[3] >= 100 ? "..." : progress[3].toFixed(2) + "% of the pot" }}<template v-if="progress[3] < 100 && progress[4] > 0 && progress[1] - progress[4] >= 5"> when last measured, at step {{ progress[4] }}</template></p>
               </div>
               <p v-if="resolveError" class="mt-2 text-sm font-bold text-danger">{{ resolveError }}</p>
               </template>
@@ -381,7 +381,7 @@
                 <b>{{ worstGain.toFixed(2) }}% of the pot</b> ({{ worstGain <= 0.15 ? "very close" : worstGain <= 0.5 ? "close enough to study" : "rough, solve longer" }}).
                 Solved in {{ (which === "base" ? summary.base_secs : summary.locked_secs).toFixed(0) }}s<template v-if="summary.cancelled">, stopped early</template>.
               </p>
-              <p v-if="furthering" class="mt-1.5 font-bold" role="status">Solving further: step {{ progress[1] }}<template v-if="progress[3] < 100">, {{ progress[3].toFixed(2) }}% of the pot left</template>. <button class="underline text-felt" @click="api.mwCancel()">Stop</button></p>
+              <p v-if="furthering" class="mt-1.5 font-bold" role="status">Solving further: step {{ progress[1] }}<template v-if="progress[3] < 100">, {{ progress[3].toFixed(2) }}% of the pot left<template v-if="progress[4] > 0 && progress[1] - progress[4] >= 5"> at step {{ progress[4] }}</template></template>. <button class="underline text-felt" @click="api.mwCancel()">Stop</button></p>
               <p v-else-if="summary.can_continue && !relocking" class="mt-1.5">
                 <button v-if="!furtherOpen" class="underline font-bold text-felt" title="Carry the normal solve on from where it stopped" @click="openFurther">Solve further</button>
                 <span v-else class="inline-flex flex-wrap items-center gap-1.5">Solve further, until no player can gain more than <input v-model.number="furtherPct" type="number" min="0.02" step="0.05" class="input !w-20 !py-0.5 text-sm" aria-label="Accuracy to reach, percent of the pot" @keyup.enter="solveFurther" />% of the pot <button class="btn-quiet !py-0.5" :disabled="!(furtherPct > 0)" @click="solveFurther">Go</button> <button class="underline text-xs" @click="furtherOpen = false">Cancel</button></span>
@@ -683,7 +683,7 @@ const timeText = computed(() => duration(estSecs.value));
 // ---------- solving ----------
 const solving = ref(false);
 const error = ref("");
-const progress = ref<[number, number, number, number]>([0, 0, 0, 100]);
+const progress = ref<[number, number, number, number, number]>([0, 0, 0, 100, 0]);
 const summary = ref<api.Summary3 | null>(null);
 const startLen = ref(5);
 const elapsed = ref(0);
@@ -794,7 +794,7 @@ defineExpose({ loadCustom, previewCustom, openSaved, saveNamed, reviewCustom });
 async function solve() {
   await refreshMemory();
   if (memoryProblem.value) return;
-  solving.value = true; error.value = ""; progress.value = [1, 0, spec.value.max_iter, 100];
+  solving.value = true; error.value = ""; progress.value = [1, 0, spec.value.max_iter, 100, 0];
   const began = Date.now(); elapsed.value = 0;
   const timer = window.setInterval(async () => { elapsed.value = Math.round((Date.now() - began) / 1000); try { progress.value = await api.mwProgress(); } catch { /* ignore */ } }, 400);
   try {
@@ -855,7 +855,7 @@ async function deal(card: number) {
   if (!v || v.kind !== "chance" || resolving.value || loading) return;
   resolveError.value = "";
   if (canExact.value && exactCard.value !== card && (exactMode.value || !dealable.value.has(card))) {
-    resolving.value = true; progress.value = [1, 0, 300, 100];
+    resolving.value = true; progress.value = [1, 0, 300, 100, 0];
     const began = Date.now(); elapsed.value = 0;
     const timer = window.setInterval(async () => { elapsed.value = Math.round((Date.now() - began) / 1000); try { progress.value = await api.mwProgress(); } catch { /* ignore */ } }, 400);
     try {
@@ -940,7 +940,7 @@ async function solveFurther() {
   if (furthering.value || !(furtherPct.value > 0) || !summary.value) return;
   const before = Math.max(0, ...summary.value.base_gain_pct); const hadLocked = summary.value.locked;
   if (furtherPct.value >= before) { furtherNote.value = `It is already at ${before.toFixed(2)}% of the pot. Ask for a smaller figure.`; furtherBad.value = false; return; }
-  furthering.value = true; furtherOpen.value = false; furtherNote.value = ""; furtherBad.value = false; progress.value = [1, summary.value.base_iters, summary.value.base_iters + 1, 100];
+  furthering.value = true; furtherOpen.value = false; furtherNote.value = ""; furtherBad.value = false; progress.value = [1, summary.value.base_iters, summary.value.base_iters + 1, 100, 0];
   const timer = window.setInterval(async () => { try { progress.value = await api.mwProgress(); } catch { /* keep the last reading */ } }, 400);
   try {
     const s = await sapi.mwContinue(furtherPct.value, 4000);
@@ -1009,7 +1009,7 @@ async function chartPicture(how: "copy" | "save") {
 }
 async function relockNow() {
   roundedAt.value = 0;
-  relocking.value = true; lockError.value = ""; progress.value = [2, 0, spec.value.max_iter, 100];
+  relocking.value = true; lockError.value = ""; progress.value = [2, 0, spec.value.max_iter, 100, 0];
   const timer = window.setInterval(async () => { try { progress.value = await api.mwProgress(); } catch { /* ignore */ } }, 400);
   try {
     lockNote.value = "";

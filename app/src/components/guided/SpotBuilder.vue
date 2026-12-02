@@ -1099,20 +1099,23 @@ const stopEarly = () => (solving.value === "two" ? studyCancel() : mwCancel());
 const stopping = ref(false);
 function stopNow() { stopping.value = true; void stopEarly(); }
 let first = { step: 0, gap: 0 }; let last = { step: 0, gap: 0 }; const solvePct = ref(0);
+const gapAt = ref(0); // three players: the step at which the gap on show was measured (it is measured at widening intervals)
 const targetGap = computed(() => (solving.value === "two" ? accuracyPct.value : 0));
 const stageText = computed(() => {
   const [, step, , gap] = progress.value;
   if (stopping.value) return "Finishing the step under way, then opening what there is.";
   if (step === 0) return "Building the tree of every line and setting up the ranges…";
   if (gap >= 100) return `Step ${step}. Measuring how close to balanced play it is…`;
-  return `Step ${step}. Within ${gap.toFixed(2)}% of the pot of balanced play${targetGap.value ? `; it stops at ${targetGap.value}%` : ""}.`;
+  const stale = gapAt.value > 0 && step - gapAt.value >= 5;
+  return `Step ${step}. Within ${gap.toFixed(2)}% of the pot of balanced play${stale ? ` when last measured, at step ${gapAt.value}` : ""}${targetGap.value ? `; it stops at ${targetGap.value}%` : ""}.`;
 });
 watch(() => [solving.value, progress.value, elapsed.value] as const, ([on, g]) => {
   if (!on) { first = { step: 0, gap: 0 }; last = { step: 0, gap: 0 }; solvePct.value = 0; stopping.value = false; report("builder", null); return; }
   if (g[1] === 0 || g[1] < first.step) { first = { step: 0, gap: 0 }; last = { step: 0, gap: 0 }; solvePct.value = 0; } // a new solve, or the second of two
   const read = g[1] > 0 && g[3] !== 100; // 100 stands for "no reading yet"
-  if (!first.gap && read) first = { step: g[1], gap: g[3] };
-  if (read && g[3] !== last.gap) last = { step: g[1], gap: g[3] }; // the reading is taken every few steps and stands until the next
+  const readAt = gapAt.value > 0 ? gapAt.value : g[1];
+  if (!first.gap && read) first = { step: readAt, gap: g[3] };
+  if (read && g[3] !== last.gap) last = { step: readAt, gap: g[3] }; // the reading is taken every few steps and stands until the next
   solvePct.value = Math.max(solvePct.value, solvePercent(first, last, g[1], targetGap.value, g[2]));
   const what = leaksRunning.value ? `Leak finder, hand ${leakAt.value} of ${leakGoal.value}` : queueRunning.value ? "Queue" : "Solving";
   report("builder", { label: what, pct: solvePct.value, clock: elapsedText.value, detail: stageText.value, view: "builder" });
@@ -1126,7 +1129,7 @@ async function solveNow(saveAs?: string): Promise<{ ok: boolean; error: string }
   const began = Date.now(); elapsed.value = 0;
   const timer = window.setInterval(async () => {
     elapsed.value = Math.round((Date.now() - began) / 1000);
-    try { const g = kind === "two" ? await studyProgress() : await mwProgress(); progress.value = [g[0], g[1], g[2] || 1, g[3] > 1e5 || g[1] === 0 ? 100 : g[3]]; } catch { /* keep the last reading */ }
+    try { const g = kind === "two" ? await studyProgress() : await mwProgress(); gapAt.value = kind === "three" ? (g as number[])[4] ?? 0 : 0; progress.value = [g[0], g[1], g[2] || 1, g[3] > 1e5 || g[1] === 0 ? 100 : g[3]]; } catch { /* keep the last reading */ }
   }, 400);
   let out = { ok: false, error: "" };
   try {
@@ -1235,7 +1238,7 @@ async function runLeaks() {
       const began = Date.now(); elapsed.value = 0;
       const timer = window.setInterval(async () => {
         elapsed.value = Math.round((Date.now() - began) / 1000);
-        try { const g = kind === "two" ? await studyProgress() : await mwProgress(); progress.value = [g[0], g[1], g[2] || 1, g[3] > 1e5 || g[1] === 0 ? 100 : g[3]]; } catch { /* keep the last reading */ }
+        try { const g = kind === "two" ? await studyProgress() : await mwProgress(); gapAt.value = kind === "three" ? (g as number[])[4] ?? 0 : 0; progress.value = [g[0], g[1], g[2] || 1, g[3] > 1e5 || g[1] === 0 ? 100 : g[3]]; } catch { /* keep the last reading */ }
       }, 400);
       let out: ReviewOutcome;
       try { out = p.two ? await props.review2(p.two) : await props.review3(p.three!); }

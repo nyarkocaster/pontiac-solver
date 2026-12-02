@@ -52,7 +52,8 @@ export interface NodeView3 {
 }
 
 export const mwSolve = (spec: Spec3) => call<Summary3>("mw_solve", { spec });
-export const mwProgress = () => call<[number, number, number, number]>("mw_progress");
+/** phase, step, most steps, gap to balanced play in % of the pot, and the step at which that gap was measured */
+export const mwProgress = () => call<[number, number, number, number, number]>("mw_progress");
 export const mwCancel = () => call<void>("mw_cancel");
 export interface Estimate3 { nodes: number; memory_mb: number; combos: number[]; secs_per_iter: number; turn: boolean; start: number }
 export const mwEstimate = (spec: Spec3) => call<Estimate3>("mw_estimate", { spec });

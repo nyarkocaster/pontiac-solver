@@ -12,6 +12,12 @@ use std::time::Instant;
 use plib::Solved;
 use study_core::{collect_locks, Leak};
 
+// Every visit to a point in the tree asks for a few short-lived blocks of memory. With many threads the system's own
+// allocator can become the queue they all wait in (Windows' most of all); this one keeps a pool per thread.
+#[cfg(feature = "fast-alloc")]
+#[global_allocator]
+static ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Chips per big blind inside the engine (it works in whole chips).
 pub const CHIPS: f64 = 100.0;

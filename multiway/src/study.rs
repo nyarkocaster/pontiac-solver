@@ -16,6 +16,9 @@ pub struct Progress3 {
     pub iter: AtomicU32,
     pub max_iter: AtomicU32,
     pub gain_milli_pct: AtomicU32,
+    /// the step at which `gain_milli_pct` was measured: the measurement costs several steps, so it is taken
+    /// at widening intervals and stands until the next one
+    pub gain_iter: AtomicU32,
     pub cancel: AtomicBool,
 }
 
@@ -343,12 +346,18 @@ pub fn estimate(spec: &Spec3) -> Result<Estimate3, String> {
     Ok(Estimate3 {
         nodes: g.nodes.len(), memory_mb: g.memory_bytes() as f64 * solves / 1e6 + 10.0,
         combos: [g.hands[0].len(), g.hands[1].len(), g.hands[2].len()],
-        secs_per_iter: (g.work_units() * SECS_PER_WORK_UNIT + g.nodes.len() as f64 * SECS_PER_NODE) / (threads * 0.8).max(1.0), turn: g.start_len() < 5, start: g.start_len(),
+        secs_per_iter: (g.work_units() * SECS_PER_WORK_UNIT + g.nodes.len() as f64 * SECS_PER_NODE) / speedup(threads), turn: g.start_len() < 5, start: g.start_len(),
     })
 }
 
-/// Measured on a mid-range laptop core: seconds per million (showdown x hand) evaluations per step.
-const SECS_PER_WORK_UNIT: f64 = 0.028;
+/// Seconds per million (showdown x hand) evaluations per step on one core, with the accuracy measurements a solve
+/// makes along the way counted in. Measured again on 2026-12-02 against whole solves: a 100 bb three-player turn took
+/// 2.3 s a step on one cloud core and 1.27 s on two; the same turn took 0.30 s and a flop 5.4 s a step on a 16-thread
+/// laptop. The earlier figure (0.028) was 2.4 times too low and assumed every thread added 0.8 of a core.
+const SECS_PER_WORK_UNIT: f64 = 0.055;
+/// How many times faster `threads` threads are than one. Each thread adds less than the last (two give 1.75, sixteen
+/// give 5.2): the cards dealt set how much can run side by side, and half of a laptop's threads share a core.
+fn speedup(threads: f64) -> f64 { let t = threads.max(1.0); t / (1.0 + 0.14 * (t - 1.0)) }
 /// Fixed cost of visiting a tree node three times per step.
 const SECS_PER_NODE: f64 = 1.0e-6;
 
@@ -366,7 +375,7 @@ fn run_from(game: &Game, spec: &Spec3, prog: &Progress3, start: u32) -> (u32, [f
     let max_iter = spec.max_iter.max(start + 20);
     prog.iter.store(start, Ordering::Relaxed);
     prog.max_iter.store(max_iter, Ordering::Relaxed);
-    prog.gain_milli_pct.store(100_000, Ordering::Relaxed);
+    prog.gain_milli_pct.store(100_000, Ordering::Relaxed); prog.gain_iter.store(0, Ordering::Relaxed);
     let started = Instant::now();
     let every = if game.start_len() == 3 { 20 } else { 10 };
     // A step on a big spot can take a long time, so a watcher stops one part-way when the time
@@ -400,7 +409,7 @@ fn run_steps(game: &Game, spec: &Spec3, prog: &Progress3, start: u32, max_iter: 
         if t >= next_check || t >= max_iter || cancelled {
             let (ev, g) = gains(game);
             let worst = g.iter().cloned().fold(0.0, f64::max);
-            prog.gain_milli_pct.store((worst * 1000.0).clamp(0.0, 1e9) as u32, Ordering::Relaxed);
+            prog.gain_milli_pct.store((worst * 1000.0).clamp(0.0, 1e9) as u32, Ordering::Relaxed); prog.gain_iter.store(t, Ordering::Relaxed);
             if (worst <= spec.accuracy_pct && t >= 20) || t >= max_iter || cancelled { return (t, ev, g, cancelled); }
             // The check costs several steps' worth of time, so the next one is placed where the
             // target should be reached if the gap keeps closing at the pace seen so far (never
