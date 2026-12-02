@@ -27,7 +27,7 @@
           <circle v-for="l in lines" :key="'c' + l.i" :cx="x(hover)" :cy="y(at(l, hover))" r="4" :fill="l.color" stroke="rgb(var(--surface))" stroke-width="2" />
         </g>
       </svg>
-      <div v-if="hover !== null" class="tip" :style="{ left: Math.min(72, Math.max(2, hover * 100 - 8)) + '%' }">
+      <div v-if="hover !== null" class="tip" :style="hover < 0.5 ? { left: Math.max(2, hover * 100 + 4) + '%' } : { right: Math.max(2, (1 - hover) * 100 + 4) + '%' }">
         <div class="text-muted">{{ hover < 0.005 ? "The very best hand" : `${Math.round(hover * 100)}% of the way down the range` }}</div>
         <div v-for="l in lines" :key="l.i" class="flex items-center gap-1.5">
           <span class="inline-block w-3 h-[3px] rounded" :style="{ background: l.color }"></span>

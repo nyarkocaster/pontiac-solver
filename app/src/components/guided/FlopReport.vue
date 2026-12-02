@@ -5,7 +5,7 @@
       <div class="seg" role="group" aria-label="How many flops">
         <button v-for="n in [8, 24, 49, 95]" :key="n" :class="count === n ? 'seg-on' : ''" :disabled="busy" @click="count = n">{{ n }} flops</button>
       </div>
-      <label class="flex items-center gap-1 text-sm" :title="`Any number from 1 to ${MOST}. The four buttons are sizes that keep the kinds of flop in proportion; time grows in step with the number.`">or <input v-model.number="typed" type="number" min="1" :max="MOST" class="input !py-1 !w-20 text-right" :disabled="busy" aria-label="How many flops, any number" /></label>
+      <label class="flex items-center gap-1 text-sm" :title="`Any number from 1 to ${MOST}. The four buttons are sizes that keep the kinds of flop in proportion; time grows in step with the number.`">or <input v-model.number="typed" type="number" min="1" :max="MOST" class="input !py-1 !px-2 !w-24" :disabled="busy" aria-label="How many flops, any number" /></label>
       <button v-if="!busy" class="btn-quiet" :disabled="disabled" @click="run">{{ rows.length ? "Run again" : "Run the flop report" }}</button>
       <button v-else class="btn-quiet" @click="stop">Stop and keep these</button>
       <button v-if="rows.length && !busy" class="text-xs text-felt font-bold underline" @click="download">Download as a spreadsheet file</button>

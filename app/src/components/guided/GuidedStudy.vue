@@ -341,6 +341,7 @@
             {{ manualLocks.length ? "if they really play the way you locked." : "if the habit is as strong as you set it." }} Real players are less consistent, so trust the direction of each
             change more than its size.
           </p>
+          <EvCompare v-if="summary.locked && !summary.turn_lock" class="mt-2" :names="[built.oopName, built.ipName]" :before="summary.base_ev" :after="summary.locked_ev" :fmt="fmt" :mark="heroIdx" :after-label="roundedAt ? 'Simplified' : manualLocks.length ? 'With the locks' : 'Against the habit'" />
                 </div>
                 <p v-if="pickedText" class="text-sm text-muted">{{ pickedText }}</p>
             <section class="panel border-mine">
@@ -422,7 +423,7 @@
               <h4 class="font-bold text-sm mt-3">Fewer sizes</h4>
               <div class="flex flex-wrap items-center gap-2 mt-1 text-sm">
                 <span>Find bets and raises used under</span>
-                <span class="inline-flex items-center gap-1"><input v-model.number="rarePct" type="number" min="1" max="95" step="1" class="input !py-1 !w-16 text-right" aria-label="How rarely a bet or raise is used before it is listed, in percent" list="rare-usual" />%</span><datalist id="rare-usual"><option value="2"></option><option value="3"></option><option value="5"></option><option value="10"></option><option value="25"></option></datalist>
+                <span class="inline-flex items-center gap-1"><input v-model.number="rarePct" type="number" min="1" max="95" step="1" class="input !py-1 !px-2 !w-20" aria-label="How rarely a bet or raise is used before it is listed, in percent" list="rare-usual" />%</span><datalist id="rare-usual"><option value="2"></option><option value="3"></option><option value="5"></option><option value="10"></option><option value="25"></option></datalist>
                 <span>of the time</span>
                 <button class="btn-quiet" :disabled="rareBusy" @click="findRare">{{ rareBusy ? "Counting…" : "Find them" }}</button>
               </div>
@@ -447,7 +448,7 @@
               <h4 class="font-bold text-sm mt-4">Less mixing</h4>
               <div class="flex flex-wrap items-center gap-2 mt-1 text-sm">
                 <span>With each of my hands dropping actions it takes under</span>
-                <span class="inline-flex items-center gap-1"><input v-model.number="roundPct" type="number" min="1" max="50" step="1" class="input !py-1 !w-16 text-right" aria-label="How rarely a hand takes an action before the action is dropped, in percent" list="round-usual" />% of the time</span><datalist id="round-usual"><option value="10"></option><option value="25"></option><option value="50"></option></datalist>
+                <span class="inline-flex items-center gap-1"><input v-model.number="roundPct" type="number" min="1" max="50" step="1" class="input !py-1 !px-2 !w-20" aria-label="How rarely a hand takes an action before the action is dropped, in percent" list="round-usual" />% of the time</span><datalist id="round-usual"><option value="10"></option><option value="25"></option><option value="50"></option></datalist>
                 <button class="btn-quiet" :disabled="relocking || furthering" @click="costOfRounding">{{ relocking && roundRunning ? `Solving… ${iter} of ${maxIter}` : "Solve it and show the cost" }}</button>
               </div>
               <div v-if="roundCost" class="mt-2 rounded-lg border border-felt bg-felt-light p-3 text-sm" role="status">
@@ -545,6 +546,7 @@
 
 <script setup lang="ts">
 import { lingering, reportWhile } from "../../guided/activity";
+import EvCompare from "./EvCompare.vue";
 import { computed, nextTick, reactive, ref, watch, onMounted, onBeforeUnmount } from "vue";
 import HandGrid from "./HandGrid.vue";
 import RangeSlider from "./RangeSlider.vue";
@@ -1080,7 +1082,7 @@ const progressPct = computed(() => {
 });
 const elapsedText = computed(() => secs((now.value - startedAt.value) / 1000));
 // a node lock or "solve further" on this result shows in the menu bar too, on every page
-if (props.slot) reportWhile(`result-${props.slot}`, () => (relocking.value ? "Node lock" : furthering.value ? "Solving further" : ""), () => progressPct.value, () => (relocking.value ? "Solving again with the locked decisions." : "Taking this solve closer to balanced play."));
+if (props.slot) reportWhile(`result-${props.slot}`, () => (relocking.value ? "Node lock" : furthering.value ? "Solving further" : simplerBusy.value ? "Simpler tree" : ""), () => progressPct.value, () => (relocking.value ? "Solving again with the locked decisions." : furthering.value ? "Taking this solve closer to balanced play." : "Solving the spot again without the rarely used bets, in a new tab."));
 const etaText = computed(() => {
   const t = (now.value - phaseStartedAt.value) / 1000;
   if (iter.value < 10 || t < 3) return "Estimating time…";
@@ -1229,8 +1231,8 @@ async function jumpTo(h: number[]) {
 type SideTab = "overview" | "ranges" | "hands" | "tools" | "review";
 const sideTab = ref<SideTab>("overview");
 const sideTabs = computed<{ id: SideTab; label: string }[]>(() => [
-  { id: "overview", label: "Overview" }, { id: "ranges", label: "Range details" }, { id: "hands", label: "Every hand" }, { id: "tools", label: "Simplify and notes" },
-  ...(review.value || reviewError.value ? [{ id: "review" as SideTab, label: "Your hand, decision by decision" }] : []),
+  { id: "overview", label: "Overview" }, { id: "ranges", label: "Range details" }, { id: "hands", label: "Every hand" }, { id: "tools", label: "Simplify & notes" },
+  ...(review.value || reviewError.value ? [{ id: "review" as SideTab, label: "Hand review" }] : []),
 ]);
 watch(() => !!(review.value || reviewError.value), (on) => { sideTab.value = on ? "review" : sideTab.value === "review" ? "overview" : sideTab.value; });
 // keyboard movement through the line (results page only, and never while typing in a field)
@@ -1518,8 +1520,8 @@ const saveTakeaway = () => {
 .res-right-2 { display: grid; grid-template-columns: 440px minmax(0, 1fr); overflow: hidden; padding-right: 0; }
 .res-right-2 > .res-col { overflow-y: auto; height: 100%; padding-right: 0.25rem; }
 .chip { @apply inline-flex items-center px-2 py-0.5 rounded-full border border-rule bg-surface font-bold hover:border-felt; }
-.tabs { @apply sticky top-0 z-10 flex flex-wrap gap-1 bg-paper pb-1 border-b border-rule; }
-.tabs > button { @apply px-3 py-1.5 rounded-t-lg text-sm font-bold text-muted border border-transparent hover:text-ink; }
+.tabs { @apply sticky top-0 z-10 flex gap-1 bg-paper pb-1 border-b border-rule overflow-x-auto; }
+.tabs > button { @apply shrink-0 whitespace-nowrap px-3 py-1.5 rounded-t-lg text-sm font-bold text-muted border border-transparent hover:text-ink; }
 .tabs > .tab-on { @apply text-ink bg-surface border-rule border-b-transparent; }
 .action-row { @apply w-full flex items-center gap-3 rounded-lg border border-rule px-3 py-1.5 hover:border-felt hover:bg-felt-light/40 transition-colors; }
 .action-row.action-row-kbd { @apply border-felt ring-2 ring-felt/40; }

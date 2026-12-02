@@ -9,13 +9,17 @@
           <span class="chrome-text text-lg font-display font-extrabold tracking-tight">Pontiac Solver</span>
           <span class="pl-2 font-semibold text-gray-400">beta</span>
         </div>
+        <!-- the slot is always there, so the page buttons do not move when a solve starts -->
+        <div class="solve-slot">
+          <button v-if="activity.solve" class="solve-pill" :title="`${activity.solve.label}. ${activity.solve.detail} Click to see it.`" @click="store.navView = activity.solve.view ?? 'builder'">
+            <span class="thinking" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span class="hidden 2xl:inline truncate">{{ activity.solve.label }}</span>
+            <span class="tabular-nums opacity-90 ml-auto">{{ Math.round(activity.solve.pct) }}%<span class="hidden xl:inline"> · {{ activity.solve.clock }}</span></span>
+          </button>
+        </div>
       </div>
 
       <div class="flex justify-end h-full items-center order-3">
-        <button v-if="activity.solve" class="solve-pill" :title="activity.solve.detail + ' Click to see it.'" @click="store.navView = activity.solve.view ?? 'builder'">
-          <span class="thinking" aria-hidden="true"><i></i><i></i><i></i></span>
-          <span class="hidden 2xl:inline">{{ activity.solve.label }}</span><span class="tabular-nums opacity-80">{{ Math.round(activity.solve.pct) }}% · {{ activity.solve.clock }}</span>
-        </button>
         <button class="flex px-3 h-full items-center text-sm font-semibold transition-colors hover:bg-white/10" :class="store.proMode ? 'text-white' : 'text-gray-400'" :aria-pressed="store.proMode" :title="store.proMode ? 'Pro mode is on: explanations are hidden and panels are packed tighter. Click to bring the explanations back.' : 'Pro mode: hide the explanations and pack the panels tighter'" @click="togglePro">
           Pro<span class="ml-1.5 inline-block w-7 h-3.5 rounded-full relative transition-colors" :class="store.proMode ? 'bg-felt' : 'bg-white/20'"><span class="absolute top-0.5 w-2.5 h-2.5 rounded-full bg-white transition-all" :class="store.proMode ? 'left-4' : 'left-0.5'"></span></span>
         </button>
@@ -108,6 +112,8 @@ watch(() => activity.busy || !!activity.solve, (on) => document.documentElement.
 </script>
 
 <style scoped>
-.solve-pill { @apply flex items-center gap-2 mr-2 px-3 h-7 rounded-full text-sm font-semibold text-white bg-white/10 border border-white/20 hover:bg-white/20 whitespace-nowrap; }
+/* a fixed width at each window size: the figures change inside it and nothing around it moves */
+.solve-slot { @apply w-[5.25rem] xl:w-[9.5rem] 2xl:w-[17rem] shrink-0; }
+.solve-pill { @apply flex items-center gap-2 px-2.5 h-7 w-full rounded-full text-sm font-semibold text-white bg-white/10 border border-white/20 hover:bg-white/20 whitespace-nowrap overflow-hidden; }
 .nav-on { background: linear-gradient(180deg, rgb(var(--felt-hi)), rgb(var(--felt-dark))); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.2); }
 </style>

@@ -200,7 +200,7 @@
                     </ul>
                   </div>
                   <div v-if="manualLocks.length || lockStale || hadHabit" class="mt-3">
-                    <button v-if="lockStale || !summary.locked" class="btn-solve !w-auto px-5 !py-2" :disabled="relocking || (!activeLocks.length && !useHabit)" @click="relockNow">{{ relocking ? `Solving again… step ${progress[1]} of up to ${progress[2]}` : activeLocks.length ? `Solve again with ${activeLocks.length} lock${activeLocks.length === 1 ? "" : "s"}${useHabit ? " and the habit" : ""}` : useHabit ? "Solve again with the habit only" : "Solve again" }}</button>
+                    <button v-if="lockStale || !summary.locked" class="btn-solve !w-auto px-5 !py-2 whitespace-nowrap" :title="relocking ? `Step ${progress[1]} of up to ${progress[2]}` : ''" :disabled="relocking || (!activeLocks.length && !useHabit)" @click="relockNow">{{ relocking ? `Solving… step ${progress[1]}` : activeLocks.length ? `Solve again with ${activeLocks.length} lock${activeLocks.length === 1 ? "" : "s"}${useHabit ? " and the habit" : ""}` : useHabit ? "Solve again with the habit only" : "Solve again" }}</button>
                     <button v-if="relocking" class="ml-2 text-xs underline" @click="api.mwCancel()">Stop</button>
                     <p v-if="lockStale && !relocking" class="hint fact mt-1">The locks changed since the last solve. Solve again to see their effect.</p>
                     <p v-if="lockError" class="text-sm font-bold text-danger mt-1">{{ lockError }}</p>
@@ -336,7 +336,7 @@
               <p v-if="removedLines.length" class="hint fact mt-1">This result is already solved without {{ removedLines.length }} rarely used {{ removedLines.length === 1 ? "bet or raise" : "bets and raises" }}. Anything found now is dropped as well.</p>
               <div class="flex flex-wrap items-center gap-2 mt-1">
                 <span>Find bets and raises used under</span>
-                <span class="inline-flex items-center gap-1"><input v-model.number="rarePct" type="number" min="1" max="95" step="1" class="input !py-1 !w-16 text-right" aria-label="How rarely a bet or raise is used before it is listed, in percent" list="rare-usual" />%</span><datalist id="rare-usual"><option value="2"></option><option value="3"></option><option value="5"></option><option value="10"></option><option value="25"></option></datalist>
+                <span class="inline-flex items-center gap-1"><input v-model.number="rarePct" type="number" min="1" max="95" step="1" class="input !py-1 !px-2 !w-20" aria-label="How rarely a bet or raise is used before it is listed, in percent" list="rare-usual" />%</span><datalist id="rare-usual"><option value="2"></option><option value="3"></option><option value="5"></option><option value="10"></option><option value="25"></option></datalist>
                 <span>of the time</span>
                 <button class="btn-quiet" :disabled="rareBusy" @click="findRare">{{ rareBusy ? "Counting…" : "Find them" }}</button>
               </div>
@@ -362,7 +362,7 @@
               <h4 class="font-bold mt-4">Less mixing</h4>
               <div class="flex flex-wrap items-center gap-2 mt-1">
                 <span>With each of {{ players[heroSolved].name === "You" || players[heroSolved].name.startsWith("You ") ? "my" : players[heroSolved].name + "'s" }} hands dropping actions it takes under</span>
-                <span class="inline-flex items-center gap-1"><input v-model.number="roundPct" type="number" min="1" max="50" step="1" class="input !py-1 !w-16 text-right" aria-label="How rarely a hand takes an action before the action is dropped, in percent" list="round-usual" />% of the time</span><datalist id="round-usual"><option value="10"></option><option value="25"></option><option value="50"></option></datalist>
+                <span class="inline-flex items-center gap-1"><input v-model.number="roundPct" type="number" min="1" max="50" step="1" class="input !py-1 !px-2 !w-20" aria-label="How rarely a hand takes an action before the action is dropped, in percent" list="round-usual" />% of the time</span><datalist id="round-usual"><option value="10"></option><option value="25"></option><option value="50"></option></datalist>
                 <button class="btn-quiet" :disabled="relocking || furthering" @click="costOfRounding">{{ relocking && roundRunning ? `Solving… step ${progress[1]}` : "Solve it and show the cost" }}</button>
               </div>
               <div v-if="roundCost" class="mt-2 rounded-lg border border-felt bg-felt-light p-3 text-sm" role="status">
@@ -394,9 +394,8 @@
                 With three players there can be more than one sound solution, and two opponents' choices can help or hurt
                 the third. Treat exact percentages as a guide, and look for the patterns.
               </p>
-              <p v-if="summary.locked" class="mt-2">
-                Average result with normal play: {{ evLine(summary.base_ev) }}.<br />
-                {{ roundedAt ? "With your play simplified" : manualLocks.length ? "With the locks" : "Against the habit" }}: {{ evLine(summary.locked_ev) }}.
+              <EvCompare v-if="summary.locked && summary.locked_ev" class="mt-3" :names="players.map((x) => x.name)" :before="summary.base_ev" :after="summary.locked_ev" :fmt="money1" :mark="heroSolved" :after-label="roundedAt ? 'Simplified' : manualLocks.length ? 'With the locks' : 'Against the habit'" />
+              <p v-if="summary.locked && roundedAt" class="mt-2">
                 <template v-if="roundedAt">Your hands dropped the actions they take less than {{ Math.round(roundedAt * 100) }}% of the time, and both others were solved again against that: it costs you <b>{{ money1(Math.max(0, summary.base_ev[heroSolved] - summary.locked_ev[heroSolved])) }}</b> a hand at most, the worst case against opponents who know exactly how you simplified.</template>
               </p>
             </div>
@@ -476,6 +475,7 @@
 
 <script setup lang="ts">
 import { lingering, reportWhile } from "../../guided/activity";
+import EvCompare from "./EvCompare.vue";
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import * as api from "../../guided/api3";
 import { studyRangeGrid } from "../../guided/api";
@@ -935,8 +935,6 @@ const removeAllLocks = () => { manualLocks.value = []; return locksChanged(); };
 const toggleLock = (i: number) => { manualLocks.value = manualLocks.value.map((l, j) => (j === i ? { ...l, off: !l.off } : l)); return locksChanged(); };
 // ---- carry the normal solve on; price a simpler way of playing; copy the range or the chart
 const furthering = ref(false); const furtherOpen = ref(false); const furtherPct = ref(0.25); const furtherNote = ref(""); const furtherBad = ref(false);
-if (props.slot) reportWhile(`result-${props.slot}`, () => (resolving.value ? "Exact turn" : relocking.value ? "Node lock" : furthering.value ? "Solving further" : ""), () => progressPct.value,
-  () => (resolving.value ? "Solving this turn card exactly." : relocking.value ? "Solving again with the locked decisions." : "Taking this solve closer to balanced play."));
 function openFurther() { const now = Math.max(0, ...(summary.value?.base_gain_pct ?? [0.5])); furtherPct.value = Math.max(0.02, Math.round((now / 2) * 100) / 100); furtherNote.value = ""; furtherOpen.value = true; }
 async function solveFurther() {
   if (furthering.value || !(furtherPct.value > 0) || !summary.value) return;
@@ -1139,8 +1137,8 @@ const wide = computed(() => wideNow.value && !props.narrow);
 type SideTab = "overview" | "ranges" | "tools" | "review";
 const sideTab = ref<SideTab>("overview");
 const sideTabs = computed<{ id: SideTab; label: string }[]>(() => [
-  { id: "overview", label: "Overview" }, { id: "ranges", label: "Range details" }, { id: "tools", label: "Simplify, quality and notes" },
-  ...(review.value || reviewError.value ? [{ id: "review" as SideTab, label: "Your hand, decision by decision" }] : []),
+  { id: "overview", label: "Overview" }, { id: "ranges", label: "Range details" }, { id: "tools", label: "Simplify & notes" },
+  ...(review.value || reviewError.value ? [{ id: "review" as SideTab, label: "Hand review" }] : []),
 ]);
 
 // ---------- review of a pasted hand: each of the tracked player's decisions priced against the normal solve ----------
@@ -1233,6 +1231,8 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
 
 // ---------- fewer sizes: the rarely used bets and raises, and the same spot solved without them in a new tab ----------
 const rarePct = ref(3); const rareAt = computed(() => Math.max(1, Math.min(95, Number(rarePct.value) || 3)) / 100); const rare = ref<api.RareLine3[] | null>(null); const rareBusy = ref(false); const rareError = ref(""); const simplerBusy = ref("");
+if (props.slot) reportWhile(`result-${props.slot}`, () => (resolving.value ? "Exact turn" : relocking.value ? "Node lock" : furthering.value ? "Solving further" : simplerBusy.value ? "Simpler tree" : ""), () => progressPct.value,
+  () => (resolving.value ? "Solving this turn card exactly." : relocking.value ? "Solving again with the locked decisions." : furthering.value ? "Taking this solve closer to balanced play." : "Solving the spot again without the rarely used bets, in a new tab."));
 const canSimpler = computed(() => !!lastPayloadSet.value && !!props.openNew);
 const rareLabel = (r: api.RareLine3) => r.label.replace(/(Bet|Raise to|All-in) (\d+)/g, (_m, w: string, n: string) => `${w} ${money(Number(n))}`);
 async function findRare() {
@@ -1357,8 +1357,8 @@ onMounted(() => {
 .res-wide { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); }
 .res-right-2 { display: grid; grid-template-columns: 440px minmax(0, 1fr); overflow: hidden; padding-right: 0; }
 .res-right-2 > .res-col { overflow-y: auto; height: 100%; padding-right: 0.25rem; }
-.tabs { @apply sticky top-0 z-10 flex flex-wrap gap-1 bg-paper pb-1 border-b border-rule; }
-.tabs > button { @apply px-3 py-1.5 rounded-t-lg text-sm font-bold text-muted border border-transparent hover:text-ink; }
+.tabs { @apply sticky top-0 z-10 flex gap-1 bg-paper pb-1 border-b border-rule overflow-x-auto; }
+.tabs > button { @apply shrink-0 whitespace-nowrap px-3 py-1.5 rounded-t-lg text-sm font-bold text-muted border border-transparent hover:text-ink; }
 .tabs > .tab-on { @apply text-ink bg-surface border-rule border-b-transparent; }
 .seg { @apply inline-flex rounded-lg border border-ink overflow-hidden; }
 .seg button { @apply px-3 py-1.5 text-sm font-bold bg-surface; }
