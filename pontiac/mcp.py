@@ -285,11 +285,25 @@ def handle(msg):
         return ok({"description": text.split("\n")[0], "messages": [{"role": "user", "content": {"type": "text", "text": text}}]})
     if method == "tools/call":
         try:
-            result = _call(params.get("name"), params.get("arguments") or {})
+            name, args = params.get("name"), params.get("arguments") or {}
+            # say which argument is missing or misnamed in the tool's own words, not as a Python error
+            schema = next((t["inputSchema"] for t in _tools() if t["name"] == name), None)
+            if schema is not None:
+                known = list(schema["properties"])
+                missing = [r for r in schema["required"] if r not in args]
+                extra = [k for k in args if k not in known]
+                if missing:
+                    raise ValueError(f"{name} needs {', '.join('`' + m + '`' for m in missing)}"
+                                     + (f"; it was given {', '.join('`' + k + '`' for k in args)}" if args else "")
+                                     + f". Its arguments are: {', '.join(known) or 'none'}.")
+                if extra:
+                    raise ValueError(f"{name} has no argument {', '.join('`' + k + '`' for k in extra)}. Its arguments are: {', '.join(known) or 'none'}.")
+            result = _call(name, args)
             text = result if isinstance(result, str) else json.dumps(result)
             return ok({"content": [{"type": "text", "text": text}], "isError": False})
         except Exception as e:  # the assistant should see what to change, not a broken connection
-            return ok({"content": [{"type": "text", "text": f"{type(e).__name__}: {e}"}], "isError": True})
+            text = str(e) if isinstance(e, ValueError) or type(e).__name__ == "SolverError" else f"{type(e).__name__}: {e}"
+            return ok({"content": [{"type": "text", "text": text}], "isError": True})
     return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": f"method not found: {method}"}}
 
 

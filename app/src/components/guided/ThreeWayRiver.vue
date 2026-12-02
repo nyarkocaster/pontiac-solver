@@ -570,6 +570,9 @@ const DETAILS = [
   { id: "allturn", label: "Every turn card, sampled river cards (near exact, slow)", turn: 0, river: 1 },
   { id: "exact", label: "Every turn and river card (exact, very slow)", turn: 0, river: 0 },
 ];
+/** A sample of one's own: "t2r3" is two turn cards and three river cards of each rank (0: every card). The solver
+ *  takes any of these; the four above are only the usual ones. */
+const ownDetail = (id: string) => { const m = /^t([0-3])r([0-3])$/.exec(id); return m ? { id, label: "Your own sample", turn: Number(m[1]), river: Number(m[2]) } : null; };
 const detailId = ref("fast");
 const detailOptions = computed(() => (board.value.length === 3 ? DETAILS : [
   { id: "exact", label: "Every river card (exact)", turn: 0, river: 0 },
@@ -633,7 +636,7 @@ const leaks = computed<api.Leak3[]>(() => {
     return def ? [{ player: habitSeat.value, street: def.street, effect: def.effect, strength }] : [];
   });
 });
-const detail = computed(() => detailOptions.value.find((d) => d.id === detailId.value) ?? detailOptions.value[0]);
+const detail = computed(() => ownDetail(detailId.value) ?? detailOptions.value.find((d) => d.id === detailId.value) ?? detailOptions.value[0]);
 const spec = computed<api.Spec3>(() => {
   const s = sizingFor(sizingId.value, ownSizes.value);
   return {
@@ -703,7 +706,7 @@ async function previewCustom(p: Custom3): Promise<{ text: string; problem: strin
   const sz = sizingFor(p.sizingId, p.own);
   const k = p.format === "tourney" ? 100 : 1;
   const opts = p.board.length === 3 ? DETAILS : [{ id: "exact", turn: 0, river: 0 }, { id: "fast", turn: 0, river: 1 }];
-  const d = opts.find((x) => x.id === p.laterId) ?? opts[0];
+  const d = ownDetail(p.laterId) ?? opts.find((x) => x.id === p.laterId) ?? opts[0];
   const sp: api.Spec3 = {
     ...spec.value, ranges: [p.ranges[0], p.ranges[1], p.ranges[2]], board: p.board.map(cardStr).join(""),
     pot: p.pot * k, stack: Math.max(...p.stacks) * k, stacks: [p.stacks[0] * k, p.stacks[1] * k, p.stacks[2] * k], rake_rate: Math.max(0, p.rakePct || 0) / 100, rake_cap: Math.max(0, p.rakeCap || 0) * k,
@@ -747,7 +750,7 @@ async function applyCustom(p: Custom3) {
   await nextTick();
   ownSizes.value = p.own ? { ...p.own } : null; ownAccuracy.value = p.accuracyPct ?? 0;
   sizingId.value = p.sizingId;
-  if (detailOptions.value.some((x) => x.id === p.laterId)) detailId.value = p.laterId;
+  if (ownDetail(p.laterId) || detailOptions.value.some((x) => x.id === p.laterId)) detailId.value = p.laterId;
   step.value = "setup"; error.value = "";
   await nextTick();
 }

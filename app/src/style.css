@@ -96,6 +96,9 @@ input.input-error {
   --danger: 255 138 128; --suit-h: 255 107 122; --suit-d: 110 168 255; --suit-c: 95 201 128;
   color-scheme: dark;
 }
+/* Everything is sized in rem, so this one figure sets how dense the whole app is. 15px (the browser's own default is
+   16) fits about a seventh more on a screen; Pro mode hides the explanations on top of that. */
+html { font-size: 15px; }
 html, body { background: rgb(var(--paper)); }
 .suit-h { color: rgb(var(--suit-h)); } .suit-d { color: rgb(var(--suit-d)); } .suit-c { color: rgb(var(--suit-c)); }
 /* dark panels get a faint sheen and a bright top edge, like polished trim */

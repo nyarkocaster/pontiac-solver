@@ -487,8 +487,15 @@
                     <option value="fast">Balanced sample (fastest)</option>
                     <option value="better">Larger sample</option>
                     <option value="exact">Every card (exact; flops need a lot of memory)</option>
+                    <option value="own">Your own sample…</option>
                   </select>
                 </label>
+                <template v-if="later3 === 'own'">
+                  <label v-if="board.length === 3" class="field" title="Turn cards dealt in the solve. Every card of a suit that can make a flush always comes; of the other suits, this many cards of each rank stand in for the rest."><span>Turn cards a rank</span>
+                    <select v-model.number="ownTurn" class="input w-36"><option :value="1">1</option><option :value="2">2</option><option :value="3">3</option><option :value="0">every card</option></select></label>
+                  <label class="field" title="River cards dealt in the solve, chosen the same way."><span>River cards a rank</span>
+                    <select v-model.number="ownRiver" class="input w-36"><option :value="1">1</option><option :value="2">2</option><option :value="3">3</option><option :value="0">every card</option></select></label>
+                </template>
                 <label class="field" title="How close to balanced play the solve gets before it stops, as a share of the pot. Empty: 0.5% on a flop, 0.3% on a turn, 0.1% on a river. Smaller takes longer, and a three-player solve can level off before a very small target: it then stops at its step limit and the result shows what it reached."><span>Accuracy (% of pot)</span><input v-model.number="acc3" type="number" min="0.01" max="5" step="0.05" class="input w-24" placeholder="usual" /></label>
                 <template v-if="table.game === 'cash'">
                   <label class="field"><span>Rake (% of pot)</span><input v-model.number="rakePct" type="number" min="0" max="20" step="0.5" class="input w-24" /></label>
@@ -825,7 +832,7 @@ const treeSpec = computed<StudySpec | null>(() => {
 });
 const accuracyPct = ref(0.5);
 const autoSizes = ref(false);
-const sizing3 = ref("simple"); const later3 = ref("fast");
+const sizing3 = ref("simple"); const later3 = ref("fast"); const ownTurn = ref(2); const ownRiver = ref(2);
 const own3 = reactive({ flop: "66%", turn: "66%", bet: "33%, 75%", raise: "60%", max: 3 }); const acc3 = ref<number | "">("");
 // flops default to the light tree and a card sample; later streets to fuller sizes and every card. A manual choice sticks.
 const touched3 = ref(false);
@@ -893,7 +900,7 @@ function payload(): { two?: Solve2; three?: Solve3 } {
   }
   return { three: {
     format: table.game, names: ps.map((p) => p.name), ranges: ps.map((p) => edits[p.seat]), hero: ps.findIndex((p) => p.hero), pot: pre.value.pot, stacks: ps.map((p) => p.behind),
-    board: [...board.value], rakePct: tourney ? 0 : rakePct.value, rakeCap: tourney ? 0 : rakeCap.value, habitSeat: hab ? ps.indexOf(hab) : -1, profile, sizingId: sizing3.value, ...(sizing3.value === "own" ? { own: { ...own3, max: Math.max(1, Math.min(6, Number(own3.max) || 3)) } } : {}), ...(Number(acc3.value) > 0 ? { accuracyPct: Number(acc3.value) } : {}), laterId: later3.value,
+    board: [...board.value], rakePct: tourney ? 0 : rakePct.value, rakeCap: tourney ? 0 : rakeCap.value, habitSeat: hab ? ps.indexOf(hab) : -1, profile, sizingId: sizing3.value, ...(sizing3.value === "own" ? { own: { ...own3, max: Math.max(1, Math.min(6, Number(own3.max) || 3)) } } : {}), ...(Number(acc3.value) > 0 ? { accuracyPct: Number(acc3.value) } : {}), laterId: later3.value === "own" ? `t${board.value.length === 3 ? ownTurn.value : 0}r${ownRiver.value}` : later3.value,
     ...(heroHand.value ? { heroHand: heroHand.value } : {}),
     ...(board.value.length === 3 && reviewLine3(ps.map((p) => p.seat)) ? { line: reviewLine3(ps.map((p) => p.seat)) } : {}),
     ...(icmActive.value && icmOthers.value.length && numList(icmPayouts.value).length ? { icm: { payouts: numList(icmPayouts.value), others: [...icmOthers.value] } } : {}),
@@ -1020,9 +1027,9 @@ watch(() => (problem.value ? "" : JSON.stringify(payload())), (key) => {
 // ---- the setup as one value: remembered between sessions, saved by name, listed after each solve
 const mineOpen = ref(false); const setupName = ref("");
 interface Setup { v: 1; table: TableSetup; blindId: string; seats: SeatInput[]; hero: string; keep: string[]; edits: Record<string, string>; board: number[]; exploitSeat: string;
-  sizes: typeof sizes; adv: typeof adv; accuracyPct: number; autoSizes: boolean; sizing3: string; later3: string; touched3: boolean; own3?: typeof own3; acc3?: number | ""; rakePct: number; rakeCap: number; icmOn: boolean; icmPayouts: string; icmExtra: string }
+  sizes: typeof sizes; adv: typeof adv; accuracyPct: number; autoSizes: boolean; sizing3: string; later3: string; touched3: boolean; own3?: typeof own3; acc3?: number | ""; ownLater?: [number, number]; rakePct: number; rakeCap: number; icmOn: boolean; icmPayouts: string; icmExtra: string }
 const snapshot = (): Setup => JSON.parse(JSON.stringify({ v: 1, table, blindId: blindId.value, seats, hero: hero.value, keep: keep.value, edits, board: board.value, exploitSeat: exploitSeat.value,
-  sizes, adv, accuracyPct: accuracyPct.value, autoSizes: autoSizes.value, sizing3: sizing3.value, later3: later3.value, touched3: touched3.value, own3, acc3: acc3.value, rakePct: rakePct.value, rakeCap: rakeCap.value,
+  sizes, adv, accuracyPct: accuracyPct.value, autoSizes: autoSizes.value, sizing3: sizing3.value, later3: later3.value, touched3: touched3.value, own3, acc3: acc3.value, ownLater: [ownTurn.value, ownRiver.value], rakePct: rakePct.value, rakeCap: rakeCap.value,
   icmOn: icmOn.value, icmPayouts: icmPayouts.value, icmExtra: icmExtra.value }));
 let restoring = false;
 async function restore(d: unknown): Promise<boolean> {
@@ -1046,7 +1053,7 @@ async function restore(d: unknown): Promise<boolean> {
     rakePct.value = x.rakePct ?? 0; rakeCap.value = x.rakeCap ?? 0;
     icmOn.value = !!x.icmOn; icmPayouts.value = x.icmPayouts ?? icmPayouts.value; icmExtra.value = x.icmExtra ?? "";
     await nextTick();
-    if (x.sizing3) sizing3.value = x.sizing3; if (x.later3) later3.value = x.later3; if (x.own3) Object.assign(own3, x.own3); acc3.value = x.acc3 ?? "";
+    if (x.sizing3) sizing3.value = x.sizing3; if (x.later3) later3.value = x.later3; if (x.own3) Object.assign(own3, x.own3); acc3.value = x.acc3 ?? ""; if (x.ownLater) [ownTurn.value, ownRiver.value] = x.ownLater;
     exploitSeat.value = x.exploitSeat ?? "";
     heroHand.value = ""; hhDone.value = false; fromPreflop.value = "";
     return true;
