@@ -1,11 +1,18 @@
 <template>
-  <div class="h-full grid gap-5" :style="{ gridTemplateColumns: res ? '340px minmax(0, 1fr) minmax(0, 1.05fr)' : '340px minmax(0, 1fr)' }">
-    <div class="tools-side">
-    <p class="explain text-muted text-sm">
+  <div class="grid gap-4" :class="embedded ? '' : 'h-full !gap-5'" :style="{ gridTemplateColumns: embedded ? (res?.chart ? 'minmax(0, 1fr) minmax(0, 1fr)' : res ? '250px minmax(0, 1fr) minmax(0, 1fr)' : 'minmax(0, 1fr)') : res ? '340px minmax(0, 1fr) minmax(0, 1.05fr)' : '340px minmax(0, 1fr)' }">
+    <div v-show="!(embedded && res?.chart)" class="tools-side">
+    <p v-if="!embedded" class="explain text-muted text-sm">
       Heads-up before the flop with every option open: the small blind (the button) can fold, limp, raise or move all-in, and the big blind
       can check, call, re-raise or move all-in. Use it for stacks where push-or-fold is too blunt, roughly 12 big blinds and up.
     </p>
-    <div class="panel mt-3">
+    <div v-if="embedded" class="panel text-sm">
+      <template v-if="hasChart"><b>{{ stack }} bb has a solved chart, for an ante of {{ CHART_ANTE }} bb each.</b>
+        <span class="text-muted"> This table's ante is different, so only the estimate below fits it exactly.</span>
+        <button class="btn-solve w-full mt-2" @click="emit('chartAnte')">Use the chart's ante</button></template>
+      <template v-else><b>{{ stack }} bb: no solved chart yet.</b>
+        <span class="text-muted"> Solved so far: {{ charts.map((c) => c.stack + " bb").join(", ") }}. For this stack, set the sizes below and press Estimate; it takes a few minutes.</span></template>
+    </div>
+    <div v-if="!embedded" class="panel mt-3">
       <h3 class="font-bold text-sm">Solved charts</h3>
       <p class="hint mt-0.5 explain">Worked out with every flop line solved, not estimated. Pick a stack to open its chart.</p>
       <div class="flex flex-wrap gap-1.5 mt-2" role="group" aria-label="Open a solved chart">
@@ -13,13 +20,13 @@
       </div>
       <p class="hint mt-2">{{ charts.length === 1 ? "One stack so far" : charts.length + " stacks so far" }}; more are being solved. For any other stack or other bet sizes, use the quick estimate below.</p>
     </div>
-    <div class="panel mt-3 space-y-3">
-      <h3 class="font-bold text-sm">Quick estimate, any stack</h3>
-      <div class="grid grid-cols-2 gap-3">
+    <div v-if="!embedded || !res?.chart" class="panel mt-3 space-y-3">
+      <h3 class="font-bold text-sm">{{ embedded ? "Quick estimate" : "Quick estimate, any stack" }}</h3>
+      <div v-if="!embedded" class="grid grid-cols-2 gap-3">
         <label class="block"><span class="lbl">Shorter stack, in bb</span><input v-model.number="stack" type="number" min="2" max="250" step="1" class="input w-full" /></label>
         <label class="block"><span class="lbl">Ante, each</span><input v-model.number="ante" type="number" min="0" step="0.05" class="input w-full" /></label>
       </div>
-      <div class="flex flex-wrap gap-1.5" role="group" aria-label="Set the stack in big blinds">
+      <div v-if="!embedded" class="flex flex-wrap gap-1.5" role="group" aria-label="Set the stack in big blinds">
         <button v-for="n in [12, 15, 20, 25, 30, 40]" :key="n" class="pill !px-2.5" :class="stack === n ? 'pill-on' : ''" @click="stack = n">{{ n }} bb</button>
       </div>
       <div>
@@ -35,7 +42,7 @@
       </label>
       <button class="btn-solve w-full" :disabled="busy || !opens.length && !limp" @click="run">{{ busy ? "Solving…" : res && !res.chart ? "Estimate again" : "Estimate" }}</button>
     </div>
-    <div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+    <div v-if="!embedded" class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
       <label class="text-felt font-bold underline cursor-pointer">Open a result file<input type="file" accept=".json,application/json" class="hidden" @change="openFile" /></label>
     </div>
     <p v-if="error" class="mt-3 text-sm font-bold text-danger" role="alert">{{ error }}</p>
@@ -44,7 +51,23 @@
 
     <template v-if="res">
       <div class="tools-main">
-      <div v-if="res.chart" class="rounded-xl border border-felt bg-felt-light p-3 text-sm">
+      <details v-if="res.chart && embedded" class="rounded-xl border border-felt bg-felt-light px-3 py-2 text-sm">
+        <summary class="cursor-pointer"><b>Solved chart, {{ res.chart.stack_bb }} bb heads-up.</b> <span class="text-muted">What it is and how to read it</span></summary>
+        <div class="mt-2">
+        <b>Solved chart, {{ res.chart.stack_bb }} bb heads-up{{ res.ante ? `, ${res.ante} bb ante each` : "" }}.</b>
+        Every line that reaches a flop was solved on {{ res.chart.flops_per_line }} flops, the answers fed back into the choices before the flop, and the whole thing repeated
+        until the button's totals stopped moving ({{ res.chart.rounds }} rounds). A perfect reply could take about {{ res.chart.own_cost_bb.toFixed(3) }} bb a hand from it.
+        <span class="block mt-1">{{ res.chart.sizes }}</span>
+        <span class="block mt-1 text-muted">How to read it: the overall percentages and which hands clearly prefer an action are solid. Many hands are worth almost the same limping or raising, and
+          for those the exact split is a tie-break from a {{ res.chart.flops_per_line }}-flop sample, not a rule to memorise.</span>
+        <details class="mt-1"><summary class="cursor-pointer font-bold">How it settled, round by round</summary>
+          <table class="mt-1 text-xs tabular-nums"><tbody>
+            <tr v-for="p in res.accurate ?? []" :key="p.pass"><td class="pr-3 py-0.5 align-top">Round {{ p.pass }}</td><td>{{ p.root_actions.map((a, i) => `${a.toLowerCase()} ${pc(p.root_freqs[i])}`).join(", ") }}</td></tr>
+          </tbody></table>
+        </details>
+      </div>
+      </details>
+      <div v-else-if="res.chart" class="rounded-xl border border-felt bg-felt-light p-3 text-sm">
         <b>Solved chart, {{ res.chart.stack_bb }} bb heads-up{{ res.ante ? `, ${res.ante} bb ante each` : "" }}.</b>
         Every line that reaches a flop was solved on {{ res.chart.flops_per_line }} flops, the answers fed back into the choices before the flop, and the whole thing repeated
         until the button's totals stopped moving ({{ res.chart.rounds }} rounds). A perfect reply could take about {{ res.chart.own_cost_bb.toFixed(3) }} bb a hand from it.
@@ -83,14 +106,14 @@
             <template v-for="(t, k) in trail" :key="k"><span class="text-muted">›</span><button class="crumb" :class="k === trail.length - 1 ? 'crumb-on' : ''" @click="trail = trail.slice(0, k + 1)">{{ t.label }}</button></template>
           </div>
           <h2 class="font-display font-extrabold text-xl mt-3">{{ node.situation }}</h2>
-          <p class="text-sm text-muted">Happens in {{ pc(node.reach) }} of hands. Click an action to follow it.</p>
+          <p class="text-sm text-muted">Happens in {{ pc(node.reach) }} of hands. Click an action to follow it{{ embedded ? "; one that sees a flop takes both ranges on to the flop" : "" }}.</p>
           <div class="mt-3 space-y-1.5">
-            <component :is="node.next[a] >= 0 ? 'button' : 'div'" v-for="(act, a) in node.actions" :key="a" class="action-row" :class="node.next[a] >= 0 ? 'action-go' : ''" @click="go(a)">
+            <component :is="node.next[a] >= 0 || toFlop(a) ? 'button' : 'div'" v-for="(act, a) in node.actions" :key="a" class="action-row" :class="node.next[a] >= 0 || toFlop(a) ? 'action-go' : ''" @click="go(a)">
               <span class="w-3.5 h-3.5 rounded-sm shrink-0" :style="{ background: colors[a] }"></span>
               <span class="w-36 font-bold text-left">{{ act }}{{ act === "All-in" ? ` (${node.amounts_bb[a]} bb)` : "" }}</span>
               <span class="flex-1 h-2.5 bg-paper rounded-full overflow-hidden"><span class="block h-full rounded-full" :style="{ width: node.freqs[a] * 100 + '%', background: colors[a] }"></span></span>
               <span class="w-12 text-right tabular-nums font-bold">{{ pc(node.freqs[a]) }}</span>
-              <span class="w-24 text-right text-xs text-muted">{{ node.next[a] >= 0 ? "other player acts ›" : ends(act) }}</span>
+              <span class="w-24 text-right text-xs text-muted">{{ node.next[a] >= 0 ? "other player acts ›" : toFlop(a) ? "pick the flop ›" : ends(act) }}</span>
             </component>
           </div>
           <ul class="mt-3 space-y-1 text-sm">
@@ -100,7 +123,7 @@
 
       <section class="panel mt-4">
         <h3 class="font-bold">Ways to see a flop</h3>
-        <p class="hint">Each line with both players' ranges. "Study on a flop" loads it into Study a spot, where the flop is solved properly.</p>
+        <p class="hint">{{ embedded ? "Every line that reaches a flop, with how often it happens. Any of them can be taken straight to the flop." : `Each line with both players' ranges. "Study on a flop" loads it into Study a spot, where the flop is solved properly.` }}</p>
         <ul class="mt-2 text-sm">
           <li v-for="l in res.lines" :key="l.path" class="border-t border-rule py-1.5">
             <div class="flex items-baseline justify-between gap-2">
@@ -110,7 +133,7 @@
             <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 mt-0.5">
               <span class="text-xs text-muted tabular-nums">pot {{ l.pot_bb }} bb · {{ l.behind_bb }} bb behind · <span title="The model's estimate of the button's share of the pot">button's share {{ pc(l.button_share) }}</span></span>
               <span class="whitespace-nowrap">
-                <button class="btn-quiet" @click="study(l)">Study on a flop</button>
+                <button class="btn-quiet" @click="study(l)">{{ embedded ? "Pick the flop" : "Study on a flop" }}</button>
                 <button class="text-xs text-felt font-bold underline ml-2" @click="copy(l)">{{ copied === l.path ? "Copied" : "Copy ranges" }}</button>
               </span>
             </div>
@@ -142,14 +165,16 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { preflopSolve, type Preflop, type FlopLine } from "../../guided/api3";
 import { useStore } from "../../store";
 
+const props = defineProps<{ /** shown inside Study a spot: follows that page's stack, and a line that reaches a flop carries on there */ embedded?: boolean; startStack?: number; startAnte?: number }>();
+const emit = defineEmits<{ (e: "flop"): void; (e: "chartAnte"): void }>();
 const store = useStore();
 const stack = ref(20); const opens = ref<number[]>([2]); const limp = ref(true); const reraise = ref(3); const ante = ref(0);
 const res = ref<Preflop | null>(null); const busy = ref(false); const error = ref("");
-const trail = ref<{ id: number; label: string }[]>([]);
+const trail = ref<{ id: number; step: string; label: string }[]>([]);
 const otherOpen = ref<number | "">("");
 const openChoices = computed(() => [...new Set([2, 2.5, 3, ...opens.value])].sort((a, b) => a - b));
 function addOpen() { const v = Math.round(Number(otherOpen.value) * 100) / 100; if (v >= 2 && !opens.value.includes(v)) opens.value = [...opens.value, v].sort((a, b) => a - b); otherOpen.value = ""; }
@@ -158,6 +183,9 @@ const toggleOpen = (s: number) => { opens.value = opens.value.includes(s) ? open
 const drift = computed(() => { const h = res.value?.accurate; if (!h || h.length < 2) return 0; const x = h[h.length - 1].root_freqs, y = h[h.length - 2].root_freqs; return Math.max(...x.map((v, i) => Math.abs(v - (y[i] ?? v)))) * 100; });
 // Charts shipped with the app: one file per stack in src/assets/preflop, loaded when asked for.
 const CHART_FILES = import.meta.glob("../../assets/preflop/hu_*bb.json") as Record<string, () => Promise<{ default: Preflop }>>;
+// every chart run uses the same blinds and ante: 0.5 and 1, each player anteing an eighth of a big blind
+const CHART_ANTE = 0.125;
+const hasChart = computed(() => charts.some((c) => c.stack === stack.value));
 const charts = Object.keys(CHART_FILES).map((path) => ({ stack: Number(/hu_([\d.]+)bb/.exec(path)![1]), path })).sort((a, b) => a.stack - b.stack);
 async function openChart(s: number) {
   const c = charts.find((x) => x.stack === s); if (!c) return;
@@ -184,7 +212,16 @@ const colors = computed(() => { let k = 0; return node.value.actions.map((a) => 
 const pc = (v: number) => (v > 0 && v < 0.005 ? "<1%" : Math.round(v * 100) + "%");
 const signed = (v: number) => (v >= 0 ? "+" : "−") + Math.abs(v).toFixed(2);
 const ends = (a: string) => (a === "Fold" ? "hand over" : a === "Check" || node.value.amounts_bb[node.value.actions.indexOf(a)] < stack.value - ante.value - 1e-6 ? "to the flop" : "cards on their backs");
-function go(a: number) { const id = node.value.next[a]; if (id < 0) return; trail.value = [...trail.value, { id, label: `${node.value.player === "Small blind" ? "Button" : "Big blind"}: ${node.value.actions[a].toLowerCase()}` }]; }
+// the line so far in the result file's own words ("SB limp > BB raise 3"), to find the flop line an action leads to
+const word = (player: string, act: string) => `${player === "Small blind" ? "SB" : "BB"} ${act === "Limp" ? "limp" : act === "Check" ? "check" : act === "Call" ? "call" : act.replace(/^(Re-)?[Rr]aise to /, "raise ")}`;
+const pathWith = (a: number) => [...trail.value.map((t) => t.step), word(node.value.player, node.value.actions[a])].join(" > ");
+const lineFor = (a: number) => (node.value.next[a] < 0 ? res.value!.lines.find((l) => l.path === pathWith(a)) : undefined);
+const toFlop = (a: number) => !!props.embedded && !!lineFor(a);
+function go(a: number) {
+  const id = node.value.next[a];
+  if (id < 0) { const l = props.embedded ? lineFor(a) : undefined; if (l) study(l); return; }
+  trail.value = [...trail.value, { id, step: word(node.value.player, node.value.actions[a]), label: `${node.value.player === "Small blind" ? "Button" : "Big blind"}: ${node.value.actions[a].toLowerCase()}` }];
+}
 const tip = (i: number) => {
   const n = node.value; if (n.range[i] <= 0.005) return `${res.value!.classes[i]}: not in range here`;
   return `${res.value!.classes[i]}: ` + n.actions.map((a, k) => (n.strategy[k][i] >= 0.005 ? `${a.toLowerCase()} ${Math.round(n.strategy[k][i] * 100)}%` : "")).filter(Boolean).join(", ");
@@ -203,7 +240,15 @@ const notes = computed(() => {
 const plain = (p: string) => p.replace(/SB/g, "Button").replace(/BB/g, "big blind").replace(/ > /g, ", ").replace(/raise ([\d.]+)/g, "raises to $1").replace(/\blimp\b/g, "limps").replace(/\bcheck\b/g, "checks").replace(/\bcall\b/g, "calls");
 const copied = ref("");
 async function copy(l: FlopLine) { try { await navigator.clipboard.writeText(`Button: ${l.button_range}\nBig blind: ${l.big_blind_range}`); copied.value = l.path; } catch { /* clipboard not available */ } }
-function study(l: FlopLine) { store.preflopLine = { stack: stack.value, ante: ante.value, path: l.path, button: l.button_range, bigBlind: l.big_blind_range }; store.navView = "builder"; }
+function study(l: FlopLine) { store.preflopLine = { stack: stack.value, ante: ante.value, path: l.path, button: l.button_range, bigBlind: l.big_blind_range }; store.navView = "builder"; emit("flop"); }
+// inside Study a spot: follow that page's stack. A stack with a solved chart opens it; any other gets the quick estimate.
+if (props.embedded) watch(() => [props.startStack, props.startAnte] as const, ([s]) => {
+  const a = props.startAnte ?? 0;
+  if (!s || s === stack.value && a === ante.value && res.value) return;
+  stack.value = s; const c = charts.find((x) => x.stack === s);
+  // the solved charts are for one ante; at any other, the estimate is the honest answer
+  if (c && Math.abs(a - CHART_ANTE) < 1e-9) void openChart(s); else { ante.value = a; res.value = null; trail.value = []; }
+}, { immediate: true });
 </script>
 
 <style scoped>

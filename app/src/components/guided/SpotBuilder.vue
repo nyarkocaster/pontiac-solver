@@ -15,7 +15,7 @@
       </div>
       <div class="grid gap-5 mt-3 flex-1 min-h-0 grid-cols-[minmax(0,1fr)_350px]">
         <div ref="stepsCol" class="space-y-4 min-w-0 h-full overflow-y-auto pr-2 pb-2">
-      <p v-if="fromPreflop" class="rounded-lg border border-mine bg-mine-light px-3 py-2 text-sm">Loaded from the heads-up preflop solver: both ranges in step 3 are its ranges for this line. Pick a flop in step 4 and solve. <button class="underline font-bold" @click="fromPreflop = ''">Dismiss</button></p>
+      <p v-if="fromPreflop && !headsUpFlow" class="rounded-lg border border-mine bg-mine-light px-3 py-2 text-sm">Loaded from the heads-up preflop solver: both ranges in step 3 are its ranges for this line. Pick a flop in step 4 and solve. <button class="underline font-bold" @click="fromPreflop = ''">Dismiss</button></p>
       <section v-if="queueOpen && user.queue.length" class="panel">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <h2 class="font-bold">Queue</h2>
@@ -251,10 +251,17 @@
           <!-- 2 preflop action -->
           <section class="panel">
             <div class="flex flex-wrap items-baseline justify-between gap-2">
-              <h2 class="step-title"><span class="step-num">2</span>Before the flop, seat by seat</h2>
-              <span class="text-sm text-muted">Seats are in the order they act. “This is me” is optional: it marks one seat as yours for hand review and labels.</span>
+              <h2 class="step-title"><span class="step-num">2</span>{{ headsUpFlow ? "Before the flop: follow the line" : "Before the flop, seat by seat" }}</h2>
+              <span v-if="!headsUpFlow" class="text-sm text-muted">Seats are in the order they act. “This is me” is optional: it marks one seat as yours for hand review and labels.</span>
+              <button v-if="table.size === 2" class="text-sm font-bold text-felt underline" @click="byHand = !byHand">{{ byHand ? "Follow the preflop line instead" : "Set the actions and ranges by hand instead" }}</button>
             </div>
-            <div class="grid gap-2.5 mt-3" style="grid-template-columns: repeat(auto-fill, minmax(178px, 1fr))">
+            <!-- heads-up: the play before the flop is walked through action by action, and the line's ranges go on to the flop -->
+            <div v-if="headsUpFlow" class="mt-3">
+              <p v-if="fromPreflop" class="rounded-lg border border-felt bg-felt-light px-3 py-2 text-sm mb-3" role="status"><b>Line chosen: {{ plainLine(fromPreflop) }}.</b> Both ranges below are this line's ranges. Pick the flop in step 4 and solve; or click another line here.</p>
+              <p v-else class="hint mb-3">No line chosen yet. Until one is, the ranges in step 3 are the usual raise and call.</p>
+              <PreflopHU embedded :start-stack="Math.round(table.startStack / table.bb)" :start-ante="table.game === 'tourney' ? (table.ante === 'bb' ? 0.5 : table.ante === 'each' ? 0.125 : 0) : 0" @flop="onPreflopLine" @chart-ante="useChartAnte" />
+            </div>
+            <div v-show="!headsUpFlow" class="grid gap-2.5 mt-3" style="grid-template-columns: repeat(auto-fill, minmax(178px, 1fr))">
               <div v-for="st in seats" :key="st.seat" class="seat" :class="[inHand(st.seat) ? 'seat-in' : 'seat-out', hero === st.seat ? 'seat-me' : '']">
                 <div class="flex items-center justify-between gap-2">
                   <div class="min-w-0">
@@ -285,7 +292,7 @@
                 </template>
               </div>
             </div>
-            <p class="hint mt-3">{{ pre.story }} Player types change the starting ranges below. A player who acted before a later raise gets a “then calls / then folds” choice; a further re-raise by that player is not covered.</p>
+            <p v-show="!headsUpFlow" class="hint mt-3">{{ pre.story }} Player types change the starting ranges below. A player who acted before a later raise gets a “then calls / then folds” choice; a further re-raise by that player is not covered.</p>
           </section>
 
           <!-- 3 who sees the flop -->
@@ -373,14 +380,15 @@
               </div>
             </div>
             <p v-if="spot.players.length" class="hint mt-2">
-              Ranges are starting points worked out from each seat, action and player type. They are not solved preflop ranges: adjust them with the sliders, by typing, or by clicking a grid and painting hands in and out.
+              <template v-if="fromPreflop && headsUpFlow">These are the ranges that reach the flop on the line chosen in step 2. They can still be changed with the sliders, by typing, or by clicking a grid and painting hands in and out.</template>
+              <template v-else>Ranges are starting points worked out from each seat, action and player type. They are not solved preflop ranges: adjust them with the sliders, by typing, or by clicking a grid and painting hands in and out.</template>
             </p>
           </section>
 
           <!-- 4 board -->
           <section class="panel">
             <div class="flex flex-wrap items-baseline justify-between gap-2">
-              <h2 class="step-title"><span class="step-num">4</span>The board</h2>
+              <h2 id="board-step" class="step-title"><span class="step-num">4</span>The board</h2>
               <div class="flex flex-wrap gap-1.5">
                 <button v-for="t in TEXTURES" :key="t.id" class="pill !py-1" @click="randomBoard(t.id)">{{ t.label }}</button>
                 <button class="pill !py-1" @click="board = []">Clear</button>
@@ -617,6 +625,7 @@
 <script setup lang="ts">
 import { computed, nextTick, reactive, ref, watch } from "vue";
 import RangeSlider from "./RangeSlider.vue";
+import PreflopHU from "./PreflopHU.vue";
 import RangePaint from "./RangePaint.vue";
 import { memory } from "../../guided/memory";
 import { solveFinished } from "../../guided/done";
@@ -916,16 +925,29 @@ const reportSolve = (flop: number[]) => { const two = payload().two; if (!two) t
 // a line from the heads-up preflop solver: set the table up and use its ranges as they are
 const store = useStore();
 const fromPreflop = ref("");
+// Heads-up, the play before the flop is followed action by action on a solved chart (or a quick estimate where no chart
+// exists yet), and the line's two ranges carry on to the flop. The seat-by-seat form stays one click away.
+// Tournament heads-up follows the line unless told otherwise; a cash table starts seat by seat (no solved cash charts yet)
+// with the line-follower one click away.
+const byHandPick = ref<boolean | null>(null);
+const byHand = computed({ get: () => byHandPick.value ?? table.game !== "tourney", set: (v: boolean) => { byHandPick.value = v; } });
+const headsUpFlow = computed(() => table.size === 2 && !byHand.value);
+const plainLine = (p: string) => p.replace(/SB/g, "Button").replace(/BB/g, "big blind").replace(/ > /g, ", ").replace(/raise ([\d.]+)/g, "raises to $1").replace(/\blimp\b/g, "limps").replace(/\bcheck\b/g, "checks").replace(/\bcall\b/g, "calls");
+function useChartAnte() { const bb = Math.round(table.startStack / table.bb); setGame("tourney"); table.ante = "each"; table.startStack = bb; setAllStacks(); }
+async function onPreflopLine() { await nextTick(); await nextTick(); document.getElementById("board-step")?.scrollIntoView({ behavior: "smooth", block: "center" }); }
 watch(() => store.preflopLine, async (l) => {
   if (!l) return;
   store.preflopLine = null;
-  Object.assign(table, { game: "tourney", size: 2, sb: 0.5, bb: 1, ante: l.ante > 0 ? "each" : "none", startStack: l.stack });
-  const mk = (seat: string): SeatInput => ({ seat, act: "fold", raiseTo: 0, reply: "call", stack: l.stack, type: "solid" });
+  // a line followed inside this page keeps the table as it is set (its money units too); one sent from elsewhere sets the table up
+  const keep = table.size === 2 && Math.round(table.startStack / table.bb) === l.stack && (l.ante > 0) === (table.ante !== "none");
+  if (!keep) Object.assign(table, { game: "tourney", size: 2, sb: 0.5, bb: 1, ante: l.ante > 0 ? "each" : "none", startStack: l.stack });
+  const unit = keep ? table.bb : 1;
+  const mk = (seat: string): SeatInput => ({ seat, act: "fold", raiseTo: 0, reply: "call", stack: l.stack * unit, type: "solid" });
   const btn = mk("BTN"), bb = mk("BB"); let raised = false;
   for (const step of l.path.split(" > ")) {
     const [who, what, size] = step.split(" "); const x = who === "SB" ? btn : bb;
     if (what === "limp") x.act = "limp"; else if (what === "check") x.act = "limp";
-    else if (what === "raise") { x.act = "raise"; x.raiseTo = Number(size); raised = true; }
+    else if (what === "raise") { x.act = "raise"; x.raiseTo = Number(size) * unit; raised = true; }
     else if (what === "call") { if (x.act === "fold") x.act = raised ? "call" : "limp"; else x.reply = "call"; }
   }
   seats.splice(0, seats.length, btn, bb); hero.value = "BB";

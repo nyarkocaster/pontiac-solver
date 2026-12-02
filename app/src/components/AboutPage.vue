@@ -25,7 +25,7 @@
           <ul>
             <li><b>Two players after the flop</b>: exact solves from the flop, the turn or the river, with every later card.</li>
             <li><b>Three players after the flop</b>: flop, turn and river spots, with a sample of later cards on the earlier streets.</li>
-            <li><b>Before the flop</b>: heads-up push or fold, heads-up limps and raises at short stacks, and three-handed push or fold with prize money.</li>
+            <li><b>Before the flop</b>: heads-up push or fold, full heads-up play at short stacks (inside <i>Study a spot</i>), and three-handed push or fold with prize money.</li>
           </ul>
         </section>
 
@@ -97,7 +97,6 @@
           <h1>Tools: before the flop, and equity</h1>
           <ul>
             <li><b>Heads-up, push or fold</b>: the all-in and calling ranges for short stacks, for any stack, blinds and ante. Click a hand to see how close its decision is.</li>
-            <li><b>Heads-up, limps and raises</b>: full heads-up play before the flop at short stacks. A line can be sent to <i>Study a spot</i> with both ranges filled in.</li>
             <li><b>3-handed, with prize money</b>: push or fold with three players, valuing chips by what they are worth in prizes.</li>
           </ul>
           <p><b>Range against range</b>, on the same page, counts each side's chance to win for two ranges on a board of three to five cards, by kind of hand and hand by hand. Nothing is solved, so it answers at once.</p>

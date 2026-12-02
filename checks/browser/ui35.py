@@ -44,9 +44,10 @@ async def main():
         await n.fill("3"); await pg.wait_for_timeout(200); await pg.get_by_role("button", name="Run the flop report").click()
         await pg.wait_for_function("document.querySelectorAll('table tbody tr').length >= 3 && ![...document.querySelectorAll('button')].some(b => b.innerText.includes('Stop and keep'))", timeout=400000)
         print("  ran 3 flops, rows:", await pg.locator("table:visible tbody tr").count())
-        # 4. preflop tool: another opening size and a typed re-raise reach the solver
-        await pg.get_by_role("button", name="Tools").first.click(); await pg.wait_for_timeout(600)
-        await pg.get_by_role("tab", name="Heads-up, limps and raises").click(); await pg.wait_for_timeout(500)
+        # 4. heads-up before the flop, a stack with no chart: another opening size and a typed re-raise reach the solver
+        await pg.get_by_role("button", name="Study a spot").first.click(); await pg.wait_for_timeout(600)
+        await pg.get_by_role("button", name="Tournament").click(); await pg.get_by_role("button", name="Heads-up", exact=True).click()
+        await pg.get_by_role("button", name="30 bb", exact=True).first.click(); await pg.wait_for_timeout(800)
         await pg.get_by_label("Another opening size in big blinds").fill("2.2"); await pg.get_by_role("button", name="Add", exact=True).click(); await pg.wait_for_timeout(200)
         await pg.get_by_label("Re-raise size as a multiple of the raise").fill("4.5")
         async with pg.expect_request(lambda r: "preflop" in r.url and r.method == "POST", timeout=20000) as req:

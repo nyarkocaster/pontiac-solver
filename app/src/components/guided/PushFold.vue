@@ -2,10 +2,9 @@
   <div class="h-full overflow-hidden bg-paper text-ink font-body">
     <div class="h-full mx-auto px-6 pt-4 pb-3 flex flex-col max-w-[1560px]">
      <div class="shrink-0 flex items-center justify-between gap-4 flex-wrap">
-      <h1 class="font-display font-extrabold text-2xl leading-tight tracking-tight">{{ mode === "equity" ? "Range against range" : mode === "pre" ? "Heads-up preflop" : "Push or fold" }}</h1>
+      <h1 class="font-display font-extrabold text-2xl leading-tight tracking-tight">{{ mode === "equity" ? "Range against range" : "Push or fold" }}</h1>
       <div class="flex gap-1.5" role="tablist">
         <button class="pill" :class="mode === 'hu' ? 'pill-on' : ''" role="tab" :aria-selected="mode === 'hu'" @click="mode = 'hu'">Heads-up, push or fold</button>
-        <button class="pill" :class="mode === 'pre' ? 'pill-on' : ''" role="tab" :aria-selected="mode === 'pre'" @click="mode = 'pre'">Heads-up, limps and raises</button>
         <button class="pill" :class="mode === 'three' ? 'pill-on' : ''" role="tab" :aria-selected="mode === 'three'" @click="mode = 'three'">3-handed, with prize money</button>
         <button class="pill" :class="mode === 'equity' ? 'pill-on' : ''" role="tab" :aria-selected="mode === 'equity'" @click="mode = 'equity'">Range against range</button>
       </div>
@@ -13,7 +12,6 @@
      <div class="flex-1 min-h-0 mt-2">
       <EquityPage v-if="mode === 'equity'" />
       <PushFoldThree v-else-if="mode === 'three'" />
-      <PreflopHU v-else-if="mode === 'pre'" />
       <div v-else class="tools-two">
       <div class="tools-side">
       <p class="explain text-muted text-sm">
@@ -97,9 +95,8 @@ import { computed, onMounted, ref, watch } from "vue";
 import { pushfoldSolve, type PushFold } from "../../guided/api3";
 import PushFoldThree from "./PushFoldThree.vue";
 import EquityPage from "./EquityPage.vue";
-import PreflopHU from "./PreflopHU.vue";
 
-const mode = ref<"hu" | "pre" | "three" | "equity">("hu");
+const mode = ref<"hu" | "three" | "equity">("hu");
 
 const stack = ref(10);
 const bb = ref(1);
