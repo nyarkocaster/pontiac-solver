@@ -31,7 +31,7 @@ async def main():
             await pg.wait_for_function("() => document.querySelectorAll('.aspect-square').length > 300", timeout=180000); await pg.wait_for_timeout(1500); await rep("three", 2)
             if full or (w,h) in [(1920,1080),(1366,768)]:
                 await pg.get_by_role("tab", name="Heads-up, limps and raises").click(); await pg.wait_for_timeout(500); await rep("limps, start", "1a")
-                await pg.get_by_role("button", name="Solve", exact=True).click()
+                await pg.get_by_role("button", name="Estimate", exact=True).click()
                 await pg.wait_for_function("() => document.querySelectorAll('.aspect-square').length > 150", timeout=400000); await pg.wait_for_timeout(2000); await rep("limps", 1)
             print("   errors:", errs[:2], flush=True); await ctx.close()
         await b.close()

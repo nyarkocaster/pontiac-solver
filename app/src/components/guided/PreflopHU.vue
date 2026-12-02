@@ -5,7 +5,16 @@
       Heads-up before the flop with every option open: the small blind (the button) can fold, limp, raise or move all-in, and the big blind
       can check, call, re-raise or move all-in. Use it for stacks where push-or-fold is too blunt, roughly 12 big blinds and up.
     </p>
+    <div class="panel mt-3">
+      <h3 class="font-bold text-sm">Solved charts</h3>
+      <p class="hint mt-0.5 explain">Worked out with every flop line solved, not estimated. Pick a stack to open its chart.</p>
+      <div class="flex flex-wrap gap-1.5 mt-2" role="group" aria-label="Open a solved chart">
+        <button v-for="c in charts" :key="c.stack" class="pill !px-2.5" :class="res?.chart?.stack_bb === c.stack ? 'pill-on' : ''" :disabled="busy" @click="openChart(c.stack)">{{ c.stack }} bb</button>
+      </div>
+      <p class="hint mt-2">{{ charts.length === 1 ? "One stack so far" : charts.length + " stacks so far" }}; more are being solved. For any other stack or other bet sizes, use the quick estimate below.</p>
+    </div>
     <div class="panel mt-3 space-y-3">
+      <h3 class="font-bold text-sm">Quick estimate, any stack</h3>
       <div class="grid grid-cols-2 gap-3">
         <label class="block"><span class="lbl">Shorter stack, in bb</span><input v-model.number="stack" type="number" min="2" max="250" step="1" class="input w-full" /></label>
         <label class="block"><span class="lbl">Ante, each</span><input v-model.number="ante" type="number" min="0" step="0.05" class="input w-full" /></label>
@@ -15,8 +24,8 @@
       </div>
       <div>
         <span class="lbl">Button may open to</span>
-        <div class="flex gap-1.5">
-          <button v-for="s in openChoices" :key="s" class="pill" :class="opens.includes(s) ? 'pill-on' : ''" :aria-pressed="opens.includes(s)" @click="toggleOpen(s)">{{ s }} bb</button>
+        <div class="flex flex-wrap gap-1.5">
+          <button v-for="s in openChoices" :key="s" class="pill whitespace-nowrap" :class="opens.includes(s) ? 'pill-on' : ''" :aria-pressed="opens.includes(s)" @click="toggleOpen(s)">{{ s }} bb</button>
           <form class="flex items-center gap-1" title="Any other opening size, in big blinds. Each size added makes the solve longer." @submit.prevent="addOpen"><input v-model.number="otherOpen" type="number" min="2" :max="stack" step="0.1" class="input !py-1 !w-20" placeholder="other" aria-label="Another opening size in big blinds" /><button class="pill" :disabled="!(Number(otherOpen) >= 2)">Add</button></form>
         </div>
       </div>
@@ -24,7 +33,7 @@
       <label class="block"><span class="lbl">Re-raise size</span>
         <span class="flex items-center gap-2"><input v-model.number="reraise" type="number" min="2" max="10" step="0.1" class="input w-24" list="reraise-usual" aria-label="Re-raise size as a multiple of the raise" /> × the raise</span><datalist id="reraise-usual"><option value="2.5"></option><option value="3"></option><option value="3.5"></option><option value="4"></option></datalist>
       </label>
-      <button class="btn-solve w-full" :disabled="busy || !opens.length && !limp" @click="run">{{ busy ? "Solving…" : res ? "Solve again" : "Solve" }}</button>
+      <button class="btn-solve w-full" :disabled="busy || !opens.length && !limp" @click="run">{{ busy ? "Solving…" : res && !res.chart ? "Estimate again" : "Estimate" }}</button>
     </div>
     <div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
       <label class="text-felt font-bold underline cursor-pointer">Open a result file<input type="file" accept=".json,application/json" class="hidden" @change="openFile" /></label>
@@ -35,7 +44,20 @@
 
     <template v-if="res">
       <div class="tools-main">
-      <div v-if="res.accurate" class="rounded-xl border border-danger p-3 text-sm">
+      <div v-if="res.chart" class="rounded-xl border border-felt bg-felt-light p-3 text-sm">
+        <b>Solved chart, {{ res.chart.stack_bb }} bb heads-up{{ res.ante ? `, ${res.ante} bb ante each` : "" }}.</b>
+        Every line that reaches a flop was solved on {{ res.chart.flops_per_line }} flops, the answers fed back into the choices before the flop, and the whole thing repeated
+        until the button's totals stopped moving ({{ res.chart.rounds }} rounds). A perfect reply could take about {{ res.chart.own_cost_bb.toFixed(3) }} bb a hand from it.
+        <span class="block mt-1">{{ res.chart.sizes }}</span>
+        <span class="block mt-1 text-muted">How to read it: the overall percentages and which hands clearly prefer an action are solid. Many hands are worth almost the same limping or raising, and
+          for those the exact split is a tie-break from a {{ res.chart.flops_per_line }}-flop sample, not a rule to memorise.</span>
+        <details class="mt-1"><summary class="cursor-pointer font-bold">How it settled, round by round</summary>
+          <table class="mt-1 text-xs tabular-nums"><tbody>
+            <tr v-for="p in res.accurate ?? []" :key="p.pass"><td class="pr-3 py-0.5 align-top">Round {{ p.pass }}</td><td>{{ p.root_actions.map((a, i) => `${a.toLowerCase()} ${pc(p.root_freqs[i])}`).join(", ") }}</td></tr>
+          </tbody></table>
+        </details>
+      </div>
+      <div v-else-if="res.accurate" class="rounded-xl border border-danger p-3 text-sm">
         <b>Experimental result from the command line's flop-solving mode. Do not study from it.</b> It values each hand on a small sample of flops
         ({{ res.accurate[0]?.lines[0]?.flops ?? 0 }} per line), and hands that happen to connect with that sample come out too strong (72o limping while 93o folds, for example).
         The overall percentages are less affected but are not reliable either.
@@ -53,7 +75,7 @@
       </div>
       <p class="text-sm text-muted mt-2 mb-3">
         Button averages <b class="text-ink">{{ signed(res.ev_button_bb) }} bb</b> a hand, big blind <b class="text-ink">{{ signed(res.ev_big_blind_bb) }} bb</b>.
-        Inside this model neither player can gain more than {{ res.max_gain_bb.toFixed(3) }} bb by changing strategy.
+        <template v-if="!res.chart">Inside this model neither player can gain more than {{ res.max_gain_bb.toFixed(3) }} bb by changing strategy.</template>
       </p>
         <section class="panel">
           <div class="flex flex-wrap items-center gap-1.5 text-sm">
@@ -134,6 +156,16 @@ function addOpen() { const v = Math.round(Number(otherOpen.value) * 100) / 100; 
 const toggleOpen = (s: number) => { opens.value = opens.value.includes(s) ? opens.value.filter((x) => x !== s) : [...opens.value, s].sort((a, b) => a - b); };
 // how far the button's first decision moved in the final round, in percentage points
 const drift = computed(() => { const h = res.value?.accurate; if (!h || h.length < 2) return 0; const x = h[h.length - 1].root_freqs, y = h[h.length - 2].root_freqs; return Math.max(...x.map((v, i) => Math.abs(v - (y[i] ?? v)))) * 100; });
+// Charts shipped with the app: one file per stack in src/assets/preflop, loaded when asked for.
+const CHART_FILES = import.meta.glob("../../assets/preflop/hu_*bb.json") as Record<string, () => Promise<{ default: Preflop }>>;
+const charts = Object.keys(CHART_FILES).map((path) => ({ stack: Number(/hu_([\d.]+)bb/.exec(path)![1]), path })).sort((a, b) => a.stack - b.stack);
+async function openChart(s: number) {
+  const c = charts.find((x) => x.stack === s); if (!c) return;
+  busy.value = true; error.value = "";
+  try { const r = (await CHART_FILES[c.path]()).default; res.value = r; stack.value = s; ante.value = r.ante ?? 0; trail.value = []; }
+  catch { error.value = "That chart could not be opened."; }
+  finally { busy.value = false; }
+}
 function openFile(ev: Event) {
   const f = (ev.target as HTMLInputElement).files?.[0]; if (!f) return;
   f.text().then((t) => { const r = JSON.parse(t) as Preflop; if (!r.nodes?.length || !r.classes) throw new Error(); res.value = r; stack.value = r.stack_bb; trail.value = []; error.value = ""; })

@@ -50,7 +50,7 @@ async def main():
         await pg.get_by_label("Another opening size in big blinds").fill("2.2"); await pg.get_by_role("button", name="Add", exact=True).click(); await pg.wait_for_timeout(200)
         await pg.get_by_label("Re-raise size as a multiple of the raise").fill("4.5")
         async with pg.expect_request(lambda r: "preflop" in r.url and r.method == "POST", timeout=20000) as req:
-            await pg.get_by_role("button", name="Solve", exact=True).click()
+            await pg.get_by_role("button", name="Estimate", exact=True).click()
         print("preflop tool sends:", (await req.value).post_data[:160])
         print("errors:", errs[:3]); await b.close()
 asyncio.run(main())
