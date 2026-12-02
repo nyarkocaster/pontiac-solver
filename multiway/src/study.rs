@@ -350,14 +350,14 @@ pub fn estimate(spec: &Spec3) -> Result<Estimate3, String> {
     })
 }
 
-/// Seconds per million (showdown x hand) evaluations per step on one core, with the accuracy measurements a solve
-/// makes along the way counted in. Measured again on 2026-12-02 against whole solves: a 100 bb three-player turn took
-/// 2.3 s a step on one cloud core and 1.27 s on two; the same turn took 0.30 s and a flop 5.4 s a step on a 16-thread
-/// laptop. The earlier figure (0.028) was 2.4 times too low and assumed every thread added 0.8 of a core.
-const SECS_PER_WORK_UNIT: f64 = 0.055;
-/// How many times faster `threads` threads are than one. Each thread adds less than the last (two give 1.75, sixteen
-/// give 5.2): the cards dealt set how much can run side by side, and half of a laptop's threads share a core.
-fn speedup(threads: f64) -> f64 { let t = threads.max(1.0); t / (1.0 + 0.14 * (t - 1.0)) }
+/// Seconds per million (showdown x hand) evaluations per step on one core. Measured on 2026-12-02 at a fixed number of
+/// steps on an 8-core, 16-thread laptop (a 100 bb three-player turn: 2.04 s a step on one thread, 0.31 s on sixteen; a
+/// flop: 5.0 s on sixteen) and on a two-core cloud machine (the same turn: 2.6 s and 1.4 s). The earlier figure (0.028)
+/// was more than twice too low and assumed every thread added 0.8 of a core.
+const SECS_PER_WORK_UNIT: f64 = 0.062;
+/// How many times faster `threads` threads are than one, as measured on that laptop: 4 give about 3, 8 about 5,
+/// 16 about 7. Half of a laptop's threads share a core with another, and the cards dealt set how much can run side by side.
+fn speedup(threads: f64) -> f64 { let t = threads.max(1.0); t / (1.0 + 0.09 * (t - 1.0)) }
 /// Fixed cost of visiting a tree node three times per step.
 const SECS_PER_NODE: f64 = 1.0e-6;
 
