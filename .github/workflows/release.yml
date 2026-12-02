@@ -43,6 +43,10 @@ jobs:
             cli_out: pontiac-linux-x64
             tauri_args: ""
     runs-on: ${{ matrix.os }}
+    # Nobody on the project can test the macOS build, so it never holds up the others: if it fails or is cancelled,
+    # the run still counts as passed and a release is published with the Windows and Linux files.
+    continue-on-error: ${{ matrix.name == 'macos-universal' }}
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
 
