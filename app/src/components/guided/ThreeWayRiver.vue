@@ -557,6 +557,13 @@ watch([depth, openTo, anteKind], () => { if (format.value === "tourney") pickSce
 const T_SEATS: Record<string, string[]> = { open_two: ["bb_vs_late", "open_CO", "btn_flat"], call_btn: ["bb_vs_late", "open_CO", "btn_flat"], bb_two: ["bb_vs_early", "open_MP", "btn_flat"] };
 
 const sizingId = ref("std");
+/** Bet sizes typed on the setup page in place of a preset, and an accuracy target in place of the usual one. */
+export type Own3 = { flop: string; turn: string; bet: string; raise: string; max: number };
+const ownSizes = ref<Own3 | null>(null); const ownAccuracy = ref(0);
+const sizingFor = (id: string, own?: Own3 | null) => (id === "own" && own
+  ? { id: "own", label: "Your own sizes", flop: own.flop, turn: own.turn, bet: own.bet, raise: own.raise, turnMax: Math.max(1, Math.min(2, own.max)), max: Math.max(1, own.max) }
+  : SIZINGS3.find((x) => x.id === id) ?? SIZINGS3[0]);
+const accuracyFor = (cards: number, own?: number) => (own && own > 0 ? own : [0.5, 0.3, 0.1][cards - 3] ?? 0.1);
 const DETAILS = [
   { id: "fast", label: "Balanced sample: one card of each rank (fastest)", turn: 1, river: 1 },
   { id: "better", label: "Larger sample: two turn cards of each rank", turn: 2, river: 1 },
@@ -628,13 +635,13 @@ const leaks = computed<api.Leak3[]>(() => {
 });
 const detail = computed(() => detailOptions.value.find((d) => d.id === detailId.value) ?? detailOptions.value[0]);
 const spec = computed<api.Spec3>(() => {
-  const s = SIZINGS3.find((x) => x.id === sizingId.value)!;
+  const s = sizingFor(sizingId.value, ownSizes.value);
   return {
     ranges: [players[0].range, players[1].range, players[2].range], board: board.value.map(cardStr).join(""),
     pot: pot.value * scale.value, stack: Math.max(...stacks) * scale.value, stacks: [stacks[0] * scale.value, stacks[1] * scale.value, stacks[2] * scale.value], rake_rate: Math.max(0, rakePct.value || 0) / 100, rake_cap: Math.max(0, rakeCap.value || 0) * scale.value, flop_bet_sizes: s.flop, flop_max_raises: s.turnMax, turn_bet_sizes: s.turn, turn_max_raises: s.turnMax,
     bet_sizes: s.bet, raise_sizes: s.raise, max_raises: s.max, allin_spr: 1.0, threads: 0,
     turn_cards: detail.value.turn, river_cards: board.value.length === 5 ? 0 : detail.value.river,
-    accuracy_pct: [0.5, 0.3, 0.1][board.value.length - 3] ?? 0.1, max_iter: [400, 300, 600][board.value.length - 3] ?? 600, leaks: leaks.value,
+    accuracy_pct: accuracyFor(board.value.length, ownAccuracy.value), max_iter: ([400, 300, 600][board.value.length - 3] ?? 600) * (ownAccuracy.value > 0 ? 10 : 1), leaks: leaks.value,
     ...(icm.value ? { icm_payouts: icm.value.payouts, icm_others: icm.value.others.map((x) => x * scale.value) } : {}),
     ...(removedLines.value.length ? { removed_lines: removedLines.value } : {}),
   };
@@ -690,10 +697,10 @@ const progressPct = computed(() => {
   const byIter = progress.value[2] ? progress.value[1] / progress.value[2] : 0;
   return Math.round(100 * Math.max(byAccuracy, byIter));
 });
-type Custom3 = { format: "cash" | "tourney"; names: string[]; ranges: string[]; hero: number; pot: number; stacks: number[]; board: number[]; rakePct: number; rakeCap: number; habitSeat: number; profile: string | null; sizingId: string; laterId: string; icm?: { payouts: number[]; others: number[] }; /** bets and raises left out of the tree (the simpler tree) */ removed?: string[]; /** the cards of a pasted hand, tracked on the result */ heroHand?: string; /** the pasted hand's play after the flop, in the setup's units, for the review */ line?: api.Review3Step[] };
+type Custom3 = { format: "cash" | "tourney"; names: string[]; ranges: string[]; hero: number; pot: number; stacks: number[]; board: number[]; rakePct: number; rakeCap: number; habitSeat: number; profile: string | null; sizingId: string; own?: Own3; accuracyPct?: number; laterId: string; icm?: { payouts: number[]; others: number[] }; /** bets and raises left out of the tree (the simpler tree) */ removed?: string[]; /** the cards of a pasted hand, tracked on the result */ heroHand?: string; /** the pasted hand's play after the flop, in the setup's units, for the review */ line?: api.Review3Step[] };
 /** Size and time of a spot from the spot builder, without touching what is on this screen. */
 async function previewCustom(p: Custom3): Promise<{ text: string; problem: string; slow?: string; mb?: number }> {
-  const sz = SIZINGS3.find((x) => x.id === p.sizingId) ?? SIZINGS3[0];
+  const sz = sizingFor(p.sizingId, p.own);
   const k = p.format === "tourney" ? 100 : 1;
   const opts = p.board.length === 3 ? DETAILS : [{ id: "exact", turn: 0, river: 0 }, { id: "fast", turn: 0, river: 1 }];
   const d = opts.find((x) => x.id === p.laterId) ?? opts[0];
@@ -702,7 +709,7 @@ async function previewCustom(p: Custom3): Promise<{ text: string; problem: strin
     pot: p.pot * k, stack: Math.max(...p.stacks) * k, stacks: [p.stacks[0] * k, p.stacks[1] * k, p.stacks[2] * k], rake_rate: Math.max(0, p.rakePct || 0) / 100, rake_cap: Math.max(0, p.rakeCap || 0) * k,
     flop_bet_sizes: sz.flop, flop_max_raises: sz.turnMax, turn_bet_sizes: sz.turn, turn_max_raises: sz.turnMax, bet_sizes: sz.bet, raise_sizes: sz.raise, max_raises: sz.max,
     turn_cards: d.turn, river_cards: p.board.length === 5 ? 0 : d.river, leaks: [],
-    accuracy_pct: [0.5, 0.3, 0.1][p.board.length - 3] ?? 0.1, max_iter: [400, 300, 600][p.board.length - 3] ?? 600,
+    accuracy_pct: accuracyFor(p.board.length, p.accuracyPct), max_iter: ([400, 300, 600][p.board.length - 3] ?? 600) * (p.accuracyPct ? 10 : 1),
     icm_payouts: p.icm?.payouts ?? [], icm_others: (p.icm?.others ?? []).map((x) => x * k),
   };
   try {
@@ -738,6 +745,7 @@ async function applyCustom(p: Custom3) {
   habitSeat.value = p.habitSeat; icm.value = p.icm && p.format === "tourney" ? { payouts: [...p.icm.payouts], others: [...p.icm.others] } : null;
   if (p.profile && PROFILES.some((x) => x.id === p.profile)) profileId.value = p.profile;
   await nextTick();
+  ownSizes.value = p.own ? { ...p.own } : null; ownAccuracy.value = p.accuracyPct ?? 0;
   sizingId.value = p.sizingId;
   if (detailOptions.value.some((x) => x.id === p.laterId)) detailId.value = p.laterId;
   step.value = "setup"; error.value = "";

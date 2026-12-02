@@ -107,15 +107,10 @@
             <p class="hint mt-1">Solves the hands one after another, biggest first, and prices every decision made after the flop against its solve: what the action taken gave up, added up by street and by kind of mistake. Each hand takes minutes, so choose how many; it can run overnight and be stopped at any time, and what is done is kept. Pots with two or three players at the flop are covered; bigger ones are not available yet.</p>
             <div class="flex flex-wrap items-center gap-2 mt-2 text-sm">
               <label for="leak-count">Review the</label>
-              <select id="leak-count" v-model.number="leakCount" class="input !py-1 !w-auto" :disabled="leaksRunning">
-                <option v-for="n in [5, 10, 25, 50, 100].filter((n) => n < session!.hands.length)" :key="n" :value="n">{{ n }} biggest</option>
-                <option :value="0">all {{ session.hands.length }}</option>
-              </select>
-              <span>hands,</span>
+              <input id="leak-count" v-model.number="leakCount" type="number" min="0" :max="session.hands.length" class="input !py-1 !w-20 text-right" :disabled="leaksRunning" list="leak-counts" :title="`Any number up to ${session.hands.length}; 0 means all of them`" /><datalist id="leak-counts"><option value="5"></option><option value="10"></option><option value="25"></option><option value="50"></option><option value="100"></option></datalist>
+              <span>biggest hands{{ leakCount ? "" : " (0: all " + session.hands.length + ")" }},</span>
               <label for="leak-size">leaving out solves over</label>
-              <select id="leak-size" v-model.number="leakMaxMb" class="input !py-1 !w-auto" :disabled="leaksRunning" title="A solve's size is the best guide to how long it takes. The big ones are deep-stacked pots with wide ranges.">
-                <option :value="250">250 MB (quickest)</option><option :value="1000">1 GB</option><option :value="3000">3 GB</option><option :value="0">no limit</option>
-              </select>
+              <span class="inline-flex items-center gap-1"><input id="leak-size" v-model.number="leakMaxMb" type="number" min="0" step="250" class="input !py-1 !w-24 text-right" :disabled="leaksRunning" list="leak-sizes" title="A solve's size is the best guide to how long it takes; the big ones are deep-stacked pots with wide ranges. Any number; 0 means no limit, and a solve bigger than the free memory still asks first." /> MB{{ leakMaxMb ? "" : " (0: no limit)" }}</span><datalist id="leak-sizes"><option value="250"></option><option value="1000"></option><option value="3000"></option><option value="8000"></option></datalist>
               <label class="flex items-center gap-1" title="One bet size on each street. Deep pots then fit in memory and each hand takes far less time; the price of a mistake moves a little."><input id="leak-simple" v-model="leakSimple" type="checkbox" class="rounded border-rule text-felt focus:ring-felt" :disabled="leaksRunning" /> one bet size a street</label>
               <button v-if="!leaksRunning" class="btn-quiet" :disabled="!!solving || queueRunning || leaksLeft === 0" @click="runLeaks">{{ leaks.length ? (leaksLeft ? `Go on (${leaksLeft} to do)` : "All done") : "Start" }}</button>
               <button v-else class="btn-quiet" @click="stopLeaks">Stop</button>
@@ -479,6 +474,7 @@
                     <option value="std">Standard: one size early, river 33% or 75%</option>
                     <option value="simple">Simple: one size, 66% (fastest; best for flops)</option>
                     <option value="big">Detailed: two sizes early, three river sizes</option>
+                    <option value="own">Your own sizes…</option>
                   </select>
                 </label>
                 <label class="field"><span>Later cards</span>
@@ -488,10 +484,21 @@
                     <option value="exact">Every card (exact; flops need a lot of memory)</option>
                   </select>
                 </label>
+                <label class="field" title="How close to balanced play the solve gets before it stops, as a share of the pot. Empty: 0.5% on a flop, 0.3% on a turn, 0.1% on a river. Smaller takes longer, and a three-player solve can level off before a very small target: it then stops at its step limit and the result shows what it reached."><span>Accuracy (% of pot)</span><input v-model.number="acc3" type="number" min="0.01" max="5" step="0.05" class="input w-24" placeholder="usual" /></label>
                 <template v-if="table.game === 'cash'">
                   <label class="field"><span>Rake (% of pot)</span><input v-model.number="rakePct" type="number" min="0" max="20" step="0.5" class="input w-24" /></label>
                   <label class="field"><span>Rake cap ($)</span><input v-model.number="rakeCap" type="number" min="0" class="input w-24" /></label>
                 </template>
+              </div>
+              <div v-if="spot.players.length === 3 && sizing3 === 'own'" class="mt-3 rounded-lg border border-rule p-3">
+                <div class="flex flex-wrap items-end gap-3">
+                  <label class="field"><span>Flop bets</span><input v-model="own3.flop" class="input w-32" placeholder="66%" aria-label="Three-player flop bets" /></label>
+                  <label class="field"><span>Turn bets</span><input v-model="own3.turn" class="input w-32" placeholder="66%" aria-label="Three-player turn bets" /></label>
+                  <label class="field"><span>River bets</span><input v-model="own3.bet" class="input w-36" placeholder="33%, 75%" aria-label="Three-player river bets" /></label>
+                  <label class="field"><span>Raises</span><input v-model="own3.raise" class="input w-24" placeholder="60%" aria-label="Three-player raises" /></label>
+                  <label class="field"><span>Most raises a street</span><input v-model.number="own3.max" type="number" min="1" max="6" class="input w-24" aria-label="Most raises a street" /></label>
+                </div>
+                <p class="hint mt-2">Sizes are percentages of the pot, separated by commas. Nothing is ruled out, but every extra size multiplies a three-player tree, on the flop most of all: the estimate on the right says what a choice needs before anything is solved.</p>
               </div>
             </template>
           </section>
@@ -634,7 +641,7 @@ export interface Solve2 { autoSizes?: boolean; res: ScenarioResult; format: "liv
 export type Line3Step = { kind: "action"; who: number; verb: "fold" | "check" | "call" | "bet" | "raise"; to: number } | { kind: "card"; card: string };
 export interface Solve3 {
   format: "cash" | "tourney"; names: string[]; ranges: string[]; hero: number; pot: number; stacks: number[]; board: number[];
-  rakePct: number; rakeCap: number; habitSeat: number; profile: string | null; sizingId: string; laterId: string;
+  rakePct: number; rakeCap: number; habitSeat: number; profile: string | null; sizingId: string; own?: { flop: string; turn: string; bet: string; raise: string; max: number }; accuracyPct?: number; laterId: string;
   /** the cards of a pasted hand, tracked on the result */
   heroHand?: string;
   /** the pasted hand's play after the flop, for the review: `who` is the index in `names`, amounts in the setup's units */
@@ -814,6 +821,7 @@ const treeSpec = computed<StudySpec | null>(() => {
 const accuracyPct = ref(0.5);
 const autoSizes = ref(false);
 const sizing3 = ref("simple"); const later3 = ref("fast");
+const own3 = reactive({ flop: "66%", turn: "66%", bet: "33%, 75%", raise: "60%", max: 3 }); const acc3 = ref<number | "">("");
 // flops default to the light tree and a card sample; later streets to fuller sizes and every card. A manual choice sticks.
 const touched3 = ref(false);
 watch(() => board.value.length, (n) => { if (touched3.value) return; sizing3.value = n <= 3 ? "simple" : "std"; later3.value = n <= 3 ? "fast" : "exact"; }, { immediate: true });
@@ -880,7 +888,7 @@ function payload(): { two?: Solve2; three?: Solve3 } {
   }
   return { three: {
     format: table.game, names: ps.map((p) => p.name), ranges: ps.map((p) => edits[p.seat]), hero: ps.findIndex((p) => p.hero), pot: pre.value.pot, stacks: ps.map((p) => p.behind),
-    board: [...board.value], rakePct: tourney ? 0 : rakePct.value, rakeCap: tourney ? 0 : rakeCap.value, habitSeat: hab ? ps.indexOf(hab) : -1, profile, sizingId: sizing3.value, laterId: later3.value,
+    board: [...board.value], rakePct: tourney ? 0 : rakePct.value, rakeCap: tourney ? 0 : rakeCap.value, habitSeat: hab ? ps.indexOf(hab) : -1, profile, sizingId: sizing3.value, ...(sizing3.value === "own" ? { own: { ...own3, max: Math.max(1, Math.min(6, Number(own3.max) || 3)) } } : {}), ...(Number(acc3.value) > 0 ? { accuracyPct: Number(acc3.value) } : {}), laterId: later3.value,
     ...(heroHand.value ? { heroHand: heroHand.value } : {}),
     ...(board.value.length === 3 && reviewLine3(ps.map((p) => p.seat)) ? { line: reviewLine3(ps.map((p) => p.seat)) } : {}),
     ...(icmActive.value && icmOthers.value.length && numList(icmPayouts.value).length ? { icm: { payouts: numList(icmPayouts.value), others: [...icmOthers.value] } } : {}),
@@ -1007,9 +1015,9 @@ watch(() => (problem.value ? "" : JSON.stringify(payload())), (key) => {
 // ---- the setup as one value: remembered between sessions, saved by name, listed after each solve
 const mineOpen = ref(false); const setupName = ref("");
 interface Setup { v: 1; table: TableSetup; blindId: string; seats: SeatInput[]; hero: string; keep: string[]; edits: Record<string, string>; board: number[]; exploitSeat: string;
-  sizes: typeof sizes; adv: typeof adv; accuracyPct: number; autoSizes: boolean; sizing3: string; later3: string; touched3: boolean; rakePct: number; rakeCap: number; icmOn: boolean; icmPayouts: string; icmExtra: string }
+  sizes: typeof sizes; adv: typeof adv; accuracyPct: number; autoSizes: boolean; sizing3: string; later3: string; touched3: boolean; own3?: typeof own3; acc3?: number | ""; rakePct: number; rakeCap: number; icmOn: boolean; icmPayouts: string; icmExtra: string }
 const snapshot = (): Setup => JSON.parse(JSON.stringify({ v: 1, table, blindId: blindId.value, seats, hero: hero.value, keep: keep.value, edits, board: board.value, exploitSeat: exploitSeat.value,
-  sizes, adv, accuracyPct: accuracyPct.value, autoSizes: autoSizes.value, sizing3: sizing3.value, later3: later3.value, touched3: touched3.value, rakePct: rakePct.value, rakeCap: rakeCap.value,
+  sizes, adv, accuracyPct: accuracyPct.value, autoSizes: autoSizes.value, sizing3: sizing3.value, later3: later3.value, touched3: touched3.value, own3, acc3: acc3.value, rakePct: rakePct.value, rakeCap: rakeCap.value,
   icmOn: icmOn.value, icmPayouts: icmPayouts.value, icmExtra: icmExtra.value }));
 let restoring = false;
 async function restore(d: unknown): Promise<boolean> {
@@ -1033,7 +1041,7 @@ async function restore(d: unknown): Promise<boolean> {
     rakePct.value = x.rakePct ?? 0; rakeCap.value = x.rakeCap ?? 0;
     icmOn.value = !!x.icmOn; icmPayouts.value = x.icmPayouts ?? icmPayouts.value; icmExtra.value = x.icmExtra ?? "";
     await nextTick();
-    if (x.sizing3) sizing3.value = x.sizing3; if (x.later3) later3.value = x.later3;
+    if (x.sizing3) sizing3.value = x.sizing3; if (x.later3) later3.value = x.later3; if (x.own3) Object.assign(own3, x.own3); acc3.value = x.acc3 ?? "";
     exploitSeat.value = x.exploitSeat ?? "";
     heroHand.value = ""; hhDone.value = false; fromPreflop.value = "";
     return true;
@@ -1186,7 +1194,7 @@ const leakKey = () => { const t = hhSource.value; let h = 0; for (let i = 0; i <
 function loadLeaks() { try { const v = JSON.parse(localStorage.getItem(leakKey()) ?? "[]"); leaks.value = Array.isArray(v) ? v : []; } catch { leaks.value = []; } leakError.value = ""; }
 function keepLeaks() { try { localStorage.setItem(leakKey(), JSON.stringify(leaks.value)); } catch { /* storage full: kept until the page closes */ } }
 function clearLeaks() { leaks.value = []; try { localStorage.removeItem(leakKey()); } catch { /* nothing kept */ } }
-const leakTodo = computed(() => { const s = session.value; if (!s) return []; const done = new Set(leaks.value.map((h) => h.no)); const pick = leakCount.value ? s.hands.slice(0, leakCount.value) : s.hands; return pick.filter((h) => !done.has(h.no)); });
+const leakTodo = computed(() => { const s = session.value; if (!s) return []; const done = new Set(leaks.value.map((h) => h.no)); const n = Math.max(0, Math.round(Number(leakCount.value) || 0)); const pick = n ? s.hands.slice(0, n) : s.hands; return pick.filter((h) => !done.has(h.no)); });
 const leaksLeft = computed(() => leakTodo.value.length);
 const clock = (s: number) => (s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s` : `${Math.floor(s / 3600)}h ${String(Math.floor((s % 3600) / 60)).padStart(2, "0")}m`);
 const leakClock = computed(() => clock(Math.max(0, Math.round((leakNow.value - leakBegan.value) / 1000))));
@@ -1215,7 +1223,7 @@ async function runLeaks() {
       await settle(1500); // the size estimate for the spot now on screen
       if (problem.value || estimate.problem) { row.note = problem.value || estimate.problem; leaks.value.push(row); keepLeaks(); continue; }
       if (estimate.slow && !memory.allowSlow) { row.note = "Bigger than the free memory."; leaks.value.push(row); keepLeaks(); continue; }
-      if (leakMaxMb.value && (estimate.mb ?? 0) > leakMaxMb.value) { row.note = `Left out: its solve needs about ${estimate.mb! >= 1024 ? (estimate.mb! / 1024).toFixed(1) + " GB" : Math.round(estimate.mb!) + " MB"}, over the limit chosen.`; leaks.value.push(row); keepLeaks(); continue; }
+      if (Number(leakMaxMb.value) > 0 && (estimate.mb ?? 0) > Number(leakMaxMb.value)) { row.note = `Left out: its solve needs about ${estimate.mb! >= 1024 ? (estimate.mb! / 1024).toFixed(1) + " GB" : Math.round(estimate.mb!) + " MB"}, over the limit chosen.`; leaks.value.push(row); keepLeaks(); continue; }
       const p = payload(); const kind = p.two ? "two" : "three";
       if ((p.two && !p.two.line?.length) || (p.three && !p.three.line?.length)) { row.note = "No play after the flop that the solve can follow."; leaks.value.push(row); keepLeaks(); continue; }
       solving.value = kind; withHabit.value = false; progress.value = [0, 0, 1, 100];

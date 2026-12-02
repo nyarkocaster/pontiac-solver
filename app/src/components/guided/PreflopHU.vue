@@ -16,12 +16,13 @@
       <div>
         <span class="lbl">Button may open to</span>
         <div class="flex gap-1.5">
-          <button v-for="s in [2, 2.5, 3]" :key="s" class="pill" :class="opens.includes(s) ? 'pill-on' : ''" :aria-pressed="opens.includes(s)" @click="toggleOpen(s)">{{ s }} bb</button>
+          <button v-for="s in openChoices" :key="s" class="pill" :class="opens.includes(s) ? 'pill-on' : ''" :aria-pressed="opens.includes(s)" @click="toggleOpen(s)">{{ s }} bb</button>
+          <form class="flex items-center gap-1" title="Any other opening size, in big blinds. Each size added makes the solve longer." @submit.prevent="addOpen"><input v-model.number="otherOpen" type="number" min="2" :max="stack" step="0.1" class="input !py-1 !w-20" placeholder="other" aria-label="Another opening size in big blinds" /><button class="pill" :disabled="!(Number(otherOpen) >= 2)">Add</button></form>
         </div>
       </div>
       <label class="flex items-center gap-2 text-sm"><input v-model="limp" type="checkbox" class="rounded text-felt" />Button may limp</label>
       <label class="block"><span class="lbl">Re-raise size</span>
-        <select v-model.number="reraise" class="input w-full"><option :value="2.5">2.5 × the raise</option><option :value="3">3 × the raise</option><option :value="3.5">3.5 × the raise</option></select>
+        <span class="flex items-center gap-2"><input v-model.number="reraise" type="number" min="2" max="10" step="0.1" class="input w-24" list="reraise-usual" aria-label="Re-raise size as a multiple of the raise" /> × the raise</span><datalist id="reraise-usual"><option value="2.5"></option><option value="3"></option><option value="3.5"></option><option value="4"></option></datalist>
       </label>
       <button class="btn-solve w-full" :disabled="busy || !opens.length && !limp" @click="run">{{ busy ? "Solving…" : res ? "Solve again" : "Solve" }}</button>
     </div>
@@ -127,6 +128,9 @@ const store = useStore();
 const stack = ref(20); const opens = ref<number[]>([2]); const limp = ref(true); const reraise = ref(3); const ante = ref(0);
 const res = ref<Preflop | null>(null); const busy = ref(false); const error = ref("");
 const trail = ref<{ id: number; label: string }[]>([]);
+const otherOpen = ref<number | "">("");
+const openChoices = computed(() => [...new Set([2, 2.5, 3, ...opens.value])].sort((a, b) => a - b));
+function addOpen() { const v = Math.round(Number(otherOpen.value) * 100) / 100; if (v >= 2 && !opens.value.includes(v)) opens.value = [...opens.value, v].sort((a, b) => a - b); otherOpen.value = ""; }
 const toggleOpen = (s: number) => { opens.value = opens.value.includes(s) ? opens.value.filter((x) => x !== s) : [...opens.value, s].sort((a, b) => a - b); };
 // how far the button's first decision moved in the final round, in percentage points
 const drift = computed(() => { const h = res.value?.accurate; if (!h || h.length < 2) return 0; const x = h[h.length - 1].root_freqs, y = h[h.length - 2].root_freqs; return Math.max(...x.map((v, i) => Math.abs(v - (y[i] ?? v)))) * 100; });
@@ -138,7 +142,7 @@ function openFile(ev: Event) {
 }
 async function run() {
   busy.value = true; error.value = "";
-  try { res.value = await preflopSolve({ stack: stack.value, open_sizes: opens.value, limp: limp.value, reraise: reraise.value, ante: ante.value, small_blind: 0.5 }); trail.value = []; }
+  try { res.value = await preflopSolve({ stack: stack.value, open_sizes: opens.value, limp: limp.value, reraise: Math.max(2, Math.min(10, Number(reraise.value) || 3)), ante: ante.value, small_blind: 0.5 }); trail.value = []; }
   catch (e) { error.value = String((e as Error).message ?? e); }
   finally { busy.value = false; }
 }

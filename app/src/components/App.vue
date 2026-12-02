@@ -62,7 +62,8 @@ const scratch3 = ref<Pane3 | null>(null);
 const fail = { ok: false, error: "The solver screen is not ready yet. Try again." };
 
 // ---- results open as tabs, two-player and three-player alike; each tab's solve lives in its own backend slot
-const MAX_TABS = 6;
+// Results not on screen wait on disk and hold no memory, so the limit is only what a tab strip can show and scroll.
+const MAX_TABS = 24;
 const panes: Record<number, Pane> = {};
 const panes3: Record<number, Pane3> = {};
 const setPane = (id: number, el: unknown) => { if (el) panes[id] = el as Pane; else delete panes[id]; };

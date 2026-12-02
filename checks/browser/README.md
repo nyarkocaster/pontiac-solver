@@ -36,5 +36,6 @@ Set `PONTIAC_FAKE_FREE_MB` before starting the server to pretend a given amount 
 | `ui32.py` | Hand review on a three-player result: a pasted three-way hand priced decision by decision, then on through an exact turn solve (about 5 minutes on two cores) |
 | `ui33.py` | The leak finder: a file of many hands opened, read as one player's, the biggest reviewed one after another and the report read. Arguments: the file, the player, how many, the size limit in MB. Needs a hand file of your own; none ships with the repository |
 | `ui34.py` | How the app feels: every wait on the backend is timed and checked for a visible sign that the app is working (status line, the bar under the menu, a progress bar); prints each kind of call with its longest wait. A wait over 0.4 s with no sign counts as a fault. About two minutes |
+| `ui35.py` | Nothing limited to a short list: typed three-player bet sizes and accuracy, any number of flops in the flop report, any opening size and re-raise in the preflop tool, a spot with no seat marked as the player's own. About five minutes |
 | `cont.py` | Backend only: a continued solve against one solved straight through |
 | `simp.py` | Backend only: rare lines, the simpler tree, the cost of rounding |
