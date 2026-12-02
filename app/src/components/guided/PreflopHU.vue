@@ -6,17 +6,17 @@
       can check, call, re-raise or move all-in. Use it for stacks where push-or-fold is too blunt, roughly 12 big blinds and up.
     </p>
     <div v-if="embedded" class="panel text-sm">
-      <template v-if="hasChart"><b>{{ stack }} bb has a solved chart, for an ante of {{ CHART_ANTE }} bb each.</b>
-        <span class="text-muted"> This table's ante is different, so only the estimate below fits it exactly.</span>
-        <button class="btn-solve w-full mt-2" @click="emit('chartAnte')">Use the chart's ante</button></template>
+      <template v-if="others.length"><b>{{ stack }} bb is solved for: {{ others.map(chartName).join("; ") }}.</b>
+        <span class="text-muted"> This table is set up differently, so only the estimate below fits it exactly.</span>
+        <button v-for="c in others" :key="chartName(c)" class="btn-solve w-full mt-2" @click="emit('chartSetup', c.ante, c.rake)">Switch the table to {{ chartName(c) }}</button></template>
       <template v-else><b>{{ stack }} bb: no solved chart yet.</b>
-        <span class="text-muted"> Solved so far: {{ charts.map((c) => c.stack + " bb").join(", ") }}. For this stack, set the sizes below and press Estimate; it takes a few minutes.</span></template>
+        <span class="text-muted"> Solved so far: {{ [...new Set(charts.map((c) => c.stack + " bb"))].join(", ") }}. For this stack, set the sizes below and press Estimate; it takes a few minutes.</span></template>
     </div>
     <div v-if="!embedded" class="panel mt-3">
       <h3 class="font-bold text-sm">Solved charts</h3>
       <p class="hint mt-0.5 explain">Worked out with every flop line solved, not estimated. Pick a stack to open its chart.</p>
       <div class="flex flex-wrap gap-1.5 mt-2" role="group" aria-label="Open a solved chart">
-        <button v-for="c in charts" :key="c.stack" class="pill !px-2.5" :class="res?.chart?.stack_bb === c.stack ? 'pill-on' : ''" :disabled="busy" @click="openChart(c.stack)">{{ c.stack }} bb</button>
+        <button v-for="c in charts" :key="c.stack + chartName(c)" class="pill !px-2.5" :title="chartName(c)" :disabled="busy" @click="openChart(c.stack, c.ante, c.rake)">{{ c.stack }} bb</button>
       </div>
       <p class="hint mt-2">{{ charts.length === 1 ? "One stack so far" : charts.length + " stacks so far" }}; more are being solved. For any other stack or other bet sizes, use the quick estimate below.</p>
     </div>
@@ -166,11 +166,12 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
+import { charts, chartFor, chartsAt, chartName, SET_ANTE } from "../../guided/preflopCharts";
 import { preflopSolve, type Preflop, type FlopLine } from "../../guided/api3";
 import { useStore } from "../../store";
 
-const props = defineProps<{ /** shown inside Study a spot: follows that page's stack, and a line that reaches a flop carries on there */ embedded?: boolean; startStack?: number; startAnte?: number }>();
-const emit = defineEmits<{ (e: "flop"): void; (e: "chartAnte"): void }>();
+const props = defineProps<{ /** shown inside Study a spot: follows that page's stack, and a line that reaches a flop carries on there */ embedded?: boolean; startStack?: number; startAnte?: number; startRake?: boolean }>();
+const emit = defineEmits<{ (e: "flop"): void; (e: "chartSetup", ante: number, rake: boolean): void }>();
 const store = useStore();
 const stack = ref(20); const opens = ref<number[]>([2]); const limp = ref(true); const reraise = ref(3); const ante = ref(0);
 const res = ref<Preflop | null>(null); const busy = ref(false); const error = ref("");
@@ -182,15 +183,12 @@ const toggleOpen = (s: number) => { opens.value = opens.value.includes(s) ? open
 // how far the button's first decision moved in the final round, in percentage points
 const drift = computed(() => { const h = res.value?.accurate; if (!h || h.length < 2) return 0; const x = h[h.length - 1].root_freqs, y = h[h.length - 2].root_freqs; return Math.max(...x.map((v, i) => Math.abs(v - (y[i] ?? v)))) * 100; });
 // Charts shipped with the app: one file per stack in src/assets/preflop, loaded when asked for.
-const CHART_FILES = import.meta.glob("../../assets/preflop/hu_*bb.json") as Record<string, () => Promise<{ default: Preflop }>>;
-// every chart run uses the same blinds and ante: 0.5 and 1, each player anteing an eighth of a big blind
-const CHART_ANTE = 0.125;
-const hasChart = computed(() => charts.some((c) => c.stack === stack.value));
-const charts = Object.keys(CHART_FILES).map((path) => ({ stack: Number(/hu_([\d.]+)bb/.exec(path)![1]), path })).sort((a, b) => a.stack - b.stack);
-async function openChart(s: number) {
-  const c = charts.find((x) => x.stack === s); if (!c) return;
+const shownRake = ref(false);
+const others = computed(() => chartsAt(stack.value));
+async function openChart(s: number, a = SET_ANTE, rake = false) {
+  const c = chartFor(s, a, rake); if (!c) return;
   busy.value = true; error.value = "";
-  try { const r = (await CHART_FILES[c.path]()).default; res.value = r; stack.value = s; ante.value = r.ante ?? 0; trail.value = []; }
+  try { const r = await c.load(); res.value = r; stack.value = s; ante.value = r.ante ?? 0; trail.value = []; }
   catch { error.value = "That chart could not be opened."; }
   finally { busy.value = false; }
 }
@@ -242,12 +240,13 @@ const copied = ref("");
 async function copy(l: FlopLine) { try { await navigator.clipboard.writeText(`Button: ${l.button_range}\nBig blind: ${l.big_blind_range}`); copied.value = l.path; } catch { /* clipboard not available */ } }
 function study(l: FlopLine) { store.preflopLine = { stack: stack.value, ante: ante.value, path: l.path, button: l.button_range, bigBlind: l.big_blind_range }; store.navView = "builder"; emit("flop"); }
 // inside Study a spot: follow that page's stack. A stack with a solved chart opens it; any other gets the quick estimate.
-if (props.embedded) watch(() => [props.startStack, props.startAnte] as const, ([s]) => {
+if (props.embedded) watch(() => [props.startStack, props.startAnte, props.startRake] as const, ([s]) => {
   const a = props.startAnte ?? 0;
-  if (!s || s === stack.value && a === ante.value && res.value) return;
-  stack.value = s; const c = charts.find((x) => x.stack === s);
-  // the solved charts are for one ante; at any other, the estimate is the honest answer
-  if (c && Math.abs(a - CHART_ANTE) < 1e-9) void openChart(s); else { ante.value = a; res.value = null; trail.value = []; }
+  if (!s || s === stack.value && a === ante.value && !!props.startRake === shownRake.value && res.value) return;
+  shownRake.value = !!props.startRake;
+  stack.value = s;
+  // a chart is opened only for the table's own ante and rake; otherwise the estimate is the honest answer
+  if (chartFor(s, a, !!props.startRake)) void openChart(s, a, !!props.startRake); else { ante.value = a; res.value = null; trail.value = []; }
 }, { immediate: true });
 </script>
 

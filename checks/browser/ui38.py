@@ -22,7 +22,7 @@ async def main():
         await pg.get_by_role("button", name="20 bb", exact=True).first.click(); await pg.wait_for_timeout(800)
         sec0 = pg.locator("section.panel", has=pg.locator("h2.step-title", has_text="Before the flop"))
         print("big-blind ante:", " ".join((await sec0.locator(".tools-side .panel").first.inner_text()).split())[:150])
-        await pg.get_by_role("button", name="Use the chart's ante").click(); await pg.wait_for_timeout(1500)
+        await pg.get_by_role("button", name="Switch the table to 0.125 bb ante each").click(); await pg.wait_for_timeout(1500)
         print("ante now:", await pg.locator("label.field", has_text="Antes").locator("select").input_value())
         print("heads-up, 20 bb:", " ".join((await h()).split()))
         sec = pg.locator("section.panel", has=pg.locator("h2.step-title", has_text="Before the flop"))

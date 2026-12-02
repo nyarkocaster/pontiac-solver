@@ -259,7 +259,7 @@
             <div v-if="headsUpFlow" class="mt-3">
               <p v-if="fromPreflop" class="rounded-lg border border-felt bg-felt-light px-3 py-2 text-sm mb-3" role="status"><b>Line chosen: {{ plainLine(fromPreflop) }}.</b> Both ranges below are this line's ranges. Pick the flop in step 4 and solve; or click another line here.</p>
               <p v-else class="hint mb-3">No line chosen yet. Until one is, the ranges in step 3 are the usual raise and call.</p>
-              <PreflopHU embedded :start-stack="Math.round(table.startStack / table.bb)" :start-ante="table.game === 'tourney' ? (table.ante === 'bb' ? 0.5 : table.ante === 'each' ? 0.125 : 0) : 0" @flop="onPreflopLine" @chart-ante="useChartAnte" />
+              <PreflopHU embedded :start-stack="Math.round(table.startStack / table.bb)" :start-ante="table.game === 'tourney' ? (table.ante === 'bb' ? 0.5 : table.ante === 'each' ? 0.125 : 0) : 0" :start-rake="table.game === 'cash' && adv.rakePct > 0" @flop="onPreflopLine" @chart-setup="useChartSetup" />
             </div>
             <div v-show="!headsUpFlow" class="grid gap-2.5 mt-3" style="grid-template-columns: repeat(auto-fill, minmax(178px, 1fr))">
               <div v-for="st in seats" :key="st.seat" class="seat" :class="[inHand(st.seat) ? 'seat-in' : 'seat-out', hero === st.seat ? 'seat-me' : '']">
@@ -626,6 +626,7 @@
 import { computed, nextTick, reactive, ref, watch } from "vue";
 import RangeSlider from "./RangeSlider.vue";
 import PreflopHU from "./PreflopHU.vue";
+import { chartsAt } from "../../guided/preflopCharts";
 import RangePaint from "./RangePaint.vue";
 import { memory } from "../../guided/memory";
 import { solveFinished } from "../../guided/done";
@@ -927,13 +928,19 @@ const store = useStore();
 const fromPreflop = ref("");
 // Heads-up, the play before the flop is followed action by action on a solved chart (or a quick estimate where no chart
 // exists yet), and the line's two ranges carry on to the flop. The seat-by-seat form stays one click away.
-// Tournament heads-up follows the line unless told otherwise; a cash table starts seat by seat (no solved cash charts yet)
+// Tournament heads-up follows the line unless told otherwise; a cash table starts seat by seat unless its stack has a no-ante chart
 // with the line-follower one click away.
 const byHandPick = ref<boolean | null>(null);
-const byHand = computed({ get: () => byHandPick.value ?? table.game !== "tourney", set: (v: boolean) => { byHandPick.value = v; } });
+const byHand = computed({ get: () => byHandPick.value ?? (table.game !== "tourney" && !chartsAt(Math.round(table.startStack / table.bb)).some((c) => !c.ante)), set: (v: boolean) => { byHandPick.value = v; } });
 const headsUpFlow = computed(() => table.size === 2 && !byHand.value);
 const plainLine = (p: string) => p.replace(/SB/g, "Button").replace(/BB/g, "big blind").replace(/ > /g, ", ").replace(/raise ([\d.]+)/g, "raises to $1").replace(/\blimp\b/g, "limps").replace(/\bcheck\b/g, "checks").replace(/\bcall\b/g, "calls");
-function useChartAnte() { const bb = Math.round(table.startStack / table.bb); setGame("tourney"); table.ante = "each"; table.startStack = bb; setAllStacks(); }
+// match the table to a solved chart: an ante means a tournament table, none keeps the game as it is
+function useChartSetup(ante: number, rake: boolean) {
+  const bb = Math.round(table.startStack / table.bb);
+  if (ante > 0) { if (table.game !== "tourney") setGame("tourney"); table.ante = "each"; table.startStack = bb; }
+  else { if (table.game === "tourney") table.ante = "none"; if (!rake) adv.rakePct = 0; }
+  setAllStacks();
+}
 async function onPreflopLine() { await nextTick(); await nextTick(); document.getElementById("board-step")?.scrollIntoView({ behavior: "smooth", block: "center" }); }
 watch(() => store.preflopLine, async (l) => {
   if (!l) return;
