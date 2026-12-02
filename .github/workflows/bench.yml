@@ -17,9 +17,9 @@ jobs:
         shell: bash
         run: |
           mkdir -p ../bench-out
-          cargo build --release
+          cargo build --release --no-default-features
           cp target/release/pontiac.exe ../bench-out/pontiac-std.exe
-          cargo build --release --features fast-alloc
+          cargo build --release
           cp target/release/pontiac.exe ../bench-out/pontiac-mimalloc.exe
       - name: Time them here
         shell: bash

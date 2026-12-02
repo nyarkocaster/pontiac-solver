@@ -13,6 +13,9 @@ use std::sync::Arc;
 
 use sysinfo::{System, SystemExt};
 
+#[global_allocator]
+static ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 fn main() {
     tauri::Builder::default()
         .manage(Slots::default())

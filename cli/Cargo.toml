@@ -19,10 +19,12 @@ serde_json = "1"
 rayon = "1"
 # pins the derive macros to the version the engine was written for
 bincode_derive = "=2.0.0-rc.3"
-# an allocator that does not slow down when many threads ask for memory at once; tried with `--features fast-alloc`
+# an allocator that does not slow down when many threads ask for memory at once: 2 to 11% faster solves on Windows
+# (checks/bench/results). Build with `--no-default-features` to time the system allocator against it.
 mimalloc = { version = "0.1", default-features = false, optional = true }
 
 [features]
+default = ["fast-alloc"]
 fast-alloc = ["mimalloc"]
 
 [profile.release]

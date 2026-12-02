@@ -14,6 +14,8 @@ rust-version = "1.65"
 tauri-build = { version = "1.5.0", features = [] }
 
 [dependencies]
+# the same allocator the headless program uses: solves ask for many short-lived blocks from many threads at once
+mimalloc = { version = "0.1", default-features = false }
 serde_json = "1.0.107"
 serde = { version = "1.0.188", features = ["derive"] }
 tauri = { version = "1.5.0", features = ["dialog-open", "dialog-save", "fs-read-file", "fs-write-file", "shell-open", "window-request-user-attention"] }
