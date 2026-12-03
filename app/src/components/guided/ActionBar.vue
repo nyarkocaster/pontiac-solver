@@ -1,6 +1,7 @@
 <template>
-  <nav class="action-bar" aria-label="Hand so far">
-    <div ref="strip" class="flex items-stretch gap-1.5 overflow-x-auto pb-0.5">
+  <nav class="action-bar flex items-stretch gap-2" aria-label="Hand so far">
+    <slot name="before" />
+    <div ref="strip" class="flex-1 min-w-0 flex items-stretch gap-1.5 overflow-x-auto pb-0.5">
       <div v-if="board && board.length" class="board" :aria-label="'Board: ' + board.join(' ')">
         <span class="tile-top">Board</span>
         <span class="flex gap-1">
@@ -55,6 +56,8 @@
       <button v-if="steps.length" class="shrink-0 self-center ml-2 text-sm text-felt underline font-bold whitespace-nowrap" @click="$emit('goto', steps.length - 1)">Back one step</button>
       <slot />
     </div>
+    <!-- kept at the right edge whatever the length of the line: how good the solve is, saving, the notebook -->
+    <div v-if="$slots.after" class="shrink-0 flex items-stretch gap-2 pl-2 pb-0.5 border-l border-rule"><slot name="after" /></div>
   </nav>
 </template>
 

@@ -30,45 +30,8 @@
 
       <!-- ================= RESULTS: the page never scrolls; each column scrolls on its own ================= -->
       <div v-if="step === 'results' && node" class="flex-1 min-h-0 flex flex-col">
-        <div class="shrink-0 flex items-center gap-3">
-          <button v-if="!narrow" class="btn-quiet shrink-0" @click="newSpot">New spot</button>
-        <div class="flex-1 min-w-0 flex items-center justify-between gap-4">
-          <div class="min-w-0 flex flex-wrap items-baseline gap-x-3">
-            <h1 class="font-display font-extrabold text-base leading-tight truncate max-w-full" :title="built.description">{{ built.description }}</h1>
-            <p v-if="fromFile" class="text-xs text-muted truncate">
-              From a library file.<template v-if="summary?.base_expl_pct"> Its flop was solved to within {{ summary.base_expl_pct.toFixed(2) }}% of the pot.</template>
-            </p>
-            <p v-else class="text-xs text-muted">
-              <template v-if="furthering">Solving further: step {{ iter }}<template v-if="expl < 100">, within {{ expl.toFixed(2) }}% of the pot</template>. <button class="underline font-bold text-felt" @click="cancel">Stop</button></template>
-              <template v-else>
-                {{ summary?.stopped ? "Stopped early, accurate" : "Accurate" }} to within {{ summary?.base_expl_pct.toFixed(2) }}% of the pot. Solved in {{ secs(summary?.base_secs ?? 0) }}<template v-if="summary?.locked">, exploit solve {{ secs(summary.locked_secs) }}</template>.
-                <template v-if="summary?.can_continue && !relocking">
-                  <button v-if="!furtherOpen" class="underline font-bold text-felt" title="Carry this solve on to a tighter accuracy, from where it stopped" @click="openFurther">Solve further</button>
-                  <span v-else class="inline-flex items-center gap-1.5 align-middle">to within <input v-model.number="furtherPct" type="number" min="0.02" step="0.05" class="input !w-16 !py-0 !px-1 text-xs" aria-label="Accuracy to reach, percent of the pot" @keyup.enter="solveFurther" />% <button class="underline font-bold text-felt" :disabled="!(furtherPct > 0)" @click="solveFurther">Go</button> <button class="underline" @click="furtherOpen = false">Cancel</button></span>
-                </template>
-              </template>
-              <span v-if="furtherNote" class="font-bold" :class="furtherBad ? 'text-danger' : 'text-felt'" role="status"> {{ furtherNote }}</span>
-            </p>
-          </div>
-          <div class="shrink-0 text-right">
-            <div v-if="saveOpen" class="flex items-center gap-2">
-              <input v-model="saveName" class="input !w-72" aria-label="Name for this solve" @keyup.enter="saveNow" />
-              <button class="btn-quiet" :disabled="saveBusy || !saveName.trim()" title="Keeps the whole solve: every turn and river as solved. A large file." @click="saveNow">{{ saveBusy ? "Saving…" : "Save whole" }}</button>
-              <button v-if="board.length === 3" class="btn-quiet" :disabled="saveBusy || !saveName.trim()" title="Keeps the flop only, in a file small enough to send to someone. Turn and river are solved again in a few seconds when a card is picked." @click="shareNow">Save small, to share</button>
-              <button class="text-xs text-muted underline" @click="saveOpen = false">Cancel</button>
-            </div>
-            <span v-else-if="fromFile" class="text-xs text-muted">Library file: the flop is stored, each turn is solved when you pick its card.</span>
-            <button v-else class="btn-quiet" @click="openSave">{{ savedId ? "Saved to library ✓" : "Save to library" }}</button>
-            <p v-if="saveError" class="text-xs font-bold text-danger mt-1">{{ saveError }}</p>
-          </div>
-        </div>
-          <button class="btn-quiet shrink-0" @click="notebookOpen = true">
-            Notebook<span v-if="notebook.length" class="ml-1.5 inline-flex min-w-[1.25rem] justify-center rounded-full bg-felt text-white text-xs px-1.5">{{ notebook.length }}</span>
-          </button>
-        </div>
-
         <!-- which solve is on screen -->
-        <div v-if="summary?.locked" class="shrink-0 mt-2 rounded-lg border border-mine bg-mine-light px-3 py-1.5">
+        <div v-if="summary?.locked" class="shrink-0 rounded-lg border border-mine bg-mine-light px-3 py-1.5">
           <div class="flex flex-wrap items-center gap-3">
             <div class="seg" role="group" aria-label="Which strategy to show">
               <button :class="view === 'base' ? 'seg-on' : ''" @click="setView('base')">Normal strategy</button>
@@ -83,7 +46,47 @@
         </div>
 
         <!-- line -->
-        <ActionBar class="mt-1 shrink-0" :start="['Flop', 'Turn', 'River'][Math.max(0, board.length - 3)] ?? 'Flop'" :board="displayBoard" :pre="built.description" :steps="steps" :now="nowText" :pot="node ? fmt(node.pot) : ''" @goto="goTo" />
+        <ActionBar class="mt-1 shrink-0" :start="['Flop', 'Turn', 'River'][Math.max(0, board.length - 3)] ?? 'Flop'" :board="displayBoard" :pre="built.description" :steps="steps" :now="nowText" :pot="node ? fmt(node.pot) : ''" @goto="goTo">
+          <template #before>
+            <button v-if="!narrow" class="btn-quiet shrink-0 self-center" @click="newSpot">New spot</button>
+            <h1 class="sr-only" :title="built.description">{{ built.description }}</h1>
+          </template>
+          <template #after>
+            <div class="self-center text-right max-w-[10rem] 2xl:max-w-[15rem] leading-snug">
+            <p v-if="fromFile" class="text-xs text-muted">
+              From a library file.<template v-if="summary?.base_expl_pct"> Its flop was solved to within {{ summary.base_expl_pct.toFixed(2) }}% of the pot.</template>
+            </p>
+            <p v-else class="text-xs text-muted">
+              <template v-if="furthering">Solving further: step {{ iter }}<template v-if="expl < 100">, within {{ expl.toFixed(2) }}% of the pot</template>. <button class="underline font-bold text-felt" @click="cancel">Stop</button></template>
+              <template v-else>
+                {{ summary?.stopped ? "Stopped early, accurate" : "Accurate" }} to within {{ summary?.base_expl_pct.toFixed(2) }}% of the pot. Solved in {{ secs(summary?.base_secs ?? 0) }}<template v-if="summary?.locked">, exploit solve {{ secs(summary.locked_secs) }}</template>.
+                <template v-if="summary?.can_continue && !relocking">
+                  <button v-if="!furtherOpen" class="underline font-bold text-felt" title="Carry this solve on to a tighter accuracy, from where it stopped" @click="openFurther">Solve further</button>
+                  <span v-else class="inline-flex items-center gap-1.5 align-middle">to within <input v-model.number="furtherPct" type="number" min="0.02" step="0.05" class="input !w-16 !py-0 !px-1 text-xs" aria-label="Accuracy to reach, percent of the pot" @keyup.enter="solveFurther" />% <button class="underline font-bold text-felt" :disabled="!(furtherPct > 0)" @click="solveFurther">Go</button> <button class="underline" @click="furtherOpen = false">Cancel</button></span>
+                </template>
+              </template>
+              <span v-if="furtherNote" class="font-bold" :class="furtherBad ? 'text-danger' : 'text-felt'" role="status"> {{ furtherNote }}</span>
+            </p>
+          
+            </div>
+            <div class="self-center">
+<div class="shrink-0 text-right">
+            <div v-if="saveOpen" class="flex items-center gap-2">
+              <input v-model="saveName" class="input !w-72" aria-label="Name for this solve" @keyup.enter="saveNow" />
+              <button class="btn-quiet" :disabled="saveBusy || !saveName.trim()" title="Keeps the whole solve: every turn and river as solved. A large file." @click="saveNow">{{ saveBusy ? "Saving…" : "Save whole" }}</button>
+              <button v-if="board.length === 3" class="btn-quiet" :disabled="saveBusy || !saveName.trim()" title="Keeps the flop only, in a file small enough to send to someone. Turn and river are solved again in a few seconds when a card is picked." @click="shareNow">Save small, to share</button>
+              <button class="text-xs text-muted underline" @click="saveOpen = false">Cancel</button>
+            </div>
+            <span v-else-if="fromFile" class="text-xs text-muted">Library file: the flop is stored, each turn is solved when you pick its card.</span>
+            <button v-else class="btn-quiet" @click="openSave">{{ savedId ? "Saved to library ✓" : "Save to library" }}</button>
+            <p v-if="saveError" class="text-xs font-bold text-danger mt-1">{{ saveError }}</p>
+          </div>
+            </div>
+            <button class="btn-quiet shrink-0 self-center" @click="notebookOpen = true">
+            Notebook<span v-if="notebook.length" class="ml-1.5 inline-flex min-w-[1.25rem] justify-center rounded-full bg-felt text-white text-xs px-1.5">{{ notebook.length }}</span>
+          </button>
+          </template>
+        </ActionBar>
 
         <div class="res-grid mt-1.5 flex-1 min-h-0" :class="[wide ? 'res-wide' : '', slow ? 'stale' : '']" :aria-busy="slow">
           <!-- left: the chart, or the card to deal -->
@@ -1576,7 +1579,7 @@ const saveTakeaway = () => {
 .panel { @apply bg-surface rounded-xl border border-rule p-3; }
 /* results: the page stays put and each column scrolls by itself */
 /* the chart column is as wide as the chart can be tall, so nothing is lost beside it; the rest goes to the other columns */
-.res-grid { display: grid; gap: 0.5rem; grid-template-columns: clamp(25rem, calc(100vh - 18.5rem), 50%) minmax(0, 1fr); }
+.res-grid { display: grid; gap: 0.5rem; grid-template-columns: clamp(25rem, calc(100vh - 16.4rem), 50%) minmax(0, 1fr); }
 .res-col { min-height: 0; overflow-y: auto; padding-right: 0.125rem; scrollbar-gutter: stable; scrollbar-width: thin; }
 .res-right { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 0.5rem; padding-right: 0.125rem; scrollbar-width: thin; }
 .res-right > .res-col { overflow: visible; flex-shrink: 0; padding-right: 0; }

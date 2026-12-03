@@ -10,28 +10,8 @@
 
       <!-- ================= RESULTS: laid out like the two-player result; the page never scrolls, each column scrolls on its own ================= -->
       <div v-if="step === 'results' && node && summary" class="flex-1 min-h-0 flex flex-col">
-        <div class="shrink-0 flex items-center gap-3">
-          <button v-if="!narrow" class="btn-quiet shrink-0" @click="newSpot">New spot</button>
-          <div class="flex-1 min-w-0 flex items-center justify-between gap-4">
-            <div class="min-w-0 flex flex-wrap items-baseline gap-x-3">
-              <h1 class="font-display font-extrabold text-base leading-tight truncate max-w-full" :title="spotTitle">{{ spotTitle }}</h1>
-              <p class="text-xs text-muted truncate">
-                {{ summary.cancelled ? "Stopped early, accurate" : "Accurate" }} to within {{ worstGain.toFixed(2) }}% of the pot. Solved in {{ (which === "base" ? summary.base_secs : summary.locked_secs).toFixed(0) }}s.
-                <span v-if="furthering" class="font-bold" role="status">Solving further: step {{ progress[1] }}.</span>
-              </p>
-            </div>
-            <div class="shrink-0 flex items-center gap-2">
-              <span v-if="saveError" class="text-xs font-bold text-danger">{{ saveError }}</span>
-          <button class="btn-quiet" :disabled="saveState === 'busy'" title="Keeps this solve, so it opens again without solving." @click="saveSpot">{{ saveState === "done" ? "Saved to library ✓" : "Save to library" }}</button>
-            </div>
-          </div>
-          <button class="btn-quiet shrink-0" @click="notebookOpen = true">
-            Notebook<span v-if="notebook.length" class="ml-1.5 inline-flex min-w-[1.25rem] justify-center rounded-full bg-felt text-white text-xs px-1.5">{{ notebook.length }}</span>
-          </button>
-        </div>
-
         <!-- which solve is on screen -->
-        <div v-if="summary.locked" class="shrink-0 mt-2 rounded-lg border border-mine bg-mine-light px-3 py-1.5">
+        <div v-if="summary.locked" class="shrink-0 rounded-lg border border-mine bg-mine-light px-3 py-1.5">
           <div class="seg" role="group" aria-label="Which strategy to show">
             <button :class="which === 'base' ? 'seg-on' : ''" @click="setWhich('base')">Normal strategy</button>
             <button :class="which === 'locked' ? 'seg-on' : ''" @click="setWhich('locked')">{{ lockedLabel }}</button>
@@ -40,6 +20,28 @@
 
         <!-- line so far -->
         <ActionBar class="mt-1 shrink-0" :start="['Flop', 'Turn', 'River'][startLen - 3]" :board="node.board" :pre="spotTitle" :steps="steps" :now="nowText" :pot="money(node.pot)" @goto="goto">
+          <template #before>
+            <button v-if="!narrow" class="btn-quiet shrink-0 self-center" @click="newSpot">New spot</button>
+            <h1 class="sr-only" :title="spotTitle">{{ spotTitle }}</h1>
+          </template>
+          <template #after>
+            <div class="self-center text-right max-w-[10rem] 2xl:max-w-[15rem] leading-snug">
+              <p class="text-xs text-muted">
+                {{ summary.cancelled ? "Stopped early, accurate" : "Accurate" }} to within {{ worstGain.toFixed(2) }}% of the pot. Solved in {{ (which === "base" ? summary.base_secs : summary.locked_secs).toFixed(0) }}s.
+                <span v-if="furthering" class="font-bold" role="status">Solving further: step {{ progress[1] }}.</span>
+              </p>
+            
+            </div>
+            <div class="self-center">
+<div class="shrink-0 flex items-center gap-2">
+              <span v-if="saveError" class="text-xs font-bold text-danger">{{ saveError }}</span>
+          <button class="btn-quiet" :disabled="saveState === 'busy'" title="Keeps this solve, so it opens again without solving." @click="saveSpot">{{ saveState === "done" ? "Saved to library ✓" : "Save to library" }}</button>
+            </div>
+            </div>
+            <button class="btn-quiet shrink-0 self-center" @click="notebookOpen = true">
+            Notebook<span v-if="notebook.length" class="ml-1.5 inline-flex min-w-[1.25rem] justify-center rounded-full bg-felt text-white text-xs px-1.5">{{ notebook.length }}</span>
+          </button>
+          </template>
           <span v-if="node.exact" class="self-center ml-2 text-xs font-bold bg-felt-light border border-felt rounded px-1.5 py-0.5 whitespace-nowrap" title="This turn card was solved on its own with every river card, starting from the ranges the flop solve sends here">exact turn solve</span>
         </ActionBar>
 
@@ -1368,7 +1370,7 @@ onMounted(() => {
 .action-row.action-row-kbd { @apply border-felt ring-2 ring-felt/40; }
 /* the chart column is as wide as the chart can be tall, so nothing is lost beside it; the rest goes to the other columns */
 .info { @apply inline-flex items-center justify-center w-4 h-4 ml-1 rounded-full border border-rule text-[10px] font-bold text-muted cursor-help align-middle; }
-.res-grid { display: grid; gap: 0.5rem; grid-template-columns: clamp(25rem, calc(100vh - 18.5rem), 50%) minmax(0, 1fr); }
+.res-grid { display: grid; gap: 0.5rem; grid-template-columns: clamp(25rem, calc(100vh - 16.4rem), 50%) minmax(0, 1fr); }
 .res-col { min-height: 0; overflow-y: auto; padding-right: 0.125rem; scrollbar-gutter: stable; scrollbar-width: thin; }
 .res-right { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 0.5rem; padding-right: 0.125rem; scrollbar-width: thin; }
 .res-right > .res-col { overflow: visible; flex-shrink: 0; padding-right: 0; }
