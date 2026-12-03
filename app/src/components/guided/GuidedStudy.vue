@@ -1,6 +1,6 @@
 <template>
   <div class="h-full overflow-hidden bg-paper text-ink font-body">
-    <div class="mx-auto pt-3 pb-3 h-full flex flex-col" :class="[step === 'results' ? 'max-w-[2400px]' : 'max-w-[1180px]', narrow ? 'px-3' : 'px-6']">
+    <div class="mx-auto pt-3 pb-3 h-full flex flex-col" :class="[step === 'results' ? 'max-w-[2400px]' : 'max-w-[1180px]', narrow || step === 'results' ? 'px-3' : 'px-6']">
       <!-- nothing solved yet -->
       <div v-if="step === 'setup'" class="max-w-xl mx-auto mt-24 text-center">
         <h1 class="font-display font-extrabold text-2xl">No result yet</h1>
@@ -85,10 +85,10 @@
         <!-- line -->
         <ActionBar class="mt-2 shrink-0" :start="['Flop', 'Turn', 'River'][Math.max(0, board.length - 3)] ?? 'Flop'" :board="displayBoard" :pre="built.description" :steps="steps" :now="nowText" :pot="node ? fmt(node.pot) : ''" @goto="goTo" />
 
-        <div class="res-grid mt-3 flex-1 min-h-0" :class="[wide ? 'res-wide' : '', slow ? 'stale' : '']" :aria-busy="slow">
+        <div class="res-grid mt-2 flex-1 min-h-0" :class="[wide ? 'res-wide' : '', slow ? 'stale' : '']" :aria-busy="slow">
           <!-- left: the chart, or the card to deal -->
           <div class="res-col">
-            <div class="bg-surface rounded-xl border border-rule p-4">
+            <div class="bg-surface rounded-xl border border-rule p-3">
               <template v-if="node.kind === 'player'">
                 <div class="flex items-center justify-between gap-2 flex-wrap">
                   <h3 class="text-sm font-bold">{{ actorName }}'s hands <span class="info" tabindex="0" role="note" title="The fill height shows how much of each hand is still in the range here. A sliver means that hand rarely reaches this point. A dot in the corner marks squares where the suits play differently; click one to see each suit." aria-label="How to read the chart: the fill height shows how much of each hand is still in the range here. A sliver means that hand rarely reaches this point. A dot in the corner marks squares where the suits play differently; click one to see each suit.">i</span></h3>
@@ -108,7 +108,7 @@
                     <span v-if="rangeCopied" class="text-felt font-bold" role="status">{{ rangeCopied }}</span>
                   </div>
                 </div>
-                <details v-if="otherGrid" class="mt-3 rounded-lg border border-rule px-3 py-2" :open="otherOn" @toggle="setOther(($event.target as HTMLDetailsElement).open)">
+                <details v-if="otherGrid" class="mt-2 rounded-lg border border-rule px-3 py-1" :open="otherOn" @toggle="setOther(($event.target as HTMLDetailsElement).open)">
                   <summary class="cursor-pointer font-bold text-sm">What {{ node.player === 0 ? built.ipName : built.oopName }} holds here</summary>
                   <div v-if="otherOn" class="mt-2 max-w-sm">
                     <HandGrid :grid="otherGrid" :colors="['#8792a8']" :selected="null" :mode="chartMode" :fmt-ev="fmt" />
@@ -151,7 +151,7 @@
           <div class="res-right" :class="wide && node.kind === 'player' ? 'res-right-2' : ''">
             <!-- middle: the decision -->
             <div v-if="node.kind === 'player'" class="res-col">
-              <div class="bg-surface rounded-xl border border-rule p-4">
+              <div class="bg-surface rounded-xl border border-rule p-3">
                 <div class="flex items-baseline justify-between gap-3">
                   <h2 class="font-display font-extrabold text-xl">
                     {{ actorName }}
@@ -285,7 +285,7 @@
                   </div>
                 </details>
               </div>
-            <section v-if="node.kind === 'player' && selectedCell !== null && node.grid[selectedCell]" class="panel mt-3" aria-label="The hand picked in the chart">
+            <section v-if="node.kind === 'player' && selectedCell !== null && node.grid[selectedCell]" class="panel mt-2" aria-label="The hand picked in the chart">
               <div class="flex items-center justify-between">
                 <h3 class="font-bold">{{ cellName(selectedCell) }}</h3>
                 <button v-if="node.player === heroIdx" class="text-sm text-felt font-bold underline" @click="trackCell(selectedCell)">Track this hand</button>
@@ -301,7 +301,7 @@
               </template>
               <p v-else class="text-sm text-muted">Not in {{ actorName.toLowerCase() }}'s range at this point.</p>
             </section>
-            <section v-else-if="node.kind === 'player'" class="panel mt-3 text-sm text-muted">
+            <section v-else-if="node.kind === 'player'" class="panel mt-2 text-sm text-muted">
               <b class="text-ink">One hand, suit by suit.</b> Click any square in the chart: that hand opens here with what each suit combination does and what it is worth. Squares with a dot play their suits differently.
             </section>
             <section class="panel border-mine mt-3">
@@ -355,7 +355,7 @@
               <div class="tabs" role="tablist" aria-label="More about this decision">
                 <button v-for="t in sideTabs" :key="t.id" role="tab" :aria-selected="sideTab === t.id" :class="sideTab === t.id ? 'tab-on' : ''" @click="sideTab = t.id">{{ t.label }}</button>
               </div>
-              <div v-show="sideTab === 'overview'" class="space-y-3 mt-3">
+              <div v-show="sideTab === 'overview'" class="space-y-2 mt-2">
         <div v-if="!introDismissed" class="explain bg-surface border border-rule rounded-xl p-4 flex gap-4">
           <div class="text-sm leading-relaxed max-w-[90ch]">
             <b>How to read this.</b> Each decision shows what the player does and how often. Click an action to follow
@@ -427,7 +427,7 @@
             </section>
 
               </div>
-              <div v-show="sideTab === 'tools'" class="space-y-3 mt-3">
+              <div v-show="sideTab === 'tools'" class="space-y-2 mt-2">
             <section v-if="!fromFile" class="panel">
               <h3 class="font-bold">Make it simpler to play</h3>
               <p class="hint mt-1">A solved strategy uses more bet sizes and more mixing than a person can carry to the table. These two tools show what can be dropped and what dropping it costs.</p>
@@ -481,7 +481,7 @@
               </div>
             </section>
               </div>
-              <div v-show="sideTab === 'ranges'" class="space-y-3 mt-3">
+              <div v-show="sideTab === 'ranges'" class="space-y-2 mt-2">
             <section v-if="node.curves && node.curves.length" class="panel">
               <h3 class="font-bold">Who has the stronger range</h3>
               <EquityGraph class="mt-2" :curves="node.curves" :names="[built.oopName, built.ipName]" />
@@ -1576,12 +1576,12 @@ const saveTakeaway = () => {
 .panel { @apply bg-surface rounded-xl border border-rule p-3; }
 /* results: the page stays put and each column scrolls by itself */
 /* the chart column is as wide as the chart can be tall, so nothing is lost beside it; the rest goes to the other columns */
-.res-grid { display: grid; gap: 1rem; grid-template-columns: clamp(25rem, calc(100vh - 21rem), 50%) minmax(0, 1fr); }
-.res-col { min-height: 0; overflow-y: auto; padding-right: 0.25rem; scrollbar-gutter: stable; }
-.res-right { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 1rem; padding-right: 0.25rem; }
+.res-grid { display: grid; gap: 0.5rem; grid-template-columns: clamp(25rem, calc(100vh - 20.6rem), 50%) minmax(0, 1fr); }
+.res-col { min-height: 0; overflow-y: auto; padding-right: 0.125rem; scrollbar-gutter: stable; scrollbar-width: thin; }
+.res-right { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 0.5rem; padding-right: 0.125rem; scrollbar-width: thin; }
 .res-right > .res-col { overflow: visible; flex-shrink: 0; padding-right: 0; }
-.res-right-2 { display: grid; gap: 1rem; grid-template-columns: minmax(420px, 0.85fr) minmax(0, 1.15fr); overflow: hidden; padding-right: 0; }
-.res-right-2 > .res-col { overflow-y: auto; height: 100%; padding-right: 0.25rem; }
+.res-right-2 { display: grid; gap: 0.5rem; grid-template-columns: minmax(420px, 0.85fr) minmax(0, 1.15fr); overflow: hidden; padding-right: 0; }
+.res-right-2 > .res-col { overflow-y: auto; height: 100%; padding-right: 0.125rem; }
 .info { @apply inline-flex items-center justify-center w-4 h-4 ml-1 rounded-full border border-rule text-[10px] font-bold text-muted cursor-help align-middle; }
 .chip { @apply inline-flex items-center px-2 py-0.5 rounded-full border border-rule bg-surface font-bold hover:border-felt; }
 .tabs { @apply sticky top-0 z-10 flex gap-1 bg-paper pb-1 border-b border-rule overflow-x-auto; }
