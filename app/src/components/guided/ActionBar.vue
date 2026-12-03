@@ -8,10 +8,11 @@
           <span v-for="k in Math.max(0, 5 - board.length)" :key="'e' + k" class="bcard bcard-empty" aria-hidden="true"></span>
         </span>
       </div>
-      <!-- the play before the flop, folded into one tile the same way -->
+      <!-- the play before the flop, as a small card: one row a player -->
       <div v-if="pre" class="tile tile-fold cursor-default hover:!border-rule" :title="'Before the flop: ' + pre">
         <span class="tile-top">Before the flop</span>
-        <span class="tile-main max-w-[16rem] truncate">{{ preShort }}</span>
+        <span v-if="preRows" class="rows"><template v-for="(r, k) in preRows" :key="k"><b :class="r.you ? 'text-mine' : ''">{{ r.pos }}</b><span>{{ r.text }}</span></template></span>
+        <span v-else class="tile-main max-w-[16rem] truncate">{{ pre }}</span>
       </div>
       <span v-if="pre" class="shrink-0 self-center text-muted" aria-hidden="true">›</span>
       <button class="tile" :class="steps.length === 0 ? 'tile-here' : ''" title="Back to the start" @click="$emit('goto', 0)">
@@ -24,7 +25,7 @@
           <span class="shrink-0 self-center text-muted" aria-hidden="true">›</span>
           <button class="tile tile-fold" :title="`${g.name}: ${g.full}. Click to show each step.`" :aria-expanded="false" @click="toggle(g.key)">
             <span class="tile-top">{{ g.name }} <span aria-hidden="true">▸</span></span>
-            <span class="tile-main"><template v-for="(s, k) in g.steps" :key="k"><span v-if="k" class="text-muted font-normal"> · </span><span class="dot mr-1" :style="{ background: s.step.color || '#98A2B3' }"></span>{{ s.step.text.replace(/ \(\d+% pot\)/, "") }}</template></span>
+            <span class="rows"><template v-for="(r, k) in g.rows" :key="k"><b :class="r.you ? 'text-mine' : ''">{{ r.pos }}</b><span>{{ r.text }}</span></template></span>
           </button>
         </template>
         <template v-else>
@@ -62,8 +63,27 @@ import { computed, nextTick, ref, watch } from "vue";
 import { SUIT_COLOR, SUIT_SYMBOL } from "../../guided/data";
 export interface Step { who: string; text: string; card?: string; color?: string }
 const props = withDefaults(defineProps<{ start: string; steps: Step[]; now: string; pot?: string; board?: string[]; /** fold each finished street into one tile (it opens again on a click) */ condense?: boolean; /** the play before the flop in words, shown as one folded tile */ pre?: string }>(), { pot: undefined, board: undefined, condense: true, pre: undefined });
-// "Button raises to 2 bb. Big blind calls." -> "Button 2 bb · Big blind calls"
-const preShort = computed(() => (props.pre ?? "").split(/\.\s*/).filter(Boolean).map((x) => x.replace(/ (re-)?raises to /i, " ").replace(/ limps$/i, " limps")).join(" · "));
+// Seats by their usual short names, so a folded street can say who did what in little room.
+const POS: Record<string, string> = { "big blind": "BB", "small blind": "SB", button: "BTN", cutoff: "CO", hijack: "HJ", lojack: "LJ", "under the gun": "UTG", "middle position": "MP" };
+const seat = (who: string) => { const m = /^You \((.*)\)$/.exec(who.trim()); const name = (m ? m[1] : who).trim(); return { pos: POS[name.toLowerCase()] ?? name, you: !!m || /^you$/i.test(name) }; };
+interface Row { pos: string; you: boolean; text: string }
+/** One row a player, in the order they first acted, with everything that player did on the street. */
+function byPlayer(acts: { who: string; text: string }[]): Row[] {
+  const rows: Row[] = [];
+  for (const a of acts) { const s = seat(a.who); const r = rows.find((x) => x.pos === s.pos); if (r) r.text += ", " + a.text; else rows.push({ ...s, text: a.text }); }
+  return rows;
+}
+// "Button raises to 2 bb. Big blind calls." -> BTN raise 2 bb / BB call. Anything it cannot read is shown as written.
+const VERB: Record<string, string> = { "re-raises to": "re-raise", "raises to": "raise", raises: "raise", calls: "call", limps: "limp", checks: "check", folds: "fold", bets: "bet", completes: "complete", shoves: "all-in" };
+const preRows = computed<Row[] | null>(() => {
+  const acts: { who: string; text: string }[] = [];
+  for (const part of (props.pre ?? "").split(/\.(?:\s+|$)/).filter(Boolean)) {
+    const m = /^(.+?) (re-raises to|raises to|raises|calls|limps|checks|folds|bets|completes|shoves)\b ?(.*)$/i.exec(part.trim());
+    if (!m) return null;
+    acts.push({ who: m[1], text: `${VERB[m[2].toLowerCase()]}${m[3] ? " " + m[3] : ""}` });
+  }
+  return acts.length ? byPlayer(acts) : null;
+});
 // The line, street by street. A street that is over (its next card has been dealt) is shown as one tile, so a long
 // hand fits a narrow window; the street being played is always shown step by step.
 interface At { step: Step; i: number }
@@ -77,7 +97,7 @@ const groups = computed(() => {
     else cur.steps.push({ step, i });
   });
   out.push(cur);
-  return out.map((g) => { const canFold = props.condense && !!g.card && g.steps.length > 1; return { ...g, canFold, folded: canFold && !opened.value.has(g.key), full: g.steps.map((s) => `${s.step.who} ${s.step.text.toLowerCase()}`).join(", ") }; });
+  return out.map((g) => { const canFold = props.condense && !!g.card && g.steps.length > 1; return { ...g, canFold, folded: canFold && !opened.value.has(g.key), full: g.steps.map((s) => `${s.step.who} ${s.step.text.toLowerCase()}`).join(", "), rows: byPlayer(g.steps.map((s) => ({ who: s.step.who, text: s.step.text.replace(/ \(\d+% pot\)/, "").toLowerCase() }))) }; });
 });
 // A long line is wider than the strip: keep the newest step in view.
 const strip = ref<HTMLElement | null>(null);
@@ -96,6 +116,9 @@ defineEmits<{ (e: "goto", n: number): void }>();
 .tile-here { @apply border-ink; }
 .tile-fold { @apply border-dashed; }
 .tile-fold .tile-main { @apply font-bold text-[13px]; }
+.rows { display: grid; grid-template-columns: auto auto; column-gap: 0.6rem; font-size: 12px; line-height: 1.2; }
+.rows > b { @apply font-display font-extrabold; }
+.rows > span { @apply text-ink; }
 .fold-btn { @apply shrink-0 self-center px-1 text-muted hover:text-ink rounded; }
 .tile-top { @apply flex items-center gap-1.5 text-[11px] leading-tight text-muted; }
 .tile-main { @apply font-display font-extrabold text-sm leading-snug; }

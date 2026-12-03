@@ -1,6 +1,6 @@
 <template>
   <div class="h-full overflow-hidden bg-paper text-ink font-body">
-    <div class="mx-auto pt-3 pb-3 h-full flex flex-col" :class="[step === 'results' ? 'max-w-[1760px]' : 'max-w-[1180px]', narrow ? 'px-3' : 'px-6']">
+    <div class="mx-auto pt-3 pb-3 h-full flex flex-col" :class="[step === 'results' ? 'max-w-[2400px]' : 'max-w-[1180px]', narrow ? 'px-3' : 'px-6']">
       <!-- nothing solved yet -->
       <div v-if="step === 'setup'" class="max-w-xl mx-auto mt-24 text-center">
         <h1 class="font-display font-extrabold text-2xl">No result yet</h1>
@@ -49,24 +49,23 @@
             <div class="bg-surface rounded-xl border border-rule p-4">
               <template v-if="node.kind === 'player'">
                 <div class="flex items-center justify-between gap-2 flex-wrap">
-                  <h3 class="text-sm font-bold">{{ players[node.player].name }}'s hands</h3>
+                  <h3 class="text-sm font-bold">{{ players[node.player].name }}'s hands <span class="info" tabindex="0" role="note" title="The fill height shows how much of each hand is still in the range here. A sliver means that hand rarely reaches this point. A dot in the corner marks squares where the suits play differently; click one to see each suit." aria-label="How to read the chart: The fill height shows how much of each hand is still in the range here. A sliver means that hand rarely reaches this point. A dot in the corner marks squares where the suits play differently; click one to see each suit.">i</span></h3>
                   <ChartMode v-model="chartMode" />
                   <ActionKey v-model="soloAct" :actions="node.actions.map((x) => actionText(x))" :colors="colors" />
                 </div>
                 <p v-if="soloNote" class="mt-2 text-sm rounded-lg border border-rule bg-paper px-2.5 py-1.5" role="status">{{ soloNote }} <button class="font-bold text-felt underline" @click="soloAct = null">Show every action</button></p>
-                <div class="mt-2 mx-auto" style="max-width: max(380px, calc(100vh - 19rem))">
+                <div class="mt-2">
                   <HandGrid :grid="node.grid" :colors="colors" :values="node.has_ev" :selected="selected" :mine="node.player === heroSolved ? myCell : null" :marks="suitMarks" :mode="node.has_ev ? chartMode : chartMode === 'ev' ? 'strategy' : chartMode" :fmt-ev="money" :lit="shownLit ?? undefined" :solo="soloAct" @select="selected = selected === $event ? null : $event" />
               <div class="flex flex-wrap items-center gap-1.5 mt-2 text-xs">
-                <span class="font-bold">Copy as range text:</span>
+                <span class="font-bold">Copy range:</span>
                 <button class="chip" title="Every hand this player still holds here, with how much of each is left" @click="copyRange(-1)">all hands here</button>
                 <button v-for="(a, i) in node.actions" :key="i" class="chip" :title="`The hands that take this action here, each with how often`" @click="copyRange(i)"><span class="inline-block w-2 h-2 rounded-sm mr-1" :style="{ background: colors[i] }"></span>{{ actionText(a) }}</button>
-                <span class="font-bold ml-2">Picture of this chart:</span>
+                <span class="font-bold ml-2">Picture:</span>
                 <button class="chip" title="Copy the chart as a picture, to paste into a chat or a document" @click="chartPicture('copy')">copy</button>
                 <button class="chip" title="Save the chart as a PNG file" @click="chartPicture('save')">save</button>
                 <span v-if="copied" class="text-felt font-bold" role="status">{{ copied }}</span>
               </div>
               <p v-if="typeOn" class="hint fact mt-2">{{ typeText }} <button class="underline text-felt font-bold" @click="typePick = {}">Show all hands</button></p>
-                  <p class="hint mt-1.5">The fill height shows how much of each hand is still in the range here. A sliver means that hand rarely reaches this point. A dot in the corner marks squares where the suits play differently; click one to see each suit.</p>
                 </div>
               </template>
               <template v-else-if="node.kind === 'chance'">
@@ -1146,8 +1145,8 @@ const notes = computed(() => {
 });
 
 // ---------- layout: the same columns, tabs and keys as the two-player result ----------
-const wideNow = ref(window.innerWidth >= 1500);
-const onResize = () => { wideNow.value = window.innerWidth >= 1500; };
+const wideNow = ref(window.innerWidth >= 1240);
+const onResize = () => { wideNow.value = window.innerWidth >= 1240; };
 onMounted(() => window.addEventListener("resize", onResize));
 onBeforeUnmount(() => window.removeEventListener("resize", onResize));
 const wide = computed(() => wideNow.value && !props.narrow);
@@ -1367,12 +1366,13 @@ onMounted(() => {
 .panel { @apply bg-surface rounded-xl border border-rule p-3; }
 .action-row { @apply w-full flex items-center gap-3 rounded-lg border border-rule px-3 py-1.5 hover:border-felt hover:bg-felt-light/40 transition-colors; }
 .action-row.action-row-kbd { @apply border-felt ring-2 ring-felt/40; }
-.res-grid { display: grid; gap: 1rem; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+/* the chart column is as wide as the chart can be tall, so nothing is lost beside it; the rest goes to the other columns */
+.info { @apply inline-flex items-center justify-center w-4 h-4 ml-1 rounded-full border border-rule text-[10px] font-bold text-muted cursor-help align-middle; }
+.res-grid { display: grid; gap: 1rem; grid-template-columns: clamp(25rem, calc(100vh - 21rem), 50%) minmax(0, 1fr); }
 .res-col { min-height: 0; overflow-y: auto; padding-right: 0.25rem; scrollbar-gutter: stable; }
 .res-right { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 1rem; padding-right: 0.25rem; }
 .res-right > .res-col { overflow: visible; flex-shrink: 0; padding-right: 0; }
-.res-wide { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); }
-.res-right-2 { display: grid; grid-template-columns: 440px minmax(0, 1fr); overflow: hidden; padding-right: 0; }
+.res-right-2 { display: grid; gap: 1rem; grid-template-columns: minmax(420px, 0.85fr) minmax(0, 1.15fr); overflow: hidden; padding-right: 0; }
 .res-right-2 > .res-col { overflow-y: auto; height: 100%; padding-right: 0.25rem; }
 .tabs { @apply sticky top-0 z-10 flex gap-1 bg-paper pb-1 border-b border-rule overflow-x-auto; }
 .tabs > button { @apply shrink-0 whitespace-nowrap px-3 py-1.5 rounded-t-lg text-sm font-bold text-muted border border-transparent hover:text-ink; }

@@ -1,6 +1,6 @@
 <template>
   <div class="h-full overflow-hidden bg-paper text-ink font-body">
-    <div class="mx-auto pt-3 pb-3 h-full flex flex-col" :class="[step === 'results' ? 'max-w-[1760px]' : 'max-w-[1180px]', narrow ? 'px-3' : 'px-6']">
+    <div class="mx-auto pt-3 pb-3 h-full flex flex-col" :class="[step === 'results' ? 'max-w-[2400px]' : 'max-w-[1180px]', narrow ? 'px-3' : 'px-6']">
       <!-- nothing solved yet -->
       <div v-if="step === 'setup'" class="max-w-xl mx-auto mt-24 text-center">
         <h1 class="font-display font-extrabold text-2xl">No result yet</h1>
@@ -91,23 +91,22 @@
             <div class="bg-surface rounded-xl border border-rule p-4">
               <template v-if="node.kind === 'player'">
                 <div class="flex items-center justify-between gap-2 flex-wrap">
-                  <h3 class="text-sm font-bold">{{ actorName }}'s hands</h3>
+                  <h3 class="text-sm font-bold">{{ actorName }}'s hands <span class="info" tabindex="0" role="note" title="The fill height shows how much of each hand is still in the range here. A sliver means that hand rarely reaches this point. A dot in the corner marks squares where the suits play differently; click one to see each suit." aria-label="How to read the chart: the fill height shows how much of each hand is still in the range here. A sliver means that hand rarely reaches this point. A dot in the corner marks squares where the suits play differently; click one to see each suit.">i</span></h3>
                   <ChartMode v-model="chartMode" />
                   <ActionKey v-model="soloAct" :actions="node.actions.map((_x, a) => shortAction(a))" :colors="colors" />
                 </div>
                 <p v-if="soloNote" class="mt-2 text-sm rounded-lg border border-rule bg-paper px-2.5 py-1.5" role="status">{{ soloNote }} <button class="font-bold text-felt underline" @click="soloAct = null">Show every action</button></p>
-                <div class="mt-2 mx-auto" style="max-width: max(380px, calc(100vh - 19rem))">
+                <div class="mt-2">
                   <HandGrid :grid="node.grid" :colors="colors" :actions="node.actions.map((_x, a) => shortAction(a))" :selected="selectedCell" :mine="myCell" :marks="suitMarks" :mode="chartMode" :fmt-ev="fmt" :lit="shownLit ?? undefined" :solo="soloAct" @select="selectCell" />
                   <div class="flex flex-wrap items-center gap-1.5 mt-2 text-xs">
-                    <span class="font-bold">Copy as range text:</span>
+                    <span class="font-bold" title="Copy as range text, to paste into another tool">Copy range:</span>
                     <button class="chip" title="Every hand this player still holds here, with how much of each is left" @click="copyRange(-1)">all hands here</button>
                     <button v-for="(a, i) in node.actions" :key="i" class="chip" :title="`The hands that ${shortAction(i).toLowerCase()} here, each with how often`" @click="copyRange(i)"><span class="inline-block w-2 h-2 rounded-sm mr-1" :style="{ background: colors[i] }"></span>{{ shortAction(i) }}</button>
-                    <span class="font-bold ml-2">Picture of this chart:</span>
+                    <span class="font-bold ml-2" title="A picture of this chart">Picture:</span>
                     <button class="chip" title="Copy the chart as a picture, to paste into a chat or a document" @click="chartPicture('copy')">copy</button>
                     <button class="chip" title="Save the chart as a PNG file" @click="chartPicture('save')">save</button>
                     <span v-if="rangeCopied" class="text-felt font-bold" role="status">{{ rangeCopied }}</span>
                   </div>
-                  <p class="hint mt-1.5">The fill height shows how much of each hand is still in the range here. A sliver means that hand rarely reaches this point. A dot in the corner marks squares where the suits play differently; click one to see each suit.</p>
                 </div>
                 <details v-if="otherGrid" class="mt-3 rounded-lg border border-rule px-3 py-2" :open="otherOn" @toggle="setOther(($event.target as HTMLDetailsElement).open)">
                   <summary class="cursor-pointer font-bold text-sm">What {{ node.player === 0 ? built.ipName : built.oopName }} holds here</summary>
@@ -305,6 +304,50 @@
             <section v-else-if="node.kind === 'player'" class="panel mt-3 text-sm text-muted">
               <b class="text-ink">One hand, suit by suit.</b> Click any square in the chart: that hand opens here with what each suit combination does and what it is worth. Squares with a dot play their suits differently.
             </section>
+            <section class="panel border-mine mt-3">
+              <h3 class="font-bold">Your hand</h3>
+              <div class="flex items-center gap-2 mt-2">
+                <input
+                  v-model="myHandInput"
+                  class="input w-28 uppercase-first"
+                  placeholder="e.g. AhKd"
+                  aria-label="Your hand, like AhKd"
+                  maxlength="4"
+                  @keyup.enter="trackHand"
+                />
+                <button class="btn-quiet" @click="trackHand">Track</button>
+                <div v-if="myHand" class="flex gap-1 ml-auto">
+                  <PlayingCard :card="myHand.slice(0, 2)" size="sm" />
+                  <PlayingCard :card="myHand.slice(2)" size="sm" />
+                </div>
+              </div>
+              <p v-if="myHandError" class="text-sm text-danger mt-2">{{ myHandError }}</p>
+              <div v-else-if="myHand && myView" class="mt-3 text-sm">
+                <template v-if="myView.blocked">One of your cards is on the board. Track a different hand.</template>
+                <template v-else-if="!myView.in_range">
+                  You wouldn't have this hand here — your strategy folds it, or plays it differently, earlier in this line.
+                </template>
+                <template v-else>
+                  <div v-if="myView.acting">
+                    <div v-for="(f, a) in myView.freqs" :key="a" class="flex items-center gap-2 mt-1">
+                      <span class="w-3 h-3 rounded-sm" :style="{ background: colors[a] }"></span>
+                      <span class="flex-1">{{ actionLabel(a) }}</span>
+                      <span class="tabular-nums font-bold">{{ pct(f) }}</span>
+                      <span v-if="myCompare && myCompare.acting" class="w-20 text-right text-xs text-muted tabular-nums">{{ view === 'locked' ? 'normally' : manualLocks.length ? 'locked' : 'vs habit' }} {{ pct(myCompare.freqs[a] ?? 0) }}</span>
+                    </div>
+                  </div>
+                  <div v-else class="text-muted">Waiting on the other player.</div>
+                  <p v-if="myView.acting && rollPick >= 0" class="mt-2 text-xs">
+                    <button class="chip" title="A number from 1 to 100, new at every decision. It picks one action in proportion to the frequencies, for playing a mixed strategy the way the solver does. Click for a new number." @click="reroll">Roll {{ roll }}</button>
+                    <span class="ml-1.5">→ <b>{{ actionLabel(rollPick) }}</b></span>
+                  </p>
+                  <p class="mt-2 text-muted">
+                    Wins {{ pct(myView.equity) }} at showdown against their range right now · average result {{ fmt(myView.ev) }}
+                  </p>
+                </template>
+              </div>
+              <p v-else class="hint mt-2">Type a hand, or click a square in the chart and choose "Track this hand".</p>
+            </section>
             </div>
 
             <!-- right: everything else, one tab at a time -->
@@ -356,50 +399,6 @@
           <EvCompare v-if="summary.locked && !summary.turn_lock" class="mt-2" :names="[built.oopName, built.ipName]" :before="summary.base_ev" :after="summary.locked_ev" :fmt="fmt" :mark="heroIdx" :after-label="roundedAt ? 'Simplified' : manualLocks.length ? 'With the locks' : 'Against the habit'" />
                 </div>
                 <p v-if="pickedText" class="text-sm text-muted">{{ pickedText }}</p>
-            <section class="panel border-mine">
-              <h3 class="font-bold">Your hand</h3>
-              <div class="flex items-center gap-2 mt-2">
-                <input
-                  v-model="myHandInput"
-                  class="input w-28 uppercase-first"
-                  placeholder="e.g. AhKd"
-                  aria-label="Your hand, like AhKd"
-                  maxlength="4"
-                  @keyup.enter="trackHand"
-                />
-                <button class="btn-quiet" @click="trackHand">Track</button>
-                <div v-if="myHand" class="flex gap-1 ml-auto">
-                  <PlayingCard :card="myHand.slice(0, 2)" size="sm" />
-                  <PlayingCard :card="myHand.slice(2)" size="sm" />
-                </div>
-              </div>
-              <p v-if="myHandError" class="text-sm text-danger mt-2">{{ myHandError }}</p>
-              <div v-else-if="myHand && myView" class="mt-3 text-sm">
-                <template v-if="myView.blocked">One of your cards is on the board. Track a different hand.</template>
-                <template v-else-if="!myView.in_range">
-                  You wouldn't have this hand here — your strategy folds it, or plays it differently, earlier in this line.
-                </template>
-                <template v-else>
-                  <div v-if="myView.acting">
-                    <div v-for="(f, a) in myView.freqs" :key="a" class="flex items-center gap-2 mt-1">
-                      <span class="w-3 h-3 rounded-sm" :style="{ background: colors[a] }"></span>
-                      <span class="flex-1">{{ actionLabel(a) }}</span>
-                      <span class="tabular-nums font-bold">{{ pct(f) }}</span>
-                      <span v-if="myCompare && myCompare.acting" class="w-20 text-right text-xs text-muted tabular-nums">{{ view === 'locked' ? 'normally' : manualLocks.length ? 'locked' : 'vs habit' }} {{ pct(myCompare.freqs[a] ?? 0) }}</span>
-                    </div>
-                  </div>
-                  <div v-else class="text-muted">Waiting on the other player.</div>
-                  <p v-if="myView.acting && rollPick >= 0" class="mt-2 text-xs">
-                    <button class="chip" title="A number from 1 to 100, new at every decision. It picks one action in proportion to the frequencies, for playing a mixed strategy the way the solver does. Click for a new number." @click="reroll">Roll {{ roll }}</button>
-                    <span class="ml-1.5">→ <b>{{ actionLabel(rollPick) }}</b></span>
-                  </p>
-                  <p class="mt-2 text-muted">
-                    Wins {{ pct(myView.equity) }} at showdown against their range right now · average result {{ fmt(myView.ev) }}
-                  </p>
-                </template>
-              </div>
-              <p v-else class="hint mt-2">Type a hand, or click a square in the chart and choose "Track this hand".</p>
-            </section>
 
             <section v-if="node.kind === 'player'" class="panel">
               <h3 class="font-bold">Coach notes</h3>
@@ -644,8 +643,8 @@ const emit = defineEmits<{ (e: "new"): void }>();
 // keyboard. `narrow`: it shares the window with another result, side by side.
 const props = withDefaults(defineProps<{ slot?: number; active?: boolean; narrow?: boolean; /** solves a spot in a new result tab (the simpler tree) */ openNew?: (p: Custom2, title: string) => Promise<{ ok: boolean; error: string }> }>(), { slot: 0, active: true, narrow: false, openNew: undefined });
 const sapi = api.apiFor(props.slot);
-const wideNow = ref(window.innerWidth >= 1500);
-const onResize = () => { wideNow.value = window.innerWidth >= 1500; };
+const wideNow = ref(window.innerWidth >= 1240);
+const onResize = () => { wideNow.value = window.innerWidth >= 1240; };
 onMounted(() => window.addEventListener("resize", onResize));
 onBeforeUnmount(() => window.removeEventListener("resize", onResize));
 const wide = computed(() => wideNow.value && !props.narrow);
@@ -1576,13 +1575,14 @@ const saveTakeaway = () => {
 .crumb { @apply px-2.5 py-1 rounded-md bg-surface border border-rule hover:border-felt; }
 .panel { @apply bg-surface rounded-xl border border-rule p-3; }
 /* results: the page stays put and each column scrolls by itself */
-.res-grid { display: grid; gap: 1rem; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+/* the chart column is as wide as the chart can be tall, so nothing is lost beside it; the rest goes to the other columns */
+.res-grid { display: grid; gap: 1rem; grid-template-columns: clamp(25rem, calc(100vh - 21rem), 50%) minmax(0, 1fr); }
 .res-col { min-height: 0; overflow-y: auto; padding-right: 0.25rem; scrollbar-gutter: stable; }
 .res-right { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 1rem; padding-right: 0.25rem; }
 .res-right > .res-col { overflow: visible; flex-shrink: 0; padding-right: 0; }
-.res-wide { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); }
-.res-right-2 { display: grid; grid-template-columns: 440px minmax(0, 1fr); overflow: hidden; padding-right: 0; }
+.res-right-2 { display: grid; gap: 1rem; grid-template-columns: minmax(420px, 0.85fr) minmax(0, 1.15fr); overflow: hidden; padding-right: 0; }
 .res-right-2 > .res-col { overflow-y: auto; height: 100%; padding-right: 0.25rem; }
+.info { @apply inline-flex items-center justify-center w-4 h-4 ml-1 rounded-full border border-rule text-[10px] font-bold text-muted cursor-help align-middle; }
 .chip { @apply inline-flex items-center px-2 py-0.5 rounded-full border border-rule bg-surface font-bold hover:border-felt; }
 .tabs { @apply sticky top-0 z-10 flex gap-1 bg-paper pb-1 border-b border-rule overflow-x-auto; }
 .tabs > button { @apply shrink-0 whitespace-nowrap px-3 py-1.5 rounded-t-lg text-sm font-bold text-muted border border-transparent hover:text-ink; }

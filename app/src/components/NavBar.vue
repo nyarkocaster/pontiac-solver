@@ -14,7 +14,7 @@
           <button v-if="activity.solve" class="solve-pill" :title="`${activity.solve.label}. ${activity.solve.detail} Click to see it.`" @click="store.navView = activity.solve.view ?? 'builder'">
             <span class="thinking" aria-hidden="true"><i></i><i></i><i></i></span>
             <span class="hidden 2xl:inline truncate">{{ activity.solve.label }}</span>
-            <span class="tabular-nums opacity-90 ml-auto">{{ Math.round(activity.solve.pct) }}%<span class="hidden xl:inline"> · {{ activity.solve.clock }}</span></span>
+            <span class="tabular-nums opacity-90 ml-auto">{{ Math.round(activity.solve.pct) }}%<span class="hidden 2xl:inline"> · {{ activity.solve.clock }}</span></span>
           </button>
         </div>
       </div>
@@ -25,11 +25,11 @@
         </button>
         <button class="flex px-3 h-full items-center text-sm font-semibold transition-colors hover:bg-white/10" :class="store.soundKind === 'off' ? 'text-gray-400' : 'text-white'" :title="`The sound played when a long solve finishes: ${SOUND_NAME[store.soundKind]}. Click to change it; the new one is played once.`" :aria-label="`Finished-solve sound: ${SOUND_NAME[store.soundKind]}`" @click="nextSound">
           <component :is="store.soundKind === 'off' ? SpeakerXMarkIcon : SpeakerWaveIcon" class="w-5 h-5" />
-          <span class="pl-1.5 hidden xl:inline">{{ SOUND_SHORT[store.soundKind] }}</span>
+          <span class="pl-1.5 hidden 2xl:inline">{{ SOUND_SHORT[store.soundKind] }}</span>
         </button>
         <button class="flex px-3 items-center font-semibold transition-colors hover:bg-white/10" :title="store.theme === 'dark' ? 'Switch to the light look' : 'Switch to the dark look'" @click="toggleTheme">
           <component :is="store.theme === 'dark' ? SunIcon : MoonIcon" class="w-5 h-5" />
-          <span class="pl-2 text-sm hidden xl:inline">{{ store.theme === "dark" ? "Light" : "Dark" }}</span>
+          <span class="pl-2 text-sm hidden 2xl:inline">{{ store.theme === "dark" ? "Light" : "Dark" }}</span>
         </button>
         <a
           href="https://github.com/nyarkocaster/pontiac-solver"
@@ -40,7 +40,7 @@
             src="../assets/GitHub-Mark-Light-32px.png"
             class="inline-block w-5 h-5 xl:mr-2.5"
           />
-          <span class="hidden xl:inline">GitHub</span>
+          <span class="hidden 2xl:inline">GitHub</span>
         </a>
       </div>
 
