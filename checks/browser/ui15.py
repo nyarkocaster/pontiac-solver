@@ -99,7 +99,7 @@ async def main():
         await pg.get_by_role("button", name="Study a spot").first.click(); await pg.wait_for_timeout(500); await pg.screenshot(path=f"/tmp/s9_setup_pro_{W}.png")
         await pg.get_by_role("button", name="Pro").click()
         await pg.get_by_role("button", name="About").click(); await pg.wait_for_timeout(500); await pagescroll("about"); await pg.screenshot(path=f"/tmp/s10_about_{W}.png")
-        await pg.get_by_role("button", name="Memory and speed").click(); await pg.wait_for_timeout(900); print("guide nav marks section:", await pg.locator("nav button.font-bold").inner_text())
+        await pg.get_by_role("button", name="Memory and speed").click(); await pg.wait_for_timeout(900); print("guide nav marks section:", await pg.locator("nav:not(.action-bar) button.font-bold:visible").first.inner_text())
         await pg.get_by_role("button", name="Library").first.click(); await pg.wait_for_timeout(500); await pagescroll("library")
         await pg.get_by_role("button", name="Tools").first.click(); await pg.wait_for_timeout(500); await pagescroll("preflop")
         print("errors:", logs[:5])

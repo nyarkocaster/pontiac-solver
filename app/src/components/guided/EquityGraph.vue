@@ -11,7 +11,7 @@
     </div>
 
     <div v-if="!table" class="relative mt-2">
-      <svg :viewBox="`0 0 ${W} ${H}`" class="w-full select-none" role="img" :aria-label="summary.join(' ')" @mousemove="move" @mouseleave="hover = null">
+      <svg :viewBox="`0 0 ${W} ${H}`" class="w-full select-none" :style="brief ? 'max-height: 11.5rem' : ''" role="img" :aria-label="summary.join(' ')" @mousemove="move" @mouseleave="hover = null">
         <g v-for="t in [0, 25, 50, 75, 100]" :key="t">
           <line :x1="L" :x2="W - R" :y1="y(t / 100)" :y2="y(t / 100)" stroke="rgb(var(--rule))" :stroke-width="t === 50 ? 1.2 : 0.7" :stroke-dasharray="t === 50 ? '' : '2 3'" />
           <text :x="L - 6" :y="y(t / 100) + 3.5" text-anchor="end" class="tick">{{ t }}%</text>
@@ -47,7 +47,7 @@
       </tbody>
     </table>
 
-    <ul class="mt-2 space-y-1 text-sm">
+    <ul v-if="!brief" class="mt-2 space-y-1 text-sm">
       <li v-for="(s, i) in summary" :key="i" class="flex gap-2"><span class="text-felt font-bold">•</span><span>{{ s }}</span></li>
     </ul>
     <p class="hint mt-1.5">Each line lines a player's hands up from best to worst and shows how often each wins at showdown. A line that sits higher on the left has more very strong hands; higher across the middle means a stronger range overall.</p>
@@ -58,7 +58,7 @@
 import { computed, ref } from "vue";
 import { useStore } from "../../store";
 
-const props = defineProps<{ curves: [number, number][][]; names: string[] }>();
+const props = defineProps<{ curves: [number, number][][]; names: string[]; /** the graph alone, without the sentences under it */ brief?: boolean }>();
 const store = useStore();
 // one colour per seat, checked for colour-blind separation on each surface
 const PALETTE = { light: ["#1F6FB5", "#B25E00", "#6B4BC4"], dark: ["#3492CF", "#C47A1E", "#937BE4"] };

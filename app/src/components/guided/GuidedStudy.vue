@@ -304,12 +304,18 @@
               </template>
               <p v-else class="text-sm text-muted">Not in {{ actorName.toLowerCase() }}'s range at this point.</p>
             </section>
-            <section v-else-if="node.kind === 'player'" class="panel mt-2 text-sm text-muted">
-              <b class="text-ink">One hand, suit by suit.</b> Click any square in the chart: that hand opens here with what each suit combination does and what it is worth. Squares with a dot play their suits differently.
+            <!-- what each kind of hand does here; click a kind to light it in the chart -->
+            <section v-if="node.kind === 'player'" class="panel mt-2">
+              <div class="flex items-baseline justify-between gap-2">
+                <h3 class="font-bold text-sm">By type of hand <span class="info" tabindex="0" role="note" title="Click types to show only those hands in the chart and in the list of every hand. Ctrl-click (or Shift-click) a type to hide it. Click any square in the chart to open that one hand, suit by suit." aria-label="Click types to show only those hands in the chart and in the list of every hand. Ctrl-click (or Shift-click) a type to hide it. Click any square in the chart to open that one hand, suit by suit.">i</span></h3>
+                <button v-if="typeOn" class="text-xs underline text-felt font-bold" @click="typePick = {}">Show every hand</button>
+                <span v-else class="text-xs text-muted">click a type, or a square in the chart</span>
+              </div>
+              <HandTypes class="mt-1" :combos="node.combos" :board="node.board" :actions="node.actions.map((_x, a) => shortAction(a))" :colors="colors" :picked="typePick" @pick="typePick = $event" />
             </section>
             <section class="panel border-mine" :class="node.kind === 'player' ? 'mt-2' : ''">
-              <h3 class="font-bold">Your hand</h3>
-              <div class="flex items-center gap-2 mt-2">
+              <div class="flex items-center gap-2">
+                <h3 class="font-bold text-sm shrink-0" title="Type one of your hands, or click a square in the chart and choose Track this hand, to follow it through every step.">Your hand</h3>
                 <input
                   v-model="myHandInput"
                   class="input w-28 uppercase-first"
@@ -325,7 +331,7 @@
                 </div>
               </div>
               <p v-if="myHandError" class="text-sm text-danger mt-2">{{ myHandError }}</p>
-              <div v-else-if="myHand && myView" class="mt-3 text-sm">
+              <div v-else-if="myHand && myView" class="mt-1.5 text-[13px] leading-snug">
                 <template v-if="myView.blocked">One of your cards is on the board. Track a different hand.</template>
                 <template v-else-if="!myView.in_range">
                   You wouldn't have this hand here — your strategy folds it, or plays it differently, earlier in this line.
@@ -349,7 +355,6 @@
                   </p>
                 </template>
               </div>
-              <p v-else class="hint mt-2">Type a hand, or click a square in the chart and choose "Track this hand".</p>
             </section>
             </div>
 
@@ -359,8 +364,8 @@
                 <button v-for="t in sideTabs" :key="t.id" role="tab" :aria-selected="sideTab === t.id" :class="sideTab === t.id ? 'tab-on' : ''" @click="sideTab = t.id">{{ t.label }}</button>
               </div>
               <div v-show="sideTab === 'overview'" class="space-y-2 mt-2">
-        <div v-if="!introDismissed" class="explain bg-surface border border-rule rounded-xl p-4 flex gap-4">
-          <div class="text-sm leading-relaxed max-w-[90ch]">
+        <div v-if="!introDismissed" class="explain bg-surface border border-rule rounded-xl px-3 py-2 flex gap-3">
+          <div class="text-[13px] leading-snug max-w-[90ch]">
             <b>How to read this.</b> Each decision shows what the player does and how often. Click an action to follow
             that line; click a turn or river card when one is dealt. The chart colours every starting hand by what it
             does here — split colours mean the solver mixes. Type your own hand under <b>Your hand</b> to see exactly what
@@ -405,30 +410,33 @@
 
             <section v-if="node.kind === 'player'" class="panel">
               <h3 class="font-bold">Coach notes</h3>
-              <ul class="mt-2 space-y-1.5 text-sm list-disc pl-5 marker:text-felt">
+              <ul class="mt-1 space-y-0.5 text-[13px] leading-snug list-disc pl-5 marker:text-felt">
                 <li v-for="(n, i) in notes" :key="i">{{ n }}</li>
               </ul>
               <template v-if="view === 'locked' && compareNotes.length">
-                <h3 class="font-bold mt-4">{{ manualLocks.length ? "What changes with the locks" : "What changes against this player" }}</h3>
-                <ul class="mt-2 space-y-1.5 text-sm list-disc pl-5 marker:text-mine">
+                <h3 class="font-bold text-sm mt-2">{{ manualLocks.length ? "What changes with the locks" : "What changes against this player" }}</h3>
+                <ul class="mt-1 space-y-0.5 text-[13px] leading-snug list-disc pl-5 marker:text-mine">
                   <li v-for="(n, i) in compareNotes" :key="i">{{ n }}</li>
                 </ul>
               </template>
             </section>
 
             <section v-if="node.kind === 'player'" class="panel">
-              <h3 class="font-bold">By hand strength</h3>
-              <p class="text-xs text-muted">Strength = chance to win at showdown against the other player's range right now.</p>
-              <div v-for="(b, bi) in node.buckets" :key="bi" class="mt-2.5">
-                <div class="flex justify-between text-sm">
-                  <span>{{ b.name }}</span><span class="text-muted">{{ pct(b.share) }} of hands</span>
-                </div>
-                <div class="flex h-2.5 rounded-full overflow-hidden mt-1 bg-paper">
+              <h3 class="font-bold">By hand strength <span class="info" tabindex="0" role="note" title="Strength is the chance to win at showdown against the other player's range right now." aria-label="Strength is the chance to win at showdown against the other player's range right now.">i</span></h3>
+              
+              <div v-for="(b, bi) in node.buckets" :key="bi" class="mt-1 flex items-center gap-2 text-[13px]">
+                <span class="w-40 shrink-0 truncate">{{ b.name }}</span>
+                <div class="flex-1 flex h-2.5 rounded-full overflow-hidden bg-paper">
                   <span v-for="(f, a) in b.freqs" :key="a" :style="{ width: f * 100 + '%', background: colors[a] }" :title="actionLabel(a) + ' ' + pct(f)"></span>
                 </div>
+                <span class="w-24 shrink-0 text-right text-muted tabular-nums">{{ pct(b.share) }} of hands</span>
               </div>
             </section>
 
+            <section v-if="tall && node.curves && node.curves.length" class="panel">
+              <h3 class="font-bold">Who has the stronger range</h3>
+              <EquityGraph brief class="mt-1" :curves="node.curves" :names="[built.oopName, built.ipName]" />
+            </section>
               </div>
               <div v-show="sideTab === 'tools'" class="space-y-2 mt-2">
             <section v-if="!fromFile" class="panel">
@@ -490,11 +498,6 @@
               <EquityGraph class="mt-2" :curves="node.curves" :names="[built.oopName, built.ipName]" />
             </section>
 
-            <section v-if="node.kind === 'player'" class="panel">
-              <h3 class="font-bold">{{ actorName }}'s play by type of hand</h3>
-              <p class="text-xs text-muted mt-1">Click types to show only those hands in the chart and in the list of every hand. Ctrl-click (or Shift-click) a type to hide it. <button v-if="typeOn" class="underline text-felt font-bold" @click="typePick = {}">Show all hands</button></p>
-              <HandTypes class="mt-2" :combos="node.combos" :board="node.board" :actions="node.actions.map((_x, a) => shortAction(a))" :colors="colors" :picked="typePick" @pick="typePick = $event" />
-            </section>
 
             <section v-if="node.kind === 'player' && node.actions.some((a) => /^(Bet|Raise|All-in)/.test(a))" class="panel">
               <h3 class="font-bold">Blockers</h3>
@@ -647,7 +650,9 @@ const emit = defineEmits<{ (e: "new"): void }>();
 const props = withDefaults(defineProps<{ slot?: number; active?: boolean; narrow?: boolean; /** solves a spot in a new result tab (the simpler tree) */ openNew?: (p: Custom2, title: string) => Promise<{ ok: boolean; error: string }> }>(), { slot: 0, active: true, narrow: false, openNew: undefined });
 const sapi = api.apiFor(props.slot);
 const wideNow = ref(window.innerWidth >= 1240);
-const onResize = () => { wideNow.value = window.innerWidth >= 1240; };
+// a tall window has room for more on the overview
+const tall = ref(window.innerHeight >= 1000);
+const onResize = () => { wideNow.value = window.innerWidth >= 1240; tall.value = window.innerHeight >= 1000; };
 onMounted(() => window.addEventListener("resize", onResize));
 onBeforeUnmount(() => window.removeEventListener("resize", onResize));
 const wide = computed(() => wideNow.value && !props.narrow);
@@ -1576,7 +1581,8 @@ const saveTakeaway = () => {
 .btn-primary { @apply px-3.5 py-1.5 rounded-md bg-felt text-white text-sm font-bold hover:bg-felt-dark; }
 .btn-quiet { @apply px-3 py-1.5 rounded-md border border-rule bg-surface text-sm font-bold hover:border-felt disabled:opacity-40; }
 .crumb { @apply px-2.5 py-1 rounded-md bg-surface border border-rule hover:border-felt; }
-.panel { @apply bg-surface rounded-xl border border-rule p-3; }
+.panel { @apply bg-surface rounded-xl border border-rule px-3 py-2; }
+.panel > h3 { @apply text-sm; }
 /* results: the page stays put and each column scrolls by itself */
 /* the chart column is as wide as the chart can be tall, so nothing is lost beside it; the rest goes to the other columns */
 .res-grid { display: grid; gap: 0.5rem; grid-template-columns: clamp(25rem, calc(100vh - 16.4rem), 50%) minmax(0, 1fr); }

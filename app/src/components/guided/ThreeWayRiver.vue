@@ -213,7 +213,7 @@
                 <SuitBreakdown :combos="cellCombos" :actions="node.actions.map((x) => actionText(x))" :colors="colors" :fmt-ev="money1" :show-ev="node.has_ev" />
                 <p v-if="node.player === heroSolved && cellCombos.length" class="mt-2 text-xs"><span class="font-bold">Track a hand:</span> <button v-for="c in cellCombos.slice(0, 12)" :key="c.hand" class="chip ml-1 mt-1" :class="c.hand === myHand ? '!border-mine' : ''" @click="trackNamed(c.hand)">{{ c.hand }}</button></p>
                 </div>
-                <div v-else-if="node.kind === 'player'" class="panel mt-2 text-sm text-muted">
+                <div v-else-if="node.kind === 'player'" class="panel mt-2 text-[13px] leading-snug text-muted">
                   <b class="text-ink">One hand, suit by suit.</b> Click any square in the chart: that hand opens here with what each suit combination does and what it is worth. Squares with a dot play their suits differently.
                 </div>
             </div>
@@ -296,17 +296,17 @@
             </div>
                 <div v-if="node.kind === 'player' && notes.length" class="panel">
                   <h3 class="font-bold">Coach notes</h3>
-                  <ul class="mt-2 space-y-1.5 text-sm">
+                  <ul class="mt-1 space-y-0.5 text-[13px] leading-snug">
                     <li v-for="(n, i) in notes" :key="i" class="flex gap-2"><span class="text-felt font-bold">•</span><span>{{ n }}</span></li>
                   </ul>
                 </div>
             <div v-if="node.kind === 'player'" class="panel">
               <h3 class="font-bold">By hand strength</h3>
-              <table class="w-full text-sm mt-2">
+              <table class="w-full text-[13px] mt-1">
                 <thead><tr class="text-left text-xs text-muted"><th class="font-normal">Group</th><th class="font-normal text-right">Share</th><th class="font-normal pl-3">What they do</th></tr></thead>
                 <tbody>
                   <tr v-for="b in node.buckets" :key="b.name" class="border-t border-rule">
-                    <td class="py-1.5">{{ b.name }}</td>
+                    <td class="py-1">{{ b.name }}</td>
                     <td class="text-right tabular-nums">{{ pct(b.share) }}</td>
                     <td class="pl-3">
                       <div class="flex h-3 rounded overflow-hidden bg-paper" :title="mixText(b.freqs)">
@@ -1370,7 +1370,8 @@ onMounted(() => {
 .btn-quiet { @apply px-3 py-1.5 rounded-md border border-rule bg-surface text-sm font-bold hover:border-felt disabled:opacity-40; }
 .crumb { @apply px-2.5 py-1 rounded-md bg-surface border border-rule hover:border-felt; }
 .chip { @apply inline-flex items-center px-2 py-0.5 rounded-full border border-rule bg-surface font-bold hover:border-felt; }
-.panel { @apply bg-surface rounded-xl border border-rule p-3; }
+.panel { @apply bg-surface rounded-xl border border-rule px-3 py-2; }
+.panel > h3 { @apply text-sm; }
 .action-row { @apply w-full flex items-center gap-3 rounded-lg border border-rule px-3 py-1.5 hover:border-felt hover:bg-felt-light/40 transition-colors; }
 .action-row.action-row-kbd { @apply border-felt ring-2 ring-felt/40; }
 /* the chart column is as wide as the chart can be tall, so nothing is lost beside it; the rest goes to the other columns */
