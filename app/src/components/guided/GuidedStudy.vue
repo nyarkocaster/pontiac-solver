@@ -269,6 +269,22 @@
                     </div>
                   </div>
                 </details>
+                <details v-if="!fromFile && canAddSize" class="mt-2 rounded-lg border border-rule px-3 py-2" :open="sizeOpen" @toggle="sizeOpen = ($event.target as HTMLDetailsElement).open">
+                  <summary class="cursor-pointer text-sm font-bold">Add a {{ facingBet ? "raise" : "bet" }} size for {{ actorName }} here</summary>
+                  <div v-if="sizeOpen" class="mt-2 text-sm">
+                    <p class="hint">Gives this one decision an extra size, any size, and solves the spot again in a new tab so the two can be compared. Use it to ask "what if a big overbet were allowed here?". To make the player always use the new size, add a node lock on it in the new tab.</p>
+                    <div class="mt-2 flex flex-wrap items-end gap-3">
+                      <label v-if="!facingBet" class="field"><span>Bet, % of the pot</span><input v-model.number="sizePct" type="number" min="1" step="5" class="input !w-24" aria-label="New bet size in percent of the pot" /></label>
+                      <label v-else class="field"><span>Raise to, × the bet faced</span><input v-model.number="sizeTimes" type="number" min="2" step="0.5" class="input !w-24" aria-label="New raise size as a multiple of the bet faced" /></label>
+                      <span class="pb-2 text-muted">{{ newSize.text }}</span>
+                    </div>
+                    <p v-if="newSize.problem" class="mt-1 text-xs text-danger font-bold">{{ newSize.problem }}</p>
+                    <div class="mt-2 flex items-center gap-3">
+                      <button class="btn-quiet" :disabled="!!newSize.problem || !!sizeBusy" @click="solveWithSize">{{ sizeBusy || "Solve with this size, in a new tab" }}</button>
+                    </div>
+                    <p v-if="sizeError" class="mt-1 text-xs text-danger font-bold" role="alert">{{ sizeError }}</p>
+                  </div>
+                </details>
               </div>
             <section v-if="node.kind === 'player' && selectedCell !== null && node.grid[selectedCell]" class="panel mt-3" aria-label="The hand picked in the chart">
               <div class="flex items-center justify-between">
@@ -635,7 +651,7 @@ onBeforeUnmount(() => window.removeEventListener("resize", onResize));
 const wide = computed(() => wideNow.value && !props.narrow);
 const newSpot = () => emit("new"); // the result stays open in its tab
 watch(step, (v) => { if (v === "setup" && custom.value) emit("new"); });
-type Custom2 = { res: ScenarioResult; format: "live" | "hu"; board: number[]; profile: string | null; overrides: Record<string, unknown>; heroHand?: string; line?: api.ReviewStep[]; autoSizes?: boolean; /** chips per big blind for "hu" spots; 10 when missing (spots saved before 0.13.13) */ chips?: number };
+type Custom2 = { res: ScenarioResult; format: "live" | "hu"; board: number[]; profile: string | null; overrides: Record<string, unknown>; heroHand?: string; line?: api.ReviewStep[]; autoSizes?: boolean; /** chips per big blind for "hu" spots; 10 when missing (spots saved before 0.13.13) */ chips?: number; /** the decision to open the result at (actions and cards from the start) */ goto?: number[] };
 /** "Pick the bet sizes for me": a rough first solve tries these sizes (percent of pot) and keeps each player's two most used */
 const SIZES_TRIED = [33, 50, 75, 100, 150];
 const autoSizes = ref(false);
@@ -677,6 +693,7 @@ async function loadCustom(p: Custom2): Promise<{ ok: boolean; error: string }> {
   await startSolve();
   if (step.value === "results" && p.heroHand) { myHandInput.value = p.heroHand; await trackHand(); }
   if (step.value === "results") await runReview();
+  if (step.value === "results" && p.goto?.length) { try { await jumpTo(p.goto); } catch { /* stay at the start */ } }
   return { ok: step.value === "results", error: error.value };
 }
 
@@ -781,6 +798,40 @@ async function solveSimpler() {
   try { const r = await props.openNew?.(p, `Simpler: ${boardText(node.value?.board.slice(0, board.value.length) ?? [])} · ${built.value.description}`); if (r && !r.ok) rareError.value = r.error; }
   catch (e) { rareError.value = String((e as Error).message ?? e); }
   finally { window.clearInterval(t); simplerBusy.value = ""; }
+}
+// ---- one more size at this decision: the same spot with one line added to its bet tree, solved in a new tab
+const sizeOpen = ref(false); const sizePct = ref(150); const sizeTimes = ref(4); const sizeBusy = ref(""); const sizeError = ref("");
+const facingBet = computed(() => { const v = node.value; return !!v && v.kind === "player" && v.bets[0] !== v.bets[1]; });
+const canAddSize = computed(() => !!lastPayload && !!props.openNew && node.value?.kind === "player" && view.value === "base");
+/** The new size in chips, with what is wrong with it if anything. A bet is the chips put in on this street; a raise is the total raised to. */
+const newSize = computed(() => {
+  const v = node.value; if (!v || v.kind !== "player") return { amount: 0, text: "", problem: "No decision here." };
+  const mine = v.bets[v.player], theirs = Math.max(v.bets[0], v.bets[1]);
+  const allIn = mine + v.stack; // everything this player can have in on this street
+  const amount = facingBet.value ? Math.round(theirs * (Number(sizeTimes.value) || 0)) : Math.round(v.pot * (Number(sizePct.value) || 0) / 100);
+  const text = amount > 0 ? `= ${facingBet.value ? "raise to" : "bet"} ${fmt(amount)}` : "";
+  let problem = "";
+  if (amount <= 0) problem = "Type a size.";
+  else if (facingBet.value && amount < theirs + (theirs - mine)) problem = `A raise has to be to at least ${fmt(theirs + (theirs - mine))}.`;
+  else if (amount >= allIn) problem = `That is all-in or more (${fmt(allIn)} is everything). All-in is ${v.actions.some((a) => a.startsWith("All")) ? "already an option here" : "added by putting the all-in size in the bet sizes on Study a spot"}.`;
+  else if (v.action_amounts.some((x, i) => x === amount && /^(Bet|Raise)/.test(v.actions[i]))) problem = "That size is already an option here.";
+  return { amount, text, problem };
+});
+const codeOf = (v: api.NodeView, a: number) => { const t = v.actions[a] ?? ""; return t.startsWith("Fold") ? "F" : t.startsWith("Check") ? "X" : t.startsWith("Call") ? "C" : `${t.startsWith("Bet") ? "B" : t.startsWith("Raise") ? "R" : "A"}${v.action_amounts[a]}`; };
+async function solveWithSize() {
+  const v = node.value; if (!lastPayload || !v || v.kind !== "player" || newSize.value.problem) return;
+  sizeError.value = ""; sizeBusy.value = "Reading the line…";
+  try {
+    // the line to this decision as the bet tree names it: the actions only, cards left out
+    const codes: string[] = [];
+    for (let k = 0; k < history.value.length; k++) { const at = await nodeAt("base", history.value.slice(0, k)); if (at.kind === "player") codes.push(codeOf(at, history.value[k])); }
+    const amount = newSize.value.amount; const edit = `+${[...codes, `${facingBet.value ? "R" : "B"}${amount}`].join("-")}`;
+    const had = (lastPayload.overrides.tree_edits as string[] | undefined) ?? [];
+    const p: Custom2 = { ...lastPayload, autoSizes: false, line: undefined, goto: [...history.value], overrides: { ...lastPayload.overrides, ...(picked.value?.overrides ?? {}), tree_edits: [...had, edit] } };
+    sizeBusy.value = "Solving with the new size…";
+    const r = await props.openNew?.(p, `With ${facingBet.value ? "raise to" : "bet"} ${fmt(amount)}: ${built.value.description}`); if (r && !r.ok) sizeError.value = r.error;
+  } catch (e) { sizeError.value = String((e as Error).message ?? e).replace(/^"|"$/g, ""); }
+  finally { sizeBusy.value = ""; }
 }
 /** The answer to "less mixing", once solved: what the simpler play gives up, and how much of the chart changed. */
 const roundCost = computed(() => {
