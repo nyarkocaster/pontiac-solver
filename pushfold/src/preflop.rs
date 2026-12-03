@@ -50,6 +50,10 @@ pub struct PreSpec {
     #[serde(default, skip_serializing_if = "Vec::is_empty")] pub over_limp: Vec<f64>,
     /// sizes the big blind may re-raise to over an open, in big blinds; empty means `reraise` times the open
     #[serde(default, skip_serializing_if = "Vec::is_empty")] pub over_open: Vec<f64>,
+    /// sizes for the raise after that (the four-bet over a three-bet), in big blinds; empty means all-in only, as before
+    #[serde(default, skip_serializing_if = "Vec::is_empty")] pub four_bet: Vec<f64>,
+    /// sizes for the raise after the four-bet, in big blinds; empty means all-in only
+    #[serde(default, skip_serializing_if = "Vec::is_empty")] pub five_bet: Vec<f64>,
     #[serde(default)] pub iterations: usize,
     #[serde(default)] pub model: Option<FlopModel>,
 }
@@ -147,6 +151,8 @@ impl Game {
                 0 => vec![spec.reraise.max(2.0)],
                 1 if p == 1 && !spec.over_open.is_empty() => spec.over_open.clone(),
                 1 => vec![put[o] * spec.reraise],
+                2 => spec.four_bet.clone(),
+                3 => spec.five_bet.clone(),
                 _ => vec![],
             };
             for to in sizes {
@@ -601,6 +607,7 @@ fn solve_with(spec: &PreSpec, solved: &std::collections::HashMap<usize, [Vec<f64
     if spec.open_sizes.iter().any(|&x| !(x >= 2.0 && x <= 10.0)) { return Err("open sizes must be between 2 and 10 big blinds".into()); }
     if !(spec.reraise >= 2.0 && spec.reraise <= 6.0) { return Err("the re-raise multiple must be between 2 and 6".into()); }
     if spec.over_limp.iter().chain(spec.over_open.iter()).any(|&x| !(x >= 2.0 && x <= 20.0)) || spec.over_limp.len() > 3 || spec.over_open.len() > 3 { return Err("the big blind's raise sizes must be between 2 and 20 big blinds, at most three each".into()); }
+    if spec.four_bet.iter().chain(spec.five_bet.iter()).any(|&x| !(x >= 4.0 && x <= 120.0)) || spec.four_bet.len() > 2 || spec.five_bet.len() > 2 { return Err("four-bet and five-bet sizes must be between 4 and 120 big blinds, at most two each".into()); }
     let model = spec.model.clone().unwrap_or_default();
     let mut g = Game { nodes: vec![], stack: spec.stack, ante: spec.ante, cp: compat(), eq: (0..N * N).map(|k| equity(k / N, k % N)).collect(), play: (0..N).map(playability).collect(), model: model.clone(), solved: solved.clone() };
     g.build(spec, 0, [spec.small_blind, 1.0], 0, None, false, String::new());
