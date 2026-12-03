@@ -1,6 +1,6 @@
 <template>
   <nav class="action-bar" aria-label="Hand so far">
-    <div ref="strip" class="flex items-stretch gap-1.5 overflow-x-auto pb-1">
+    <div ref="strip" class="flex items-stretch gap-1.5 overflow-x-auto pb-0.5">
       <div v-if="board && board.length" class="board" :aria-label="'Board: ' + board.join(' ')">
         <span class="tile-top">Board</span>
         <span class="flex gap-1">
@@ -106,11 +106,11 @@ defineEmits<{ (e: "goto", n: number): void }>();
 </script>
 
 <style scoped>
-.action-bar { @apply -mx-2 px-2 pt-1 pb-1 border-b border-rule; }
+.action-bar { @apply -mx-2 px-2 pt-0 pb-0.5 border-b border-rule; }
 .board { @apply shrink-0 sticky left-0 z-10 flex flex-col justify-center gap-0.5 pl-1 pr-3 mr-1 bg-paper border-r border-rule; }
-.bcard { @apply inline-flex items-center justify-center w-9 h-11 rounded-md bg-surface border border-rule font-display font-extrabold text-base leading-none shadow-sm; }
+.bcard { @apply inline-flex items-center justify-center w-8 h-9 rounded-md bg-surface border border-rule font-display font-extrabold text-base leading-none shadow-sm; }
 .bcard-empty { @apply bg-transparent border-dashed shadow-none; }
-.tile { @apply shrink-0 flex flex-col justify-center text-left min-w-[5.5rem] px-3 py-1.5 rounded-lg bg-surface border border-rule hover:border-felt transition-colors whitespace-nowrap; }
+.tile { @apply shrink-0 flex flex-col justify-center text-left min-w-[5rem] px-2.5 py-1 rounded-lg bg-surface border border-rule hover:border-felt transition-colors whitespace-nowrap; }
 .tile-card { @apply min-w-[3.75rem] items-center text-center; }
 .tile-now { @apply border-felt bg-felt-light hover:border-felt cursor-default; }
 .tile-here { @apply border-ink; }

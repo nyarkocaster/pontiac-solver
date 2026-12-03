@@ -1,6 +1,6 @@
 <template>
   <div class="h-full overflow-hidden bg-paper text-ink font-body">
-    <div class="mx-auto pt-3 pb-3 h-full flex flex-col" :class="[step === 'results' ? 'max-w-[2400px]' : 'max-w-[1180px]', narrow || step === 'results' ? 'px-3' : 'px-6']">
+    <div class="mx-auto h-full flex flex-col" :class="[step === 'results' ? 'pt-1.5 pb-1.5' : 'pt-3 pb-3', step === 'results' ? 'max-w-[2400px]' : 'max-w-[1180px]', narrow || step === 'results' ? 'px-3' : 'px-6']">
       <!-- nothing solved yet -->
       <div v-if="step === 'setup'" class="max-w-xl mx-auto mt-24 text-center">
         <h1 class="font-display font-extrabold text-2xl">No result yet</h1>
@@ -13,8 +13,8 @@
         <div class="shrink-0 flex items-center gap-3">
           <button v-if="!narrow" class="btn-quiet shrink-0" @click="newSpot">New spot</button>
           <div class="flex-1 min-w-0 flex items-center justify-between gap-4">
-            <div class="min-w-0">
-              <h1 class="font-display font-extrabold text-lg leading-tight truncate" :title="spotTitle">{{ spotTitle }}</h1>
+            <div class="min-w-0 flex flex-wrap items-baseline gap-x-3">
+              <h1 class="font-display font-extrabold text-base leading-tight truncate max-w-full" :title="spotTitle">{{ spotTitle }}</h1>
               <p class="text-xs text-muted truncate">
                 {{ summary.cancelled ? "Stopped early, accurate" : "Accurate" }} to within {{ worstGain.toFixed(2) }}% of the pot. Solved in {{ (which === "base" ? summary.base_secs : summary.locked_secs).toFixed(0) }}s.
                 <span v-if="furthering" class="font-bold" role="status">Solving further: step {{ progress[1] }}.</span>
@@ -39,11 +39,11 @@
         </div>
 
         <!-- line so far -->
-        <ActionBar class="mt-2 shrink-0" :start="['Flop', 'Turn', 'River'][startLen - 3]" :board="node.board" :pre="spotTitle" :steps="steps" :now="nowText" :pot="money(node.pot)" @goto="goto">
+        <ActionBar class="mt-1 shrink-0" :start="['Flop', 'Turn', 'River'][startLen - 3]" :board="node.board" :pre="spotTitle" :steps="steps" :now="nowText" :pot="money(node.pot)" @goto="goto">
           <span v-if="node.exact" class="self-center ml-2 text-xs font-bold bg-felt-light border border-felt rounded px-1.5 py-0.5 whitespace-nowrap" title="This turn card was solved on its own with every river card, starting from the ranges the flop solve sends here">exact turn solve</span>
         </ActionBar>
 
-        <div class="res-grid mt-2 flex-1 min-h-0" :class="[wide ? 'res-wide' : '', slow ? 'stale' : '']" :aria-busy="slow">
+        <div class="res-grid mt-1.5 flex-1 min-h-0" :class="[wide ? 'res-wide' : '', slow ? 'stale' : '']" :aria-busy="slow">
           <!-- left: the chart, or the card to deal -->
           <div class="res-col">
             <div class="bg-surface rounded-xl border border-rule p-3">
@@ -1368,7 +1368,7 @@ onMounted(() => {
 .action-row.action-row-kbd { @apply border-felt ring-2 ring-felt/40; }
 /* the chart column is as wide as the chart can be tall, so nothing is lost beside it; the rest goes to the other columns */
 .info { @apply inline-flex items-center justify-center w-4 h-4 ml-1 rounded-full border border-rule text-[10px] font-bold text-muted cursor-help align-middle; }
-.res-grid { display: grid; gap: 0.5rem; grid-template-columns: clamp(25rem, calc(100vh - 20.6rem), 50%) minmax(0, 1fr); }
+.res-grid { display: grid; gap: 0.5rem; grid-template-columns: clamp(25rem, calc(100vh - 18.5rem), 50%) minmax(0, 1fr); }
 .res-col { min-height: 0; overflow-y: auto; padding-right: 0.125rem; scrollbar-gutter: stable; scrollbar-width: thin; }
 .res-right { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 0.5rem; padding-right: 0.125rem; scrollbar-width: thin; }
 .res-right > .res-col { overflow: visible; flex-shrink: 0; padding-right: 0; }
