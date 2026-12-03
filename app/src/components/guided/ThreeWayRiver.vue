@@ -39,7 +39,7 @@
         </div>
 
         <!-- line so far -->
-        <ActionBar class="mt-2 shrink-0" :start="['Flop', 'Turn', 'River'][startLen - 3]" :board="node.board" :steps="steps" :now="nowText" :pot="money(node.pot)" @goto="goto">
+        <ActionBar class="mt-2 shrink-0" :start="['Flop', 'Turn', 'River'][startLen - 3]" :board="node.board" :pre="spotTitle" :steps="steps" :now="nowText" :pot="money(node.pot)" @goto="goto">
           <span v-if="node.exact" class="self-center ml-2 text-xs font-bold bg-felt-light border border-felt rounded px-1.5 py-0.5 whitespace-nowrap" title="This turn card was solved on its own with every river card, starting from the ranges the flop solve sends here">exact turn solve</span>
         </ActionBar>
 
