@@ -19,7 +19,7 @@
         </div>
 
         <!-- line so far -->
-        <ActionBar class="mt-1 shrink-0" :start="['Flop', 'Turn', 'River'][startLen - 3]" :board="node.board" :pre="spotTitle" :steps="steps" :now="nowText" :pot="money(node.pot)" @goto="goto">
+        <ActionBar class="mt-1 shrink-0" :start="['Flop', 'Turn', 'River'][startLen - 3]" :board="node.board" :pre="spotTitle" pre-title="Three players" :pre-lines="startLines" :steps="steps" :now="nowText" :pot="money(node.pot)" @goto="goto">
           <template #before>
             <button v-if="!narrow" class="btn-quiet shrink-0 self-center" @click="newSpot">New spot</button>
             <h1 class="sr-only" :title="spotTitle">{{ spotTitle }}</h1>
@@ -35,7 +35,7 @@
             <div class="self-center">
 <div class="shrink-0 flex items-center gap-2">
               <span v-if="saveError" class="text-xs font-bold text-danger">{{ saveError }}</span>
-          <button class="btn-quiet" :disabled="saveState === 'busy'" title="Keeps this solve, so it opens again without solving." @click="saveSpot">{{ saveState === "done" ? "Saved to library ✓" : "Save to library" }}</button>
+          <button class="btn-quiet" :disabled="saveState === 'busy'" title="Keeps this solve, so it opens again without solving." @click="saveSpot">{{ saveState === "done" ? "Saved ✓" : "Save" }}<span class="hidden 2xl:inline">&nbsp;to library</span></button>
             </div>
             </div>
             <button class="btn-quiet shrink-0 self-center" @click="notebookOpen = true">
@@ -1217,6 +1217,11 @@ const spotTitle = computed(() => {
   const v = node.value; if (!v) return "";
   const start = pot.value * solvedScale.value;
   return `${players.map((p) => p.name).join(", ")}: three players, ${money(start)} in the pot at the start, ${sameStacks.value ? `${money(stacks[0] * solvedScale.value)} behind each` : `${players.map((_p, i) => money(stacks[i] * solvedScale.value)).join(" / ")} behind`}.`;
+});
+// the same, in two short lines for the line bar's first card
+const startLines = computed(() => {
+  const start = pot.value * solvedScale.value; const short = (n: string) => n.replace(/^You \((.*)\)$/, "$1 (you)");
+  return [players.map((p) => short(p.name)).join(" · "), `${money(start)} pot · ${sameStacks.value ? `${money(stacks[0] * solvedScale.value)} behind each` : players.map((_p, i) => money(stacks[i] * solvedScale.value)).join(" / ") + " behind"}`];
 });
 // keys: a number takes that action; up, down and Enter choose one; left or Backspace goes back a step; Home goes to the start
 const kbd = ref(-1);

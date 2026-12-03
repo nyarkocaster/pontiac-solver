@@ -72,13 +72,13 @@
             <div class="self-center">
 <div class="shrink-0 text-right">
             <div v-if="saveOpen" class="flex items-center gap-2">
-              <input v-model="saveName" class="input !w-72" aria-label="Name for this solve" @keyup.enter="saveNow" />
+              <input v-model="saveName" class="input !w-44 2xl:!w-72" aria-label="Name for this solve" @keyup.enter="saveNow" />
               <button class="btn-quiet" :disabled="saveBusy || !saveName.trim()" title="Keeps the whole solve: every turn and river as solved. A large file." @click="saveNow">{{ saveBusy ? "Saving…" : "Save whole" }}</button>
               <button v-if="board.length === 3" class="btn-quiet" :disabled="saveBusy || !saveName.trim()" title="Keeps the flop only, in a file small enough to send to someone. Turn and river are solved again in a few seconds when a card is picked." @click="shareNow">Save small, to share</button>
               <button class="text-xs text-muted underline" @click="saveOpen = false">Cancel</button>
             </div>
             <span v-else-if="fromFile" class="text-xs text-muted">Library file: the flop is stored, each turn is solved when you pick its card.</span>
-            <button v-else class="btn-quiet" @click="openSave">{{ savedId ? "Saved to library ✓" : "Save to library" }}</button>
+            <button v-else class="btn-quiet" title="Keep this solve in the library" @click="openSave">{{ savedId ? "Saved ✓" : "Save" }}<span class="hidden 2xl:inline">&nbsp;to library</span></button>
             <p v-if="saveError" class="text-xs font-bold text-danger mt-1">{{ saveError }}</p>
           </div>
             </div>
@@ -151,10 +151,10 @@
             </div>
           </div>
 
-          <div class="res-right" :class="wide && node.kind === 'player' ? 'res-right-2' : ''">
-            <!-- middle: the decision -->
-            <div v-if="node.kind === 'player'" class="res-col">
-              <div class="bg-surface rounded-xl border border-rule p-3">
+          <div class="res-right" :class="wide ? 'res-right-2' : ''">
+            <!-- middle: the decision, and your own hand (which stays while a card is dealt) -->
+            <div class="res-col">
+              <div v-if="node.kind === 'player'" class="bg-surface rounded-xl border border-rule p-3">
                 <div class="flex items-baseline justify-between gap-3">
                   <h2 class="font-display font-extrabold text-xl">
                     {{ actorName }}
@@ -307,7 +307,7 @@
             <section v-else-if="node.kind === 'player'" class="panel mt-2 text-sm text-muted">
               <b class="text-ink">One hand, suit by suit.</b> Click any square in the chart: that hand opens here with what each suit combination does and what it is worth. Squares with a dot play their suits differently.
             </section>
-            <section class="panel border-mine mt-3">
+            <section class="panel border-mine" :class="node.kind === 'player' ? 'mt-2' : ''">
               <h3 class="font-bold">Your hand</h3>
               <div class="flex items-center gap-2 mt-2">
                 <input

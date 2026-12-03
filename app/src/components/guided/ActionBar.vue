@@ -10,9 +10,10 @@
         </span>
       </div>
       <!-- the play before the flop, as a small card: one row a player -->
-      <div v-if="pre" class="tile tile-fold cursor-default hover:!border-rule" :title="'Before the flop: ' + pre">
-        <span class="tile-top">Before the flop</span>
-        <span v-if="preRows" class="rows"><template v-for="(r, k) in preRows" :key="k"><b :class="r.you ? 'text-mine' : ''">{{ r.pos }}</b><span>{{ r.text }}</span></template></span>
+      <div v-if="pre" class="tile tile-fold cursor-default hover:!border-rule" :title="pre">
+        <span class="tile-top">{{ preTitle }}</span>
+        <template v-if="preLines"><span class="tile-main !text-xs">{{ preLines[0] }}</span><span class="tile-sub">{{ preLines[1] }}</span></template>
+        <span v-else-if="preRows" class="rows"><template v-for="(r, k) in preRows" :key="k"><b :class="r.you ? 'text-mine' : ''">{{ r.pos }}</b><span>{{ r.text }}</span></template></span>
         <span v-else class="tile-main max-w-[16rem] truncate">{{ pre }}</span>
       </div>
       <span v-if="pre" class="shrink-0 self-center text-muted" aria-hidden="true">›</span>
@@ -53,19 +54,20 @@
         <span class="tile-main">{{ now }}</span>
         <span v-if="pot" class="tile-sub">Pot {{ pot }}</span>
       </div>
-      <button v-if="steps.length" class="shrink-0 self-center ml-2 text-sm text-felt underline font-bold whitespace-nowrap" @click="$emit('goto', steps.length - 1)">Back one step</button>
       <slot />
     </div>
+    <!-- outside the scrolling line, so it is always there to click -->
+    <button v-if="steps.length" class="shrink-0 self-center text-sm text-felt underline font-bold whitespace-nowrap" title="Back one step" @click="$emit('goto', steps.length - 1)"><span aria-hidden="true">‹ </span>Back<span class="hidden 2xl:inline"> one step</span></button>
     <!-- kept at the right edge whatever the length of the line: how good the solve is, saving, the notebook -->
     <div v-if="$slots.after" class="shrink-0 flex items-stretch gap-2 pl-2 pb-0.5 border-l border-rule"><slot name="after" /></div>
   </nav>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { SUIT_COLOR, SUIT_SYMBOL } from "../../guided/data";
 export interface Step { who: string; text: string; card?: string; color?: string }
-const props = withDefaults(defineProps<{ start: string; steps: Step[]; now: string; pot?: string; board?: string[]; /** fold each finished street into one tile (it opens again on a click) */ condense?: boolean; /** the play before the flop in words, shown as one folded tile */ pre?: string }>(), { pot: undefined, board: undefined, condense: true, pre: undefined });
+const props = withDefaults(defineProps<{ start: string; steps: Step[]; now: string; pot?: string; board?: string[]; /** fold each finished street into one tile (it opens again on a click) */ condense?: boolean; /** the play before the flop in words, shown as one folded tile */ pre?: string; /** the first card's heading, and two short lines to show in place of the rows read from `pre` */ preTitle?: string; preLines?: string[] }>(), { pot: undefined, board: undefined, condense: true, pre: undefined, preTitle: "Before the flop", preLines: undefined });
 // Seats by their usual short names, so a folded street can say who did what in little room.
 const POS: Record<string, string> = { "big blind": "BB", "small blind": "SB", button: "BTN", cutoff: "CO", hijack: "HJ", lojack: "LJ", "under the gun": "UTG", "middle position": "MP" };
 const seat = (who: string) => { const m = /^You \((.*)\)$/.exec(who.trim()); const name = (m ? m[1] : who).trim(); return { pos: POS[name.toLowerCase()] ?? name, you: !!m || /^you$/i.test(name) }; };
@@ -104,7 +106,12 @@ const groups = computed(() => {
 });
 // A long line is wider than the strip: keep the newest step in view.
 const strip = ref<HTMLElement | null>(null);
-watch(() => props.steps.length, () => nextTick(() => { if (strip.value) strip.value.scrollLeft = strip.value.scrollWidth; }));
+const toEnd = () => { if (strip.value) strip.value.scrollLeft = strip.value.scrollWidth; };
+watch(() => [props.steps.length, props.now, props.pot], () => nextTick(toEnd));
+// also when the window, or the room the line has, changes size
+let sized: ResizeObserver | null = null;
+onMounted(() => { toEnd(); if (strip.value && "ResizeObserver" in window) { sized = new ResizeObserver(toEnd); sized.observe(strip.value); } });
+onBeforeUnmount(() => sized?.disconnect());
 defineEmits<{ (e: "goto", n: number): void }>();
 </script>
 
