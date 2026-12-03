@@ -93,15 +93,11 @@
                 <div class="flex items-center justify-between gap-2 flex-wrap">
                   <h3 class="text-sm font-bold">{{ actorName }}'s hands</h3>
                   <ChartMode v-model="chartMode" />
-                  <ul class="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted" aria-label="Colour key">
-                    <li v-for="(a, i) in node.actions" :key="i" class="flex items-center gap-1">
-                      <span class="w-2.5 h-2.5 rounded-sm" :style="{ background: colors[i] }"></span>{{ shortAction(i) }}
-                    </li>
-                    <li class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-paper border border-rule"></span>not in range</li>
-                  </ul>
+                  <ActionKey v-model="soloAct" :actions="node.actions.map((_x, a) => shortAction(a))" :colors="colors" />
                 </div>
+                <p v-if="soloNote" class="mt-2 text-sm rounded-lg border border-rule bg-paper px-2.5 py-1.5" role="status">{{ soloNote }} <button class="font-bold text-felt underline" @click="soloAct = null">Show every action</button></p>
                 <div class="mt-2 mx-auto" style="max-width: max(380px, calc(100vh - 19rem))">
-                  <HandGrid :grid="node.grid" :colors="colors" :actions="node.actions.map((_x, a) => shortAction(a))" :selected="selectedCell" :mine="myCell" :marks="suitMarks" :mode="chartMode" :fmt-ev="fmt" :lit="typeLit ?? undefined" @select="selectCell" />
+                  <HandGrid :grid="node.grid" :colors="colors" :actions="node.actions.map((_x, a) => shortAction(a))" :selected="selectedCell" :mine="myCell" :marks="suitMarks" :mode="chartMode" :fmt-ev="fmt" :lit="shownLit ?? undefined" :solo="soloAct" @select="selectCell" />
                   <div class="flex flex-wrap items-center gap-1.5 mt-2 text-xs">
                     <span class="font-bold">Copy as range text:</span>
                     <button class="chip" title="Every hand this player still holds here, with how much of each is left" @click="copyRange(-1)">all hands here</button>
@@ -491,7 +487,7 @@
               <div v-show="sideTab === 'hands'" class="mt-3">
         <section v-if="node.kind === 'player' && node.combos.length" class="panel">
           <h3 class="font-bold">Every hand {{ actorName }} can hold</h3>
-          <HandsTable class="mt-2" :combos="node.combos" :actions="node.actions.map((_x, a) => shortAction(a))" :colors="colors" :pot="node.pot" :selected="selectedCell" :fmt-ev="fmt" :only="typeHands" @select="selectCell" />
+          <HandsTable class="mt-2" :combos="node.combos" :actions="node.actions.map((_x, a) => shortAction(a))" :colors="colors" :pot="node.pot" :selected="selectedCell" :fmt-ev="fmt" :only="typeHands" :act="soloAct" @select="selectCell" />
           <p v-if="typeOn" class="hint fact mt-1">{{ typeText }} <button class="underline text-felt font-bold" @click="typePick = {}">Show all hands</button></p>
         </section>
                 <p v-if="!(node.kind === 'player' && node.combos.length)" class="text-sm text-muted">The list of every hand shows at a decision. Pick a card or go back a step.</p>
@@ -560,6 +556,7 @@ import Blockers from "./Blockers.vue";
 import HandTypes from "./HandTypes.vue";
 import { classify } from "../../guided/handClass";
 import HandsTable from "./HandsTable.vue";
+import ActionKey from "./ActionKey.vue";
 import TableView from "./TableView.vue";
 import NotebookDrawer from "./NotebookDrawer.vue";
 import { verbOf, type ReviewOutcome } from "../../guided/leaks";
@@ -1387,6 +1384,22 @@ const typeLit = computed<boolean[] | null>(() => {
   const lit = new Array<boolean>(169).fill(false);
   for (const c of n.combos) if (hands.has(c.hand)) lit[c.cell] = true;
   return lit;
+});
+// One action shown alone: click it in the chart's colour key. The chart fades every hand that never takes it and draws
+// only that action's share in the rest; the "Every hand" table lists just those hands, most often first.
+const soloAct = ref<number | null>(null);
+watch(node, () => { soloAct.value = null; });
+const shownLit = computed<boolean[] | null>(() => {
+  const n = node.value; const a = soloAct.value; const t = typeLit.value;
+  if (!n || a === null) return t;
+  return n.grid.map((c, i) => (!t || t[i]) && c.weight > 0 && (c.freqs[a] ?? 0) >= 0.005);
+});
+const soloNote = computed(() => {
+  const n = node.value; const a = soloAct.value; if (!n || a === null) return "";
+  let all = 0, some = 0, part = 0, kinds = 0;
+  for (const c of n.combos) { all += c.weight; const f = c.freqs[a] ?? 0; part += c.weight * f; if (c.weight > 0.0005 && f >= 0.005) { some += c.weight; kinds++; } }
+  if (!all) return "";
+  return `Only ${shortAction(a)}: ${kinds} exact hands take it at least sometimes; together it is ${Math.round((part / all) * 100)}% of the range. The full list is under "Every hand".`;
 });
 // the table drawing can be hidden; the choice is remembered on this computer
 const tableOn = ref(true);

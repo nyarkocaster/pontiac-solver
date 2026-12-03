@@ -31,7 +31,7 @@
           <div
             v-for="(f, a) in cell.freqs"
             :key="a"
-            :style="{ width: (f * 100).toFixed(2) + '%', background: colors[a] }"
+            :style="{ width: (f * 100).toFixed(2) + '%', background: solo == null || solo === a ? colors[a] : 'transparent' }"
           ></div>
         </div>
         <div
@@ -53,7 +53,7 @@ import { computed, ref } from "vue";
 import type { Cell } from "../../guided/api";
 type GridCell = Cell;
 
-const props = defineProps<{ grid: GridCell[]; colors: string[]; selected: number | null; mine?: number | null; marks?: Set<number>; mode?: "strategy" | "ev" | "equity"; fmtEv?: (v: number) => string; /** action names, for the card shown on hover */ actions?: string[]; /** false when the squares carry no value or chance to win */ values?: boolean; /** when given, squares marked false are faded: a type of hand is being highlighted */ lit?: boolean[] }>();
+const props = defineProps<{ /** when set, only this action is drawn in each square */ solo?: number | null; grid: GridCell[]; colors: string[]; selected: number | null; mine?: number | null; marks?: Set<number>; mode?: "strategy" | "ev" | "equity"; fmtEv?: (v: number) => string; /** action names, for the card shown on hover */ actions?: string[]; /** false when the squares carry no value or chance to win */ values?: boolean; /** when given, squares marked false are faded: a type of hand is being highlighted */ lit?: boolean[] }>();
 const hover = ref<number | null>(null); const at = ref<DOMRect | null>(null);
 function enter(i: number, ev: MouseEvent) { at.value = (ev.currentTarget as HTMLElement).getBoundingClientRect(); hover.value = i; }
 const valued = computed(() => !!props.mode && props.mode !== "strategy");

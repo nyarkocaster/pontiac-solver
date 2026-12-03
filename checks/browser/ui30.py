@@ -49,6 +49,11 @@ async def main():
         await pg.wait_for_timeout(2500)
         await pg.get_by_role("button", name="Solve this spot").click()
         await pg.wait_for_function("() => [...document.querySelectorAll('button.action-row')].some(e => e.offsetParent !== null)", timeout=600000); await pg.wait_for_timeout(3500)
+        keys = pg.locator("button.key-btn:visible"); names = [" ".join(t.split()) for t in await keys.all_inner_texts()]
+        await keys.last.click(); await pg.wait_for_timeout(400)
+        faded = await pg.evaluate("() => [...document.querySelectorAll('.res-col [aria-label]')].filter(e => e.offsetParent !== null && e.classList.contains('opacity-20')).length")
+        print("three players, colour key:", names, "| one action alone:", " ".join((await pg.locator("p[role=status]:visible", has_text="Only").inner_text()).split())[:120], "| faded squares:", faded)
+        await pg.get_by_role("button", name="Show every action").click()
         panel = pg.locator("div.panel:visible", has=pg.get_by_role("heading", name="Your hand"))
         print("tracked on the result:", await panel.locator("input").input_value(), "|", " ".join((await panel.inner_text()).split())[:160])
         print("errors:", errs[:3]); await pg.screenshot(path="/tmp/c30.png"); await b.close()

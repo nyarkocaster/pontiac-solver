@@ -51,13 +51,11 @@
                 <div class="flex items-center justify-between gap-2 flex-wrap">
                   <h3 class="text-sm font-bold">{{ players[node.player].name }}'s hands</h3>
                   <ChartMode v-model="chartMode" />
-                  <ul class="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted" aria-label="Colour key">
-                    <li v-for="(a, i) in node.actions" :key="i" class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm" :style="{ background: colors[i] }"></span>{{ actionText(a) }}</li>
-                    <li class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-paper border border-rule"></span>not in range</li>
-                  </ul>
+                  <ActionKey v-model="soloAct" :actions="node.actions.map((x) => actionText(x))" :colors="colors" />
                 </div>
+                <p v-if="soloNote" class="mt-2 text-sm rounded-lg border border-rule bg-paper px-2.5 py-1.5" role="status">{{ soloNote }} <button class="font-bold text-felt underline" @click="soloAct = null">Show every action</button></p>
                 <div class="mt-2 mx-auto" style="max-width: max(380px, calc(100vh - 19rem))">
-                  <HandGrid :grid="node.grid" :colors="colors" :values="node.has_ev" :selected="selected" :mine="node.player === heroSolved ? myCell : null" :marks="suitMarks" :mode="node.has_ev ? chartMode : chartMode === 'ev' ? 'strategy' : chartMode" :fmt-ev="money" :lit="typeLit ?? undefined" @select="selected = selected === $event ? null : $event" />
+                  <HandGrid :grid="node.grid" :colors="colors" :values="node.has_ev" :selected="selected" :mine="node.player === heroSolved ? myCell : null" :marks="suitMarks" :mode="node.has_ev ? chartMode : chartMode === 'ev' ? 'strategy' : chartMode" :fmt-ev="money" :lit="shownLit ?? undefined" :solo="soloAct" @select="selected = selected === $event ? null : $event" />
               <div class="flex flex-wrap items-center gap-1.5 mt-2 text-xs">
                 <span class="font-bold">Copy as range text:</span>
                 <button class="chip" title="Every hand this player still holds here, with how much of each is left" @click="copyRange(-1)">all hands here</button>
@@ -485,6 +483,7 @@ import * as api2 from "../../guided/api";
 import { memory, refreshMemory, releaseSolve, startMemoryWatch, gb, fit, slowText, noFitText } from "../../guided/memory";
 import { RANGES, PROFILES, LEAKS, RANK_CHARS, SUIT_CHARS, SUIT_SYMBOL, SUIT_COLOR, cardStr } from "../../guided/data";
 import { actionColors } from "../../guided/coach";
+import ActionKey from "./ActionKey.vue";
 import HandGrid from "./HandGrid.vue";
 import RangeSlider from "./RangeSlider.vue";
 import ActionBar, { type Step } from "./ActionBar.vue";
@@ -1101,6 +1100,21 @@ const typeLit = computed<boolean[] | null>(() => {
   const lit = new Array<boolean>(169).fill(false);
   for (const c of n.combos) if (hands.has(c.hand)) lit[c.cell] = true;
   return lit;
+});
+// one action shown alone: click it in the chart's colour key
+const soloAct = ref<number | null>(null);
+watch(node, () => { soloAct.value = null; });
+const shownLit = computed<boolean[] | null>(() => {
+  const n = node.value; const a = soloAct.value; const t = typeLit.value;
+  if (!n || a === null) return t;
+  return n.grid.map((c, i) => (!t || t[i]) && c.weight > 0 && (c.freqs[a] ?? 0) >= 0.005);
+});
+const soloNote = computed(() => {
+  const n = node.value; const a = soloAct.value; if (!n || a === null) return "";
+  let all = 0, part = 0, kinds = 0;
+  for (const c of n.combos) { all += c.weight; const f = c.freqs[a] ?? 0; part += c.weight * f; if (c.weight > 0.0005 && f >= 0.005) kinds++; }
+  if (!all) return "";
+  return `Only ${actionText(n.actions[a])}: ${kinds} exact hands take it at least sometimes; together it is ${Math.round((part / all) * 100)}% of the range.`;
 });
 const stillIn = computed(() => players.filter((_p, i) => !node.value?.folded[i]).map((p) => p.name).join(" and "));
 const worstGain = computed(() => {
