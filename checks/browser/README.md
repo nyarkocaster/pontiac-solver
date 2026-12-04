@@ -42,5 +42,6 @@ Set `PONTIAC_FAKE_FREE_MB` before starting the server to pretend a given amount 
 | `ui39.py` | One action shown alone: clicking an action in the chart's colour key fades the hands that never take it, says how much of the range it is, and narrows the "Every hand" table to those hands sorted by it; clicking again or moving on shows everything. `ui30.py` tries the same on a three-player result. About a minute |
 | `ui40.py` | One more size at a decision: a 200% overbet is added at the first decision and solved in a new tab that opens at the same decision; the same after a check, and a raise facing a bet; a raise that is too small or all-in is refused with the reason. About two minutes |
 | `ui41.py` | Minimum bet: in a limped heads-up pot of 2.25 bb with a 33% size, the first decision offers 1.0 bb and nothing smaller; a raised pot keeps its 33%. About two minutes |
+| `ui42.py` | Two windows of tabs (drag to reorder, drag into the right half, drag between strips, back to one), the compact line bar, an info mark, a lock on the hands shown, an added size solved in place, one play with every hand priced, the hand list whole and cut back, colour-blind-safe colours. About five minutes |
 | `cont.py` | Backend only: a continued solve against one solved straight through |
 | `simp.py` | Backend only: rare lines, the simpler tree, the cost of rounding |

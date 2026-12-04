@@ -2,11 +2,14 @@
   <nav class="action-bar flex items-stretch gap-2" aria-label="Hand so far">
     <slot name="before" />
     <div ref="strip" class="flex-1 min-w-0 flex items-stretch gap-1.5 overflow-x-auto pb-0.5">
-      <div v-if="board && board.length" class="board" :aria-label="'Board: ' + board.join(' ')">
-        <span class="tile-top">Board</span>
-        <span class="flex gap-1">
-          <span v-for="c in board" :key="c" class="bcard" :class="SUIT_COLOR[c[1]]">{{ c[0] === "T" ? "10" : c[0] }}<span class="text-[0.8em]">{{ SUIT_SYMBOL[c[1]] }}</span></span>
-          <span v-for="k in Math.max(0, 5 - board.length)" :key="'e' + k" class="bcard bcard-empty" aria-hidden="true"></span>
+      <!-- the board; in a narrow window the flop sits above the turn and river so the line has more room -->
+      <div v-if="board && board.length" class="board" :class="compact ? 'board-2' : ''" :aria-label="'Board: ' + board.join(' ')">
+        <span v-if="!compact" class="tile-top">Board</span>
+        <span v-for="(row, ri) in boardRows" :key="ri" class="flex gap-1">
+          <template v-for="(c, ci) in row" :key="ci">
+            <span v-if="c" class="bcard" :class="SUIT_COLOR[c[1]]">{{ c[0] === "T" ? "10" : c[0] }}<span class="text-[0.8em]">{{ SUIT_SYMBOL[c[1]] }}</span></span>
+            <span v-else class="bcard bcard-empty" aria-hidden="true"></span>
+          </template>
         </span>
       </div>
       <!-- the play before the flop, as a small card: one row a player -->
@@ -57,7 +60,7 @@
       <slot />
     </div>
     <!-- outside the scrolling line, so it is always there to click -->
-    <button v-if="steps.length" class="shrink-0 self-center text-sm text-felt underline font-bold whitespace-nowrap" title="Back one step" @click="$emit('goto', steps.length - 1)"><span aria-hidden="true">‹ </span>Back<span class="hidden 2xl:inline"> one step</span></button>
+    <button v-if="steps.length" class="shrink-0 self-center text-sm text-felt underline font-bold whitespace-nowrap" title="Back one step (left arrow key)" @click="$emit('goto', steps.length - 1)"><span aria-hidden="true">‹</span><span :class="compact ? 'sr-only' : ''">&nbsp;Back<span class="hidden 2xl:inline"> one step</span></span></button>
     <!-- kept at the right edge whatever the length of the line: how good the solve is, saving, the notebook -->
     <div v-if="$slots.after" class="shrink-0 flex items-stretch gap-2 pl-2 pb-0.5 border-l border-rule"><slot name="after" /></div>
   </nav>
@@ -67,7 +70,9 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { SUIT_COLOR, SUIT_SYMBOL } from "../../guided/data";
 export interface Step { who: string; text: string; card?: string; color?: string }
-const props = withDefaults(defineProps<{ start: string; steps: Step[]; now: string; pot?: string; board?: string[]; /** fold each finished street into one tile (it opens again on a click) */ condense?: boolean; /** the play before the flop in words, shown as one folded tile */ pre?: string; /** the first card's heading, and two short lines to show in place of the rows read from `pre` */ preTitle?: string; preLines?: string[] }>(), { pot: undefined, board: undefined, condense: true, pre: undefined, preTitle: "Before the flop", preLines: undefined });
+const props = withDefaults(defineProps<{ start: string; steps: Step[]; now: string; pot?: string; board?: string[]; /** fold each finished street into one tile (it opens again on a click) */ condense?: boolean; /** the play before the flop in words, shown as one folded tile */ pre?: string; /** the first card's heading, and two short lines to show in place of the rows read from `pre` */ preTitle?: string; preLines?: string[]; /** a narrow window: the board on two rows and the smallest controls, leaving the room to the line */ compact?: boolean }>(), { pot: undefined, board: undefined, condense: true, pre: undefined, preTitle: "Before the flop", preLines: undefined, compact: false });
+// the five places of the board: one row, or the flop above the turn and river
+const boardRows = computed(() => { const five: (string | null)[] = [0, 1, 2, 3, 4].map((i) => props.board?.[i] ?? null); return props.compact ? [five.slice(0, 3), five.slice(3)] : [five]; });
 // Seats by their usual short names, so a folded street can say who did what in little room.
 const POS: Record<string, string> = { "big blind": "BB", "small blind": "SB", button: "BTN", cutoff: "CO", hijack: "HJ", lojack: "LJ", "under the gun": "UTG", "middle position": "MP" };
 const seat = (who: string) => { const m = /^You \((.*)\)$/.exec(who.trim()); const name = (m ? m[1] : who).trim(); return { pos: POS[name.toLowerCase()] ?? name, you: !!m || /^you$/i.test(name) }; };
@@ -120,6 +125,8 @@ defineEmits<{ (e: "goto", n: number): void }>();
 .board { @apply shrink-0 sticky left-0 z-10 flex flex-col justify-center gap-0.5 pl-1 pr-3 mr-1 bg-paper border-r border-rule; }
 .bcard { @apply inline-flex items-center justify-center w-8 h-9 rounded-md bg-surface border border-rule font-display font-extrabold text-base leading-none shadow-sm; }
 .bcard-empty { @apply bg-transparent border-dashed shadow-none; }
+.board-2 { @apply gap-1 pr-2; }
+.board-2 .bcard { @apply w-6 h-6 text-sm rounded; }
 .tile { @apply shrink-0 flex flex-col justify-center text-left min-w-[5rem] px-2.5 py-1 rounded-lg bg-surface border border-rule hover:border-felt transition-colors whitespace-nowrap; }
 .tile-card { @apply min-w-[3.75rem] items-center text-center; }
 .tile-now { @apply border-felt bg-felt-light hover:border-felt cursor-default; }

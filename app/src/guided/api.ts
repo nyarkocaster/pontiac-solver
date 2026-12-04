@@ -90,9 +90,9 @@ export const studyReview = (which: "base" | "locked", hero: number, hand: string
 export const studyRangeGrid = (range: string) => call<number[]>("study_range_grid", { range });
 
 // hand-made locks and the saved-solve library
-export interface ManualLock { history: number[]; cells: number[]; freqs: number[]; label?: string; /** kept in the list but left out of the next solve */ off?: boolean }
+export interface ManualLock { history: number[]; cells: number[]; /** exact hands ("AhKd"): a selection that can split a chart square; used in place of `cells` when given */ hands?: string[]; freqs: number[]; label?: string; /** kept in the list but left out of the next solve */ off?: boolean }
 export interface LibraryEntry { id: string; name: string; saved_at: number; kind: "two" | "three" | "flop"; bytes: number; summary: StudySummary | null; confidence: number; meta: Record<string, unknown> }
-export const studyRelock = (spec: StudySpec, locks: ManualLock[]) => call<StudySummary>("study_relock", { spec, locks: locks.map((l) => ({ history: l.history, cells: l.cells, freqs: l.freqs })) });
+export const studyRelock = (spec: StudySpec, locks: ManualLock[]) => call<StudySummary>("study_relock", { spec, locks: locks.map((l) => ({ history: l.history, cells: l.cells, hands: l.hands ?? [], freqs: l.freqs })) });
 export const libraryEntries = () => call<LibraryEntry[]>("library_entries");
 export const libraryRemove = (id: string) => call<void>("library_remove", { id });
 export const librarySaveTwo = (name: string, meta: Record<string, unknown>) => call<LibraryEntry>("library_save_two", { name, meta });

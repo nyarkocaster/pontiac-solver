@@ -24,7 +24,7 @@ async def main():
             if not await d.get_attribute("open"): await d.locator("summary").click()
             await pg.locator(f"input[aria-label^='{label}']:visible").fill(str(value)); await pg.wait_for_timeout(200)
             print("   ", " ".join((await d.locator("span.pb-2").inner_text()).split()))
-            await d.get_by_role("button", name="Solve with this size, in a new tab").click()
+            await d.get_by_role("button", name="Solve in a new tab").click()
             await pg.wait_for_function(f"() => document.querySelectorAll('.tabstrip .rtab').length === {n + 1}", timeout=400000)
             await pg.wait_for_function(ready, timeout=400000); await pg.wait_for_timeout(2500)
             a = await acts(); print("    new tab:", (await pg.locator(".tabstrip .rtab-name").all_inner_texts())[-1][:60], "| at:", await now(), "| actions:", a)

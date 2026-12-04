@@ -1591,7 +1591,23 @@ pub struct ManualLock {
     pub history: Vec<usize>,
     #[serde(default)]
     pub cells: Vec<usize>,
+    /// exact hands ("AhKd") the lock covers, for a selection that splits a chart square (flush draws,
+    /// say). When given, it is used and `cells` is not.
+    #[serde(default)]
+    pub hands: Vec<String>,
     pub freqs: Vec<f32>,
+}
+
+impl ManualLock {
+    /// Does the lock cover this exact hand?
+    fn covers(&self, cards: (u8, u8)) -> bool {
+        if !self.hands.is_empty() {
+            let (hi, lo) = if cards.0 >= cards.1 { cards } else { (cards.1, cards.0) };
+            let name = format!("{}{}", card_to_string(hi).unwrap_or_default(), card_to_string(lo).unwrap_or_default());
+            return self.hands.iter().any(|h| *h == name);
+        }
+        self.cells.is_empty() || self.cells.contains(&grid_index(cards))
+    }
 }
 
 /// Solves the spot again with the given locks (and the spec's habits, if any) in place, reusing the
@@ -1623,7 +1639,7 @@ pub fn relock(mut base: PostFlopGame, spec: &StudySpec, locks: &[ManualLock], pr
             if l.freqs.iter().any(|f| !(0.0..=1.0001).contains(f)) || (total - 1.0).abs() > 0.02 { return Err("The percentages in a lock must add up to 100.".into()); }
             let mut strat = vec![0.0f32; na * hands.len()];
             for (h, &cards) in hands.iter().enumerate() {
-                if l.cells.is_empty() || l.cells.contains(&grid_index(cards)) {
+                if l.covers(cards) {
                     for a in 0..na { strat[a * hands.len() + h] = l.freqs[a] / total; }
                 }
             }
@@ -1728,7 +1744,7 @@ pub fn relock_lib(mut lib: plib::LibGame, spec: &StudySpec, locks: &[ManualLock]
                 if l.freqs.iter().any(|f| !(0.0..=1.0001).contains(f)) || (total - 1.0).abs() > 0.02 { return Err("The percentages in a lock must add up to 100.".into()); }
                 let mut strat = vec![0.0f32; na * hands.len()];
                 for (h, &cards) in hands.iter().enumerate() {
-                    if l.cells.is_empty() || l.cells.contains(&grid_index(cards)) {
+                    if l.covers(cards) {
                         for a in 0..na { strat[a * hands.len() + h] = l.freqs[a] / total; }
                     }
                 }

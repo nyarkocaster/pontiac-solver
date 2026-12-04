@@ -78,7 +78,7 @@ async def main():
                 await go.first.click(); await pg.wait_for_timeout(350)
                 print("node lock in the menu bar:", " ".join((await pg.locator(".solve-pill").inner_text()).split()) if await pg.locator(".solve-pill").count() else "NOT SHOWN", "| button height:", round((await pg.locator("button.btn-solve:visible").first.bounding_box())["height"]))
                 await pg.wait_for_function("!document.querySelector('.solve-pill')", timeout=300000); await pg.wait_for_timeout(1500)
-                await pg.locator("[role=tab]:visible", has_text="Simplify").first.click(); await pg.wait_for_timeout(400)
+                await pg.locator("[role=tab]:visible", has_text="Overview").first.click(); await pg.wait_for_timeout(400)
                 chart = pg.locator("[role=img][aria-label*='Normal play']:visible")
                 print("average results chart:", await chart.first.get_attribute("aria-label") if await chart.count() else "NOT SHOWN")
                 if not await chart.count(): bad.append("no chart after a lock")

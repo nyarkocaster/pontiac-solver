@@ -27,6 +27,10 @@
           <component :is="store.soundKind === 'off' ? SpeakerXMarkIcon : SpeakerWaveIcon" class="w-5 h-5" />
           <span class="pl-1.5 hidden 2xl:inline">{{ SOUND_SHORT[store.soundKind] }}</span>
         </button>
+        <button class="flex px-3 items-center font-semibold transition-colors hover:bg-white/10" :class="colourSafe ? 'text-white' : 'text-gray-400'" :aria-pressed="colourSafe" :title="colourSafe ? 'Colour-blind-safe colours are on: blue, green, yellow, orange and purple for the actions, and suits that stay apart. Click for the usual colours.' : 'Switch to colour-blind-safe colours: actions and suits in colours that stay apart without telling red from green'" @click="toggleColours">
+          <EyeIcon class="w-5 h-5" />
+          <span class="pl-1.5 text-sm hidden 2xl:inline">{{ colourSafe ? "Safe colours" : "Colours" }}</span>
+        </button>
         <button class="flex px-3 items-center font-semibold transition-colors hover:bg-white/10" :title="store.theme === 'dark' ? 'Switch to the light look' : 'Switch to the dark look'" @click="toggleTheme">
           <component :is="store.theme === 'dark' ? SunIcon : MoonIcon" class="w-5 h-5" />
           <span class="pl-2 text-sm hidden 2xl:inline">{{ store.theme === "dark" ? "Light" : "Dark" }}</span>
@@ -91,7 +95,8 @@ import { watch } from "vue";
 import { useStore } from "../store";
 import { activity } from "../guided/activity";
 import { playSound, type SoundKind } from "../guided/done";
-import { ComputerDesktopIcon, ChartBarIcon, AcademicCapIcon, InformationCircleIcon, BoltIcon, SunIcon, MoonIcon, BookmarkIcon, SpeakerWaveIcon, SpeakerXMarkIcon } from "@heroicons/vue/24/solid";
+import { ComputerDesktopIcon, ChartBarIcon, AcademicCapIcon, InformationCircleIcon, BoltIcon, SunIcon, MoonIcon, BookmarkIcon, SpeakerWaveIcon, SpeakerXMarkIcon, EyeIcon } from "@heroicons/vue/24/solid";
+import { colourSafe, toggleColours, applyColours } from "../guided/palette";
 
 const store = useStore();
 const applyTheme = () => { document.documentElement.classList.toggle("dark", store.theme === "dark"); };
@@ -108,6 +113,7 @@ function nextSound() {
 }
 applyTheme();
 applyPro();
+applyColours();
 watch(() => activity.busy || !!activity.solve, (on) => document.documentElement.classList.toggle("is-busy", on));
 </script>
 

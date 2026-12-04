@@ -167,6 +167,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { charts, chartFor, chartsAt, chartName, SET_ANTE } from "../../guided/preflopCharts";
+import { actionPalette, colourSafe } from "../../guided/palette";
 import { preflopSolve, type Preflop, type FlopLine } from "../../guided/api3";
 import { useStore } from "../../store";
 
@@ -205,8 +206,11 @@ async function run() {
   finally { busy.value = false; }
 }
 const node = computed(() => res.value!.nodes[trail.value.length ? trail.value[trail.value.length - 1].id : 0]);
-const PALETTE: Record<string, string> = { Fold: "#7FA8E0", Check: "#6FCF97", Call: "#6FCF97", Limp: "#9BD6B4", "All-in": "#B4232F" };
-const colors = computed(() => { let k = 0; return node.value.actions.map((a) => PALETTE[a] ?? ["#F2A65A", "#E8743B"][k++ % 2]); });
+const colors = computed(() => {
+  const p = actionPalette(); let k = 0;
+  const fixed: Record<string, string> = { Fold: p.fold, Check: p.passive, Call: p.passive, Limp: p.limp, "All-in": colourSafe.value ? p.bets[3] : "#B4232F" };
+  return node.value.actions.map((a) => fixed[a] ?? (colourSafe.value ? [p.bets[0], p.bets[1]] : ["#F2A65A", "#E8743B"])[k++ % 2]);
+});
 const pc = (v: number) => (v > 0 && v < 0.005 ? "<1%" : Math.round(v * 100) + "%");
 const signed = (v: number) => (v >= 0 ? "+" : "−") + Math.abs(v).toFixed(2);
 const ends = (a: string) => (a === "Fold" ? "hand over" : a === "Check" || node.value.amounts_bb[node.value.actions.indexOf(a)] < stack.value - ante.value - 1e-6 ? "to the flop" : "cards on their backs");

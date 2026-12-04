@@ -19,28 +19,21 @@
         </div>
 
         <!-- line so far -->
-        <ActionBar class="mt-1 shrink-0" :start="['Flop', 'Turn', 'River'][startLen - 3]" :board="node.board" :pre="spotTitle" pre-title="Three players" :pre-lines="startLines" :steps="steps" :now="nowText" :pot="money(node.pot)" @goto="goto">
+        <ActionBar class="mt-1 shrink-0" :start="['Flop', 'Turn', 'River'][startLen - 3]" :board="node.board" :compact="narrow" :pre="spotTitle" pre-title="Three players" :pre-lines="startLines" :steps="steps" :now="nowText" :pot="money(node.pot)" @goto="goto">
           <template #before>
             <button v-if="!narrow" class="btn-quiet shrink-0 self-center" @click="newSpot">New spot</button>
             <h1 class="sr-only" :title="spotTitle">{{ spotTitle }}</h1>
           </template>
           <template #after>
-            <div class="self-center text-right max-w-[10rem] 2xl:max-w-[15rem] leading-snug">
-              <p class="text-xs text-muted">
-                {{ summary.cancelled ? "Stopped early, accurate" : "Accurate" }} to within {{ worstGain.toFixed(2) }}% of the pot. Solved in {{ (which === "base" ? summary.base_secs : summary.locked_secs).toFixed(0) }}s.
-                <span v-if="furthering" class="font-bold" role="status">Solving further: step {{ progress[1] }}.</span>
-              </p>
-            
+            <div class="self-center text-right leading-tight text-xs text-muted">
+              <div class="whitespace-nowrap cursor-help" :title="`${summary.cancelled ? 'Stopped early, accurate' : 'Accurate'} to within ${worstGain.toFixed(2)}% of the pot: the most any one player could gain by changing only their own play. Solved in ${(which === 'base' ? summary.base_secs : summary.locked_secs).toFixed(0)}s.`"><b class="text-ink">±{{ worstGain.toFixed(2) }}%</b> · {{ (which === "base" ? summary.base_secs : summary.locked_secs).toFixed(0) }}s<template v-if="summary.cancelled"> · stopped</template></div>
+              <div v-if="furthering" class="font-bold whitespace-nowrap" role="status">further: step {{ progress[1] }}</div>
             </div>
-            <div class="self-center">
-<div class="shrink-0 flex items-center gap-2">
-              <span v-if="saveError" class="text-xs font-bold text-danger">{{ saveError }}</span>
-          <button class="btn-quiet" :disabled="saveState === 'busy'" title="Keeps this solve, so it opens again without solving." @click="saveSpot">{{ saveState === "done" ? "Saved ✓" : "Save" }}<span class="hidden 2xl:inline">&nbsp;to library</span></button>
+            <div class="self-center flex flex-col items-stretch gap-1 relative">
+              <button class="btn-mini" :disabled="saveState === 'busy'" title="Keeps this solve, so it opens again without solving." @click="saveSpot">{{ saveState === "done" ? "Saved ✓" : "Save to library" }}</button>
+              <button class="btn-mini" @click="notebookOpen = true">Notebook<span v-if="notebook.length" class="ml-1 inline-flex min-w-[1rem] justify-center rounded-full bg-felt text-white text-[10px] px-1">{{ notebook.length }}</span></button>
+              <p v-if="saveError" class="absolute right-0 top-full mt-1 z-30 rounded-lg border border-danger bg-surface px-2 py-1 text-xs font-bold text-danger whitespace-nowrap">{{ saveError }}</p>
             </div>
-            </div>
-            <button class="btn-quiet shrink-0 self-center" @click="notebookOpen = true">
-            Notebook<span v-if="notebook.length" class="ml-1.5 inline-flex min-w-[1.25rem] justify-center rounded-full bg-felt text-white text-xs px-1.5">{{ notebook.length }}</span>
-          </button>
           </template>
           <span v-if="node.exact" class="self-center ml-2 text-xs font-bold bg-felt-light border border-felt rounded px-1.5 py-0.5 whitespace-nowrap" title="This turn card was solved on its own with every river card, starting from the ranges the flop solve sends here">exact turn solve</span>
         </ActionBar>
@@ -51,7 +44,7 @@
             <div class="bg-surface rounded-xl border border-rule p-3">
               <template v-if="node.kind === 'player'">
                 <div class="flex items-center justify-between gap-2 flex-wrap">
-                  <h3 class="text-sm font-bold">{{ players[node.player].name }}'s hands <span class="info" tabindex="0" role="note" title="The fill height shows how much of each hand is still in the range here. A sliver means that hand rarely reaches this point. A dot in the corner marks squares where the suits play differently; click one to see each suit." aria-label="How to read the chart: The fill height shows how much of each hand is still in the range here. A sliver means that hand rarely reaches this point. A dot in the corner marks squares where the suits play differently; click one to see each suit.">i</span></h3>
+                  <h3 class="text-sm font-bold">{{ players[node.player].name }}'s hands <InfoTip text="The fill height shows how much of each hand is still in the range here. A sliver means that hand rarely reaches this point. A dot in the corner marks squares where the suits play differently; click one to see each suit." /></h3>
                   <ChartMode v-model="chartMode" />
                   <ActionKey v-model="soloAct" :actions="node.actions.map((x) => actionText(x))" :colors="colors" />
                 </div>
@@ -485,6 +478,7 @@ import { memory, refreshMemory, releaseSolve, startMemoryWatch, gb, fit, slowTex
 import { RANGES, PROFILES, LEAKS, RANK_CHARS, SUIT_CHARS, SUIT_SYMBOL, SUIT_COLOR, cardStr } from "../../guided/data";
 import { actionColors } from "../../guided/coach";
 import ActionKey from "./ActionKey.vue";
+import InfoTip from "./InfoTip.vue";
 import HandGrid from "./HandGrid.vue";
 import RangeSlider from "./RangeSlider.vue";
 import ActionBar, { type Step } from "./ActionBar.vue";
@@ -1380,6 +1374,7 @@ onMounted(() => {
 .action-row { @apply w-full flex items-center gap-3 rounded-lg border border-rule px-3 py-1.5 hover:border-felt hover:bg-felt-light/40 transition-colors; }
 .action-row.action-row-kbd { @apply border-felt ring-2 ring-felt/40; }
 /* the chart column is as wide as the chart can be tall, so nothing is lost beside it; the rest goes to the other columns */
+.btn-mini { @apply px-2 py-0.5 rounded-md border border-rule bg-surface text-xs font-bold whitespace-nowrap hover:border-felt disabled:opacity-50; }
 .info { @apply inline-flex items-center justify-center w-4 h-4 ml-1 rounded-full border border-rule text-[10px] font-bold text-muted cursor-help align-middle; }
 .res-grid { display: grid; gap: 0.5rem; grid-template-columns: clamp(25rem, calc(100vh - 16.4rem), 50%) minmax(0, 1fr); }
 .res-col { min-height: 0; overflow-y: auto; padding-right: 0.125rem; scrollbar-gutter: stable; scrollbar-width: thin; }

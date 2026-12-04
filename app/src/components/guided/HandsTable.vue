@@ -30,7 +30,10 @@
         </tbody>
       </table>
     </div>
-    <button v-if="rows.length > shown.length" class="mt-2 text-sm text-felt font-bold underline" @click="all = true">Show all {{ rows.length }}</button>
+    <p v-if="rows.length > CAP" class="mt-2 text-sm">
+      <button class="text-felt font-bold underline" @click="setAll(!all)">{{ all ? `Show only the first ${CAP}` : `Show all ${rows.length}` }}</button>
+      <span class="text-muted ml-2">{{ all ? "The whole list is redrawn at every step, which can slow moving through a big spot." : `Showing the first ${CAP} in this order; sort or filter to bring others up.` }}</span>
+    </p>
     <p class="hint mt-2">
       "In range" is how much of the hand is still here after the actions so far. "Share kept" is the hand's value against what its chance to win would be worth if the pot were simply shared out: over 100% means the hand does better than its raw strength, under 100% worse.
     </p>
@@ -45,7 +48,10 @@ interface Combo { hand: string; cell: number; weight: number; freqs: number[]; e
 const props = defineProps<{ combos: Combo[]; actions: string[]; colors: string[]; pot: number; selected: number | null; fmtEv: (chips: number) => string; /** when given, only these exact hands are listed */ only?: Set<string> | null; /** when set, only hands that take this action are listed, most often first */ act?: number | null }>();
 const emit = defineEmits<{ (e: "select", cell: number): void }>();
 
-const filter = ref(""); const all = ref(false);
+const filter = ref(""); const CAP = 60;
+// showing every hand is remembered: a long list is fine on a quick machine and slow on a big spot
+const all = ref((() => { try { return localStorage.getItem("pontiac-hands-all") === "on"; } catch { return false; } })());
+const setAll = (on: boolean) => { all.value = on; try { localStorage.setItem("pontiac-hands-all", on ? "on" : "off"); } catch { /* not remembered */ } };
 const sortKey = ref("ev"); const sortDown = ref(true);
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 /** an action's colour, lighter the less often the hand takes it */
@@ -79,7 +85,7 @@ const rows = computed(() => {
   const value = (r: (typeof list)[number]): number => k === "hand" ? rankValue(r.hand) : k === "weight" ? r.weight : k === "ev" ? r.ev : k === "equity" ? r.equity : k === "realised" ? r.realised ?? -1 : r.freqs[Number(k.slice(1))] ?? 0;
   return list.sort((x, y) => (sortDown.value ? value(y) - value(x) : value(x) - value(y)) || rankValue(y.hand) - rankValue(x.hand));
 });
-const shown = computed(() => (all.value ? rows.value : rows.value.slice(0, 60)));
+const shown = computed(() => (all.value ? rows.value : rows.value.slice(0, CAP)));
 watch(() => props.act, (a) => { if (a != null) { sortKey.value = "a" + a; sortDown.value = true; } }, { immediate: true });
 function sortBy(k: string) { if (sortKey.value === k) sortDown.value = !sortDown.value; else { sortKey.value = k; sortDown.value = true; } }
 // a different decision has different actions: an action column that no longer exists falls back to value

@@ -219,9 +219,14 @@ export const useStore = defineStore("app", {
     /** which screen holds the result of the last solve started from the builder */
     lastResult: "" as "" | "guided" | "threeway",
     /** two-player results open as tabs; each has its own solve in the backend, numbered by `id` */
-    tabs: [] as { id: number; title: string; /** the long description, shown as the tooltip */ full?: string; ready: boolean; kind: "two" | "three" }[],
+    /** `win`: which of the two side-by-side windows the tab lives in (0 = left, the only one in a single view; 1 = right) */
+    tabs: [] as { id: number; title: string; /** the long description, shown as the tooltip */ full?: string; ready: boolean; kind: "two" | "three"; win: 0 | 1 }[],
+    /** the tab on screen in each window (0 = none), and which window the keyboard belongs to */
+    shown: [0, 0] as [number, number],
+    focusWin: 0 as 0 | 1,
+    /** kept in step with `shown` and `focusWin`: the result that has the keyboard… */
     activeTab: 0,
-    /** the tab shown beside the active one, or 0 for a single view */
+    /** …and the one beside it, or 0 for a single view */
     splitTab: 0,
     nextTab: 1,
     /** a three-player result is open (it has one place of its own beside the tabs) */

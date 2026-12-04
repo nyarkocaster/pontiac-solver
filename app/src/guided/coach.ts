@@ -1,15 +1,16 @@
 // Plain-language "coach notes" generated from node views.
 import type { NodeView } from "./api";
+import { actionPalette } from "./palette";
 
 export const pct = (x: number) => `${Math.round(x * 100)}%`;
 
 export const actionColors = (actions: string[]): string[] => {
-  const reds = ["#fca5a5", "#f87171", "#ef4444", "#b91c1c", "#7f1d1d"];
+  const p = actionPalette(); // the usual colours, or the colour-blind-safe set
   let k = 0;
   return actions.map((a) => {
-    if (a.startsWith("Fold")) return "#93c5fd";
-    if (a.startsWith("Check") || a.startsWith("Call")) return "#6ee7b7";
-    return reds[Math.min(k++, reds.length - 1)];
+    if (a.startsWith("Fold")) return p.fold;
+    if (a.startsWith("Check") || a.startsWith("Call")) return p.passive;
+    return p.bets[Math.min(k++, p.bets.length - 1)];
   });
 };
 
