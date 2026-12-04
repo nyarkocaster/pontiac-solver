@@ -122,7 +122,7 @@
                 <div class="flex items-baseline justify-between gap-3">
                   <h2 class="font-display font-extrabold text-xl">
                     {{ players[node.player].name }}
-                    <span v-if="node.locked" class="ml-1 align-middle text-xs font-body font-bold bg-mine text-[#1B1417] px-2 py-0.5 rounded">{{ lockedHere ? "locked" : "habit applied" }}</span>
+                    <span v-if="node.locked" class="ml-1 align-middle text-xs font-body font-bold bg-mine text-[#1B1417] px-2 py-0.5 rounded">{{ onePlay || (roundedAt ? "simplified" : lockedHere ? "locked" : "habit applied") }}</span>
                   </h2>
                   <span class="text-sm text-muted">Pot {{ money(node.pot) }}</span>
                 </div>
@@ -148,8 +148,8 @@
                     <span class="w-44 font-bold text-left">{{ actionText(a) }}</span>
                     <span class="flex-1 h-2.5 bg-paper rounded-full overflow-hidden"><span class="block h-full rounded-full" :style="{ width: node.action_freqs[i] * 100 + '%', background: colors[i] }"></span></span>
                     <span class="w-12 text-right tabular-nums font-bold">{{ pct1(node.action_freqs[i]) }}</span>
-                    <span v-if="other && other.kind === 'player'" class="w-24 text-right text-xs tabular-nums text-muted" :title="which === 'base' ? (manualLocks.length ? 'With the locks' : 'Against the habit') : 'Normal strategy'">
-                      {{ which === "base" ? (manualLocks.length ? "locked" : "vs habit") : "normally" }} {{ pct1(other.action_freqs[i] ?? 0) }}
+                    <span v-if="other && other.kind === 'player'" class="w-24 text-right text-xs tabular-nums text-muted" :title="which === 'base' ? (roundedAt || onePlay ? 'Simplified' : manualLocks.length ? 'With the locks' : 'Against the habit') : 'Normal strategy'">
+                      {{ which === "base" ? (roundedAt || onePlay ? "simplified" : manualLocks.length ? "locked" : "vs habit") : "normally" }} {{ pct1(other.action_freqs[i] ?? 0) }}
                     </span>
                   </button>
                 </div>
@@ -422,7 +422,7 @@
                 With three players there can be more than one sound solution, and two opponents' choices can help or hurt
                 the third. Treat exact percentages as a guide, and look for the patterns.
               </p>
-              <EvCompare v-if="summary.locked && summary.locked_ev" class="mt-3" :names="players.map((x) => x.name)" :before="summary.base_ev" :after="summary.locked_ev" :fmt="money1" :mark="heroSolved" :after-label="roundedAt ? 'Simplified' : manualLocks.length ? 'With the locks' : 'Against the habit'" />
+              <EvCompare v-if="summary.locked && summary.locked_ev" class="mt-3" :names="players.map((x) => x.name)" :before="summary.base_ev" :after="summary.locked_ev" :fmt="money1" :mark="heroSolved" :after-label="roundedAt || onePlay ? 'Simplified' : manualLocks.length ? 'With the locks' : 'Against the habit'" />
               <p v-if="summary.locked && roundedAt" class="mt-2">
                 <template v-if="roundedAt">Your hands dropped the actions they take less than {{ Math.round(roundedAt * 100) }}% of the time, and both others were solved again against that: it costs you <b>{{ money1(Math.max(0, summary.base_ev[heroSolved] - summary.locked_ev[heroSolved])) }}</b> a hand at most, the worst case against opponents who know exactly how you simplified.</template>
               </p>
@@ -827,7 +827,7 @@ async function openSaved(e: api2.LibraryEntry): Promise<{ ok: boolean; error: st
 }
 /** Switches the screen to a solve the engine now holds. */
 async function showSolved(s: api.Summary3, locks: api.ManualLock3[] = []) {
-  manualLocks.value = locks; lockStale.value = false; lockError.value = ""; hadHabit.value = leaks.value.length > 0; habitOn.value = true; solvedHabit.value = true; lockNote.value = ""; roundedAt.value = 0; furtherNote.value = ""; furtherOpen.value = false;
+  manualLocks.value = locks; lockStale.value = false; lockError.value = ""; hadHabit.value = leaks.value.length > 0; habitOn.value = true; solvedHabit.value = true; lockNote.value = ""; roundedAt.value = 0; onePlay.value = ""; furtherNote.value = ""; furtherOpen.value = false;
   summary.value = s;
   startLen.value = board.value.length;
   heroSolved.value = hero.value; habitSolved.value = Math.max(habitSeat.value, 0);
@@ -939,7 +939,8 @@ const lockOpen = ref(false); const lockScope = ref<"all" | "cell" | "shown">("al
 const lockStale = ref(false); const relocking = ref(false); const lockError = ref("");
 const lockTotal = computed(() => lockPct.value.reduce((a, v) => a + (Number(v) || 0), 0));
 const hadHabit = ref(false);
-const lockedLabel = computed(() => roundedAt.value ? "Your play, simplified" : (activeLocks.value.length && !lockStale.value ? (hadHabit.value && solvedHabit.value ? "Vs the habit and your locks" : "With your locks") : `Vs ${players[habitSolved.value].name}'s habit`));
+const onePlay = ref(""); // "always check": the one play the solve on screen gives a whole range, when it is that kind of solve
+const lockedLabel = computed(() => roundedAt.value ? "Your play, simplified" : onePlay.value ? `Simplified: ${onePlay.value}` : (activeLocks.value.length && !lockStale.value ? (hadHabit.value && solvedHabit.value ? "Vs the habit and your locks" : "With your locks") : `Vs ${players[habitSolved.value].name}'s habit`));
 const lockedHere = computed(() => activeLocks.value.some((l) => l.history.join() === history.value.join()));
 function fillLock() {
   const v = node.value; if (!v || v.kind !== "player") return;
@@ -1002,7 +1003,7 @@ async function solveFurther() {
     const s = await sapi.mwContinue(furtherPct.value, 4000);
     if (s.error) { furtherNote.value = s.error; furtherBad.value = true; summary.value = { ...s, error: null }; }
     else {
-      summary.value = s; which.value = "base"; roundedAt.value = 0; exactAt.value = null; exactSummary.value = null; saveState.value = "";
+      summary.value = s; which.value = "base"; roundedAt.value = 0; onePlay.value = ""; exactAt.value = null; exactSummary.value = null; saveState.value = "";
       if (hadLocked) lockStale.value = activeLocks.value.length > 0 || useHabit.value;
       furtherNote.value = `Now ${Math.max(0, ...s.base_gain_pct).toFixed(2)}% of the pot left (was ${before.toFixed(2)}%).${hadLocked ? " The locked solve was built on the old answer and was dropped; solve again with your locks." : ""}`;
     }
@@ -1026,7 +1027,7 @@ const onePlayRunning = ref(false);
 const onePlayCost = ref<{ what: string; who: string; loss: number; pct: number; simple: number; solved: number } | null>(null);
 async function costOfOnePlay(a: number) {
   const v = node.value; if (!v || v.kind !== "player") return;
-  relocking.value = true; onePlayRunning.value = true; lockError.value = ""; lockNote.value = ""; roundedAt.value = 0; onePlayCost.value = null; furtherNote.value = "";
+  relocking.value = true; onePlayRunning.value = true; lockError.value = ""; lockNote.value = ""; roundedAt.value = 0; onePlay.value = ""; onePlayCost.value = null; furtherNote.value = "";
   const p = v.player; const what = `Always ${actionText(v.actions[a]).toLowerCase().replace(/^(check|bet|raise|call|fold)s\b/, "$1")}`;
   const lock: api.ManualLock3 = { history: [...history.value], cells: [], freqs: v.actions.map((_x, i) => (i === a ? 1 : 0)) };
   const timer = window.setInterval(async () => { try { progress.value = await api.mwProgress(); } catch { /* ignore */ } }, 400);
@@ -1034,7 +1035,7 @@ async function costOfOnePlay(a: number) {
     const s = await sapi.mwRelock([lock], false);
     if (s.error) { lockError.value = s.error === "Solve cancelled" ? "Stopped. The normal solve is still here." : s.error; summary.value = { ...s, error: null }; furtherNote.value = lockError.value; furtherBad.value = true; }
     else {
-      summary.value = s; which.value = "locked"; lockStale.value = manualLocks.value.length > 0; saveState.value = ""; if (exactAt.value?.which === "locked") exactAt.value = null;
+      summary.value = s; which.value = "locked"; lockStale.value = manualLocks.value.length > 0; saveState.value = ""; if (exactAt.value?.which === "locked") exactAt.value = null; onePlay.value = what.toLowerCase();
       const after = s.locked_ev?.[p] ?? s.base_ev[p]; const loss = Math.max(0, s.base_ev[p] - after);
       onePlayCost.value = { what, who: players[p].name, loss, pct: (100 * loss) / Math.max(1, pot.value * solvedScale.value), simple: after, solved: s.base_ev[p] };
     }
@@ -1048,8 +1049,8 @@ async function costOfRounding() {
   const timer = window.setInterval(async () => { try { progress.value = await api.mwProgress(); } catch { /* ignore */ } }, 400);
   try {
     const s = await sapi.mwRelock([], false, { player: heroSolved.value, share: roundAt.value });
-    if (s.error) { lockError.value = s.error === "Solve cancelled" ? "Stopped. The normal solve is still here." : s.error; summary.value = { ...s, error: null }; furtherNote.value = lockError.value; furtherBad.value = true; roundedAt.value = 0; }
-    else { summary.value = s; roundedAt.value = roundAt.value; which.value = "locked"; lockStale.value = manualLocks.value.length > 0; saveState.value = ""; if (exactAt.value?.which === "locked") exactAt.value = null; }
+    if (s.error) { lockError.value = s.error === "Solve cancelled" ? "Stopped. The normal solve is still here." : s.error; summary.value = { ...s, error: null }; furtherNote.value = lockError.value; furtherBad.value = true; roundedAt.value = 0; onePlay.value = ""; }
+    else { summary.value = s; roundedAt.value = roundAt.value; onePlay.value = ""; which.value = "locked"; lockStale.value = manualLocks.value.length > 0; saveState.value = ""; if (exactAt.value?.which === "locked") exactAt.value = null; }
     await load();
   } catch (e) { furtherNote.value = String((e as Error).message ?? e); furtherBad.value = true; }
   finally { window.clearInterval(timer); relocking.value = false; roundRunning.value = false; }
@@ -1085,7 +1086,7 @@ async function chartPicture(how: "copy" | "save") {
   window.setTimeout(() => { copied.value = ""; }, 2500);
 }
 async function relockNow() {
-  roundedAt.value = 0;
+  roundedAt.value = 0; onePlay.value = "";
   relocking.value = true; lockError.value = ""; progress.value = [2, 0, spec.value.max_iter, 100, 0];
   const timer = window.setInterval(async () => { try { progress.value = await api.mwProgress(); } catch { /* ignore */ } }, 400);
   try {

@@ -155,7 +155,7 @@
                 <div class="flex items-baseline justify-between gap-3">
                   <h2 class="font-display font-extrabold text-xl">
                     {{ actorName }}
-                    <span v-if="node.locked && view === 'locked'" class="ml-1 align-middle text-xs font-body font-bold bg-mine text-[#1B1417] px-2 py-0.5 rounded">{{ manualLocks.length ? "locked" : "habit applied" }}</span>
+                    <span v-if="node.locked && view === 'locked'" class="ml-1 align-middle text-xs font-body font-bold bg-mine text-[#1B1417] px-2 py-0.5 rounded">{{ onePlay || (roundedAt ? "simplified" : manualLocks.length ? "locked" : "habit applied") }}</span>
                   </h2>
                   <span class="text-sm text-muted">Pot {{ fmt(node.pot) }}</span>
                 </div>
@@ -190,7 +190,7 @@
                     </span>
                     <span class="w-12 text-right tabular-nums font-bold">{{ pct(node.action_freqs[i]) }}</span>
                     <span v-if="compareNode" class="w-24 text-right text-xs tabular-nums text-muted">
-                      {{ view === 'locked' ? 'normally' : manualLocks.length ? 'locked' : 'vs habit' }} {{ pct(compareNode.action_freqs[i] ?? 0) }}
+                      {{ view === 'locked' ? 'normally' : otherWord }} {{ pct(compareNode.action_freqs[i] ?? 0) }}
                     </span>
                   </button>
                 </div>
@@ -342,7 +342,7 @@
                       <span class="w-3 h-3 rounded-sm" :style="{ background: colors[a] }"></span>
                       <span class="flex-1">{{ actionLabel(a) }}</span>
                       <span class="tabular-nums font-bold">{{ pct(f) }}</span>
-                      <span v-if="myCompare && myCompare.acting" class="w-20 text-right text-xs text-muted tabular-nums">{{ view === 'locked' ? 'normally' : manualLocks.length ? 'locked' : 'vs habit' }} {{ pct(myCompare.freqs[a] ?? 0) }}</span>
+                      <span v-if="myCompare && myCompare.acting" class="w-20 text-right text-xs text-muted tabular-nums">{{ view === 'locked' ? 'normally' : otherWord }} {{ pct(myCompare.freqs[a] ?? 0) }}</span>
                     </div>
                   </div>
                   <div v-else class="text-muted">Waiting on the other player.</div>
@@ -397,6 +397,11 @@
             the simpler play costs <b :class="-evGain > 0.01 * built.pot ? 'text-danger' : 'text-felt'">{{ fmt(Math.max(0, -evGain)) }}</b> a hand at most.
             That is the worst case: it takes an opponent who knows exactly how you simplified and changes their whole game to punish it.
           </p>
+          <p v-else-if="onePlay && onePlayCost" class="text-sm">
+            A simplification, not a player's habit: {{ onePlayCost.who }} plays “{{ onePlay }}” with every hand at that one decision, and the other player is solved again to make the most of it.
+            {{ onePlayCost.who }} wins on average <b>{{ fmt(onePlayCost.simple) }}</b> of this {{ fmt(built.pot) }} pot that way against <b>{{ fmt(onePlayCost.solved) }}</b> as solved:
+            it costs <b :class="onePlayCost.pct > 1 ? 'text-danger' : 'text-felt'">{{ fmt(onePlayCost.loss) }}</b> a hand at most.
+          </p>
           <p v-else class="text-sm">
             You win on average <b>{{ fmt(summary.base_ev[heroIdx]) }}</b> of this {{ fmt(built.pot) }} pot normally, and
             <b>{{ fmt(summary.locked_ev[heroIdx]) }}</b> {{ manualLocks.length ? "with the locks in place" : "against this player" }} —
@@ -404,7 +409,7 @@
             {{ manualLocks.length ? "if they really play the way you locked." : "if the habit is as strong as you set it." }} Real players are less consistent, so trust the direction of each
             change more than its size.
           </p>
-          <EvCompare v-if="summary.locked && !summary.turn_lock" class="mt-2" :names="[built.oopName, built.ipName]" :before="summary.base_ev" :after="summary.locked_ev" :fmt="fmt" :mark="heroIdx" :after-label="roundedAt ? 'Simplified' : manualLocks.length ? 'With the locks' : 'Against the habit'" />
+          <EvCompare v-if="summary.locked && !summary.turn_lock" class="mt-2" :names="[built.oopName, built.ipName]" :before="summary.base_ev" :after="summary.locked_ev" :fmt="fmt" :mark="heroIdx" :after-label="roundedAt || onePlay ? 'Simplified' : manualLocks.length ? 'With the locks' : 'Against the habit'" />
                 </div>
                 <p v-if="pickedText" class="text-sm text-muted">{{ pickedText }}</p>
 
@@ -707,7 +712,7 @@ async function previewCustom(p: Custom2): Promise<{ text: string; problem: strin
 /** Takes a spot from the spot builder and solves it. Resolves when the solve is over. */
 async function loadCustom(p: Custom2): Promise<{ ok: boolean; error: string }> {
   fromFile.value = false; chipsPerBb.value = p.chips && p.format === "hu" ? p.chips : 10; turnNote.value = null;
-  furtherNote.value = ""; furtherOpen.value = false; roundedAt.value = 0; rare.value = null; lastPayload = p; manualLocks.value = []; lockStale.value = false; habitOn.value = true; lockNote.value = ""; savedId.value = ""; lockRuns.value = [];
+  furtherNote.value = ""; furtherOpen.value = false; roundedAt.value = 0; onePlay.value = ""; rare.value = null; lastPayload = p; manualLocks.value = []; lockStale.value = false; habitOn.value = true; lockNote.value = ""; savedId.value = ""; lockRuns.value = [];
   custom.value = { res: p.res, format: p.format }; override.value = p.overrides; board.value = [...p.board];
   autoSizes.value = !!p.autoSizes; picked.value = null;
   if (p.profile) applyProfile(p.profile); else exploitOn.value = false;
@@ -783,7 +788,9 @@ const chartMode = ref<"strategy" | "ev" | "equity">("strategy");
 const manualLocks = ref<api.ManualLock[]>([]);
 const lockOpen = ref(false); const lockScope = ref<"all" | "cell" | "shown">("all"); const lockPct = ref<number[]>([]);
 const lockStale = ref(false); const relocking = ref(false); const lockError = ref("");
-const lockedLabel = computed(() => roundedAt.value ? "Your play, simplified" : (manualLocks.value.length && summary.value?.locked_nodes ? (habitInSolve.value && habitOn.value ? "Vs habit and your locks" : "With your locks") : "Vs " + leakSummary.value.toLowerCase()));
+const onePlay = ref(""); // "always check": the one play the solve on screen gives a whole range, when it is that kind of solve
+const otherWord = computed(() => (roundedAt.value || onePlay.value ? "simplified" : manualLocks.value.length ? "locked" : "vs habit"));
+const lockedLabel = computed(() => roundedAt.value ? "Your play, simplified" : onePlay.value ? `Simplified: ${onePlay.value}` : (manualLocks.value.length && summary.value?.locked_nodes ? (habitInSolve.value && habitOn.value ? "Vs habit and your locks" : "With your locks") : "Vs " + leakSummary.value.toLowerCase()));
 const lockTotal = computed(() => lockPct.value.reduce((a, v) => a + (Number(v) || 0), 0));
 function fillLock() {
   const v = node.value; if (!v || v.kind !== "player") return;
@@ -886,7 +893,7 @@ const onePlayRunning = ref(false);
 const onePlayCost = ref<{ what: string; who: string; loss: number; pct: number; simple: number; solved: number; at: string } | null>(null);
 async function costOfOnePlay(a: number) {
   const v = node.value; if (!v || v.kind !== "player") return;
-  relocking.value = true; onePlayRunning.value = true; lockError.value = ""; lockNote.value = ""; iter.value = 0; roundedAt.value = 0; onePlayCost.value = null; rareError.value = "";
+  relocking.value = true; onePlayRunning.value = true; lockError.value = ""; lockNote.value = ""; iter.value = 0; roundedAt.value = 0; onePlay.value = ""; onePlayCost.value = null; rareError.value = "";
   const who = v.player === 0 ? built.value.oopName : built.value.ipName; const what = `Always ${shortAction(a).toLowerCase()}`;
   const lock: api.ManualLock = { history: [...history.value], cells: [], freqs: v.actions.map((_x, i) => (i === a ? 1 : 0)) };
   const t = window.setInterval(async () => { try { const [, it, mx] = await sapi.studyProgress(); iter.value = it; maxIter.value = mx || 1; } catch { /* ignore */ } }, 500);
@@ -894,7 +901,7 @@ async function costOfOnePlay(a: number) {
     const s = await sapi.studyRelock({ ...spec.value, leaks: [] }, [lock]);
     if (s.error) { rareError.value = s.error === "Solve cancelled" ? "Stopped. The normal solve is still here." : s.error; summary.value = { ...s, error: null }; view.value = "base"; }
     else {
-      summary.value = s; view.value = "locked"; compareOn.value = true; lockStale.value = manualLocks.value.length > 0; savedId.value = ""; solvedWith.value = `"${what.toLowerCase()}" with every hand`;
+      summary.value = s; view.value = "locked"; compareOn.value = true; lockStale.value = manualLocks.value.length > 0; savedId.value = ""; solvedWith.value = `"${what.toLowerCase()}" with every hand`; onePlay.value = what.toLowerCase();
       const loss = Math.max(0, s.base_ev[v.player] - s.locked_ev[v.player]);
       onePlayCost.value = { what, who, loss, pct: (100 * loss) / Math.max(1, built.value.pot), simple: s.locked_ev[v.player], solved: s.base_ev[v.player], at: history.value.join() };
     }
@@ -909,7 +916,7 @@ async function costOfRounding() {
   try {
     const s = await sapi.studyRelock({ ...spec.value, leaks: [{ player: heroIdx.value, street: "all", effect: "round", strength: roundAt.value }], confidence: 1, freeze_rest: true }, []);
     if (s.error) { lockError.value = s.error === "Solve cancelled" ? "Stopped. The normal solve is still here." : s.error; summary.value = { ...s, error: null }; view.value = "base"; roundedAt.value = 0; rareError.value = lockError.value; }
-    else { summary.value = s; roundedAt.value = roundAt.value; view.value = "locked"; compareOn.value = true; lockStale.value = manualLocks.value.length > 0; savedId.value = ""; }
+    else { summary.value = s; roundedAt.value = roundAt.value; onePlay.value = ""; view.value = "locked"; compareOn.value = true; lockStale.value = manualLocks.value.length > 0; savedId.value = ""; }
     await load();
   } catch (e) { rareError.value = String((e as Error).message ?? e); }
   finally { window.clearInterval(t); relocking.value = false; roundRunning.value = false; }
@@ -980,7 +987,7 @@ async function editLock(i: number) {
   lockPct.value = l.freqs.map((f) => Math.round(f * 100));
 }
 async function relockNow() {
-  relocking.value = true; lockError.value = ""; lockNote.value = ""; iter.value = 0; roundedAt.value = 0;
+  relocking.value = true; lockError.value = ""; lockNote.value = ""; iter.value = 0; roundedAt.value = 0; onePlay.value = "";
   const useHabit = habitInSolve.value && habitOn.value; const locks = activeLocks.value;
   const t = window.setInterval(async () => { try { const [, it, mx] = await sapi.studyProgress(); iter.value = it; maxIter.value = mx || 1; } catch { /* ignore */ } }, 500);
   try {

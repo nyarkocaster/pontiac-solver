@@ -88,6 +88,8 @@ async def main():
         await pg.locator("button:visible", has_text="Always check").first.click()
         await pg.wait_for_function("() => [...document.querySelectorAll('[role=status]')].some(e => e.offsetParent !== null && /Always check: it costs/.test(e.textContent))", timeout=400000); await pg.wait_for_timeout(800)
         print("one play:", " ".join((await pg.locator("[role=status]:visible", has_text="Always check: it costs").first.inner_text()).split())[:230])
+        print("second strategy is called:", await pg.evaluate("() => [...document.querySelectorAll('.seg-on')].filter(e => e.offsetParent !== null).map(e => e.innerText.trim()).filter(t => /Simplified|Vs |locks/.test(t))"))
+        body = await pg.inner_text("body"); print("says habit anywhere it should not:", [w for w in ("vs habit", "habit applied", "Against the habit", "against this player") if w in body])
         await pg.locator("[role=tab]:visible", has_text="Overview").first.click(); await pg.wait_for_timeout(300)
         # every hand: all and back
         await pg.locator("[role=tab]:visible", has_text="Every hand").first.click(); await pg.wait_for_timeout(400)

@@ -71,6 +71,8 @@ async def main():
         await pg.wait_for_function("() => /: it costs/.test(document.body.innerText)", timeout=300000); await pg.wait_for_timeout(1500)
         t = await pg.inner_text("body"); i = t.find(": it costs"); print("cost:", " ".join(t[max(0,i-40):i+260].split()))
         await pg.screenshot(path="/tmp/ui43_preset.png")
+        print("second strategy is called:", await pg.evaluate("() => [...document.querySelectorAll('.seg-on')].filter(e => e.offsetParent !== null).map(e => e.innerText.trim()).filter(t => /Simplified|Vs |locks/.test(t))"))
+        body = await pg.inner_text("body"); print("says habit anywhere it should not:", [w for w in ("vs habit", "habit applied", "Against the habit", "against this player") if w in body])
         # back to the normal strategy
         await pg.locator("button:visible", has_text="Normal strategy").first.click(); await pg.wait_for_timeout(1200)
         # 3. one more bet size at this decision, solved here
