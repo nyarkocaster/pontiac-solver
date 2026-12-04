@@ -819,7 +819,8 @@ fn solve(spot_path: &str, out_path: Option<&str>, save_path: Option<&str>, lib_p
 /// Writes the flop of a finished solve as a library file and reports its size.
 fn write_library(game: &mut PostFlopGame, names: &[String; 2], raw: &Value, solve_info: Value, path: &str, bits: u8) -> Result<Value, String> {
     let created = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-    let header = json!({"made_by": version_string(), "names": names, "chips_per_bb": CHIPS, "spot": raw, "solve": solve_info, "created": created});
+    let min_bet = (raw.get("min_bet_bb").and_then(|x| x.as_f64()).unwrap_or(1.0).max(0.0) * CHIPS).round() as i32;
+    let header = json!({"made_by": version_string(), "names": names, "chips_per_bb": CHIPS, "min_bet": min_bet, "spot": raw, "solve": solve_info, "created": created});
     let file = plib::pack(game, header)?;
     let bytes = file.save(path, bits)?;
     Ok(json!({"saved_to": path, "bytes": bytes, "flop_nodes": file.nodes.len(), "strategy_bits": bits,

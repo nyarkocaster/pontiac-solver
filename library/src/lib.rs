@@ -798,7 +798,10 @@ pub fn resolve_with(file: &LibFile, node: usize, reach: &[Vec<f32>; 2], card: u8
     if tree.effective_stack <= 0 { return Err("both players are all-in here: there is nothing left to solve".into()); }
     let pot = tree.starting_pot;
     let cards = CardConfig { range: ranges, flop: file.flop, turn: card, river: NOT_DEALT };
-    let mut game = PostFlopGame::with_config(cards, ActionTree::new(tree)?)?;
+    // the minimum bet the flop was solved with, so later streets follow the same rule: written by the command line
+    // as "min_bet", and by the app inside the spot it keeps with the file. Files without it had none.
+    let min_bet = file.header.get("min_bet").or_else(|| file.header.pointer("/app/payload/overrides/min_bet")).and_then(|x| x.as_f64()).unwrap_or(0.0).max(0.0) as i32;
+    let mut game = PostFlopGame::with_config(cards, ActionTree::new_with_min_bet(tree, min_bet)?)?;
     let (full, small) = game.memory_usage();
     let compress = full > 1500 << 20;
     game.allocate_memory(compress);

@@ -848,7 +848,12 @@ impl ActionTree {
         let to_call = player_stack - opponent_stack;
 
         let max_amount = opponent_stack + prev_amount;
-        let min_amount = (prev_amount + to_call).clamp(1, max_amount);
+        // the same floor as in `push_actions`: an opening bet is at least the minimum bet
+        let min_amount = if prev_amount + to_call == 0 {
+            self.min_bet.clamp(1, max_amount)
+        } else {
+            (prev_amount + to_call).clamp(1, max_amount)
+        };
 
         let mut is_replaced = false;
         let action = match action {

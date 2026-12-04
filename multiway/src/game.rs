@@ -202,7 +202,9 @@ unsafe impl Sync for Node {}
 pub enum Mode { Train(u32), Average, BestResponse }
 
 #[derive(Clone)]
-struct St { inv: [f64; 3], folded: [bool; 3], acted: [bool; 3], raises: usize, last_inc: f64, base: f64, cuts_at: u32 }
+/// `last_inc`: the last bet or full raise on this street. `noraise`: players who had already matched the
+/// betting when an all-in for less than a full raise came in; they may call or fold, not raise again.
+struct St { inv: [f64; 3], folded: [bool; 3], acted: [bool; 3], raises: usize, last_inc: f64, base: f64, cuts_at: u32, noraise: [bool; 3] }
 
 fn make_street(deck: &Deck, board: &[u8], card: u8, hands: &[Vec<u16>; 3]) -> Street {
     let mut strength = vec![0u32; NH];
@@ -417,7 +419,7 @@ impl Game {
         }
         g.cuts = Cuts::new(&g.cfg.extra.removed)?;
         let start = if g.cfg.extra.removed.is_empty() { NO_CUTS } else { g.cfg.extra.removed_start };
-        let st = St { inv: [0.0; 3], folded: g.cfg.extra.folded, acted: [false; 3], raises: 0, last_inc: 0.0, base: 0.0, cuts_at: start };
+        let st = St { inv: [0.0; 3], folded: g.cfg.extra.folded, acted: [false; 3], raises: 0, last_inc: 0.0, base: 0.0, cuts_at: start, noraise: [false; 3] };
         let street = if b0.len() == 5 { 0 } else { NO_STREET };
         g.build(st, 0, &Ctx { board: b0, dealt: [255, 255], street });
         if let Some(c) = g.cfg.extra.icm.clone() { g.icm = Some(crate::icm3::Icm3::new(&g, c)?); }
@@ -515,7 +517,7 @@ impl Game {
                 let deal = self.samples[&key].clone();
                 let mut children = vec![];
                 for &(c, _) in &deal {
-                    let ns = St { inv: st.inv, folded: st.folded, acted: [false; 3], raises: 0, last_inc: 0.0, base: maxinv, cuts_at: st.cuts_at };
+                    let ns = St { inv: st.inv, folded: st.folded, acted: [false; 3], raises: 0, last_inc: 0.0, base: maxinv, cuts_at: st.cuts_at, noraise: [false; 3] };
                     let mut b = cx.board.clone(); b.push(c);
                     let ncx = if blen == 3 { Ctx { board: b, dealt: [c, 255], street: NO_STREET } }
                         else { Ctx { board: b, dealt: [cx.dealt[0], c], street: self.street_of[&(cx.dealt[0], c)] } };
@@ -536,7 +538,8 @@ impl Game {
         let top = stacks[p].min(cover);
         let mut acts: Vec<Action> = vec![];
         let (cap, sizes) = match blen { 3 => (self.cfg.flop_max_raises, self.cfg.flop_bet_sizes.clone()), 4 => (self.cfg.turn_max_raises, self.cfg.turn_bet_sizes.clone()), _ => (self.cfg.max_raises, self.cfg.bet_sizes.clone()) };
-        let can_raise = st.raises < cap && maxinv < top - 1e-9;
+        // a player who had matched the betting before a short all-in may not raise again
+        let can_raise = st.raises < cap && maxinv < top - 1e-9 && !st.noraise[p];
         let mut targets: Vec<f64> = vec![];
         if owed > 1e-9 {
             acts.push(Action::Fold); acts.push(Action::Call);
@@ -552,7 +555,9 @@ impl Game {
         if can_raise {
             let mut allin = false;
             for t in targets {
-                let t = t.max(maxinv + st.last_inc).round();
+                // a raise is at least the last bet or full raise, and never less than the minimum bet
+                let least = if owed > 1e-9 { st.last_inc.max(self.cfg.extra.min_bet) } else { 0.0 };
+                let t = t.max(maxinv + least).round();
                 if t >= top * 0.85 { allin = true; continue; }
                 let a = if owed > 1e-9 { Action::Raise(t) } else { Action::Bet(t) };
                 if !acts.contains(&a) { acts.push(a); }
@@ -574,7 +579,15 @@ impl Game {
                 Action::Check => {}
                 // a call can be for less than the bet when the caller is short
                 Action::Call => s.inv[p] = maxinv.min(stacks[p]),
-                Action::Bet(t) | Action::Raise(t) | Action::AllIn(t) => { s.last_inc = t - maxinv; s.inv[p] = *t; s.raises += 1; }
+                Action::Bet(t) | Action::Raise(t) | Action::AllIn(t) => {
+                    let by = t - maxinv;
+                    // an all-in for less than a full bet or raise sets no new raise size and does not
+                    // reopen the betting for those who had already matched
+                    let full = !matches!(a, Action::AllIn(_)) || by >= st.last_inc.max(self.cfg.extra.min_bet).max(1.0) - 1e-9;
+                    if full { s.last_inc = by; s.noraise = [false; 3]; }
+                    else { for q in 0..3 { if q != p && !st.folded[q] && st.acted[q] && (st.inv[q] - maxinv).abs() < 1e-9 { s.noraise[q] = true; } } }
+                    s.inv[p] = *t; s.raises += 1;
+                }
             }
             children.push(self.build(s, (p + 1) % 3, cx));
         }
