@@ -94,6 +94,9 @@ pub struct Preflop {
     pub ev_button_bb: f64, pub ev_big_blind_bb: f64,
     /// the most either player could gain by changing strategy, inside this model (bb per hand)
     pub max_gain_bb: f64,
+    /// what the button, then the big blind, would gain per hand by replying perfectly to the other's
+    /// reported strategy, in big blinds, with this result's own flop values (absent in older files)
+    #[serde(default, skip_serializing_if = "Vec::is_empty")] pub best_reply_gain_bb: Vec<f64>,
     pub iterations: usize,
     pub nodes: Vec<PreNode>,
     /// every way the hand reaches a flop, with both ranges, ready for the postflop solver
@@ -269,6 +272,31 @@ impl Game {
             for h in 0..N { val[h] += s[a * N + h] * v[h]; if den[h] > 1e-9 { rec[a][h] = v[h] / den[h]; } }
         }
         out[id] = rec;
+        val
+    }
+    /// Value for `hero` of every class at node `id` when the other player follows `sig` and hero
+    /// takes, hand by hand, whatever is worth most from here on (hero's best reply to `sig`).
+    fn best_under(&self, sig: &[Vec<f64>], id: usize, hero: usize, theirs: &[f64]) -> Vec<f64> {
+        let n = &self.nodes[id];
+        if !matches!(n.kind, Kind::Decision) {
+            return (0..N).map(|i| (0..N).map(|j| { let w = self.cp[i * N + j] * theirs[j]; if w > 0.0 { w * self.payoff(id, hero, i, j) } else { 0.0 } }).sum()).collect();
+        }
+        let (na, s) = (n.actions.len(), &sig[id]);
+        if n.player != hero {
+            let mut val = vec![0.0; N];
+            for a in 0..na {
+                let r: Vec<f64> = (0..N).map(|h| theirs[h] * s[a * N + h]).collect();
+                if r.iter().all(|&x| x <= 0.0) { continue; }
+                let v = self.best_under(sig, n.children[a], hero, &r);
+                for h in 0..N { val[h] += v[h]; }
+            }
+            return val;
+        }
+        let mut val = vec![f64::MIN; N];
+        for a in 0..na {
+            let v = self.best_under(sig, n.children[a], hero, theirs);
+            for h in 0..N { if v[h] > val[h] { val[h] = v[h]; } }
+        }
         val
     }
     fn total(&self, v: &[f64]) -> f64 { (0..N).map(|i| combos(i) * v[i]).sum::<f64>() / (1326.0 * 1225.0) }
@@ -652,7 +680,10 @@ fn solve_with(spec: &PreSpec, solved: &std::collections::HashMap<usize, [Vec<f64
     }
     // what each action is worth to each hand under the strategies being reported
     let mut action_values: Vec<Vec<Vec<f64>>> = vec![vec![]; g.nodes.len()];
-    for hero in 0..2 { g.value_under(&sigmas, 0, hero, &ones, &mut action_values); }
+    let mut reported_ev = [0.0f64; 2];
+    for hero in 0..2 { let v = g.value_under(&sigmas, 0, hero, &ones, &mut action_values); reported_ev[hero] = g.total(&v); }
+    // what each player could add by replying perfectly to the other's reported strategy (with the same flop values)
+    let reply_gain: Vec<f64> = (0..2).map(|hero| { let v = g.best_under(&sigmas, 0, hero, &ones); (g.total(&v) - reported_ev[hero]).max(0.0) }).collect();
     let decisions: Vec<usize> = (0..g.nodes.len()).filter(|&i| matches!(g.nodes[i].kind, Kind::Decision)).collect();
     for (k, &i) in decisions.iter().enumerate() { ids[i] = k as i64; }
     for i in 0..g.nodes.len() {
@@ -688,7 +719,7 @@ fn solve_with(spec: &PreSpec, solved: &std::collections::HashMap<usize, [Vec<f64
     lines.sort_by(|a, b| b.freq.partial_cmp(&a.freq).unwrap());
     Ok(Preflop {
         stack_bb: spec.stack, small_blind: spec.small_blind, ante: spec.ante, ev_button_bb: r(ev[0], 4), ev_big_blind_bb: r(ev[1], 4),
-        max_gain_bb: r((best[0] - ev[0]).max(best[1] - ev[1]), 4), iterations: iters, nodes, lines, model,
+        max_gain_bb: r((best[0] - ev[0]).max(best[1] - ev[1]), 4), best_reply_gain_bb: reply_gain.iter().map(|&x| r(x, 4)).collect(), iterations: iters, nodes, lines, model,
         model_note: "All-in pots are exact. Pots that see a flop are estimated, not solved: each hand gets its all-in share of the pot, shifted toward the button, the last raiser and hands that play well after the flop. Solve the lines that matter in the postflop solver.".into(),
         classes: (0..N).map(class_name).collect(), accurate: None, sigmas,
     })
