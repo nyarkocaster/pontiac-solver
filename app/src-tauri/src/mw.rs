@@ -59,6 +59,17 @@ pub fn mw_relock(state: tauri::State<Slots3>, prog: tauri::State<Arc<Progress3>>
     state.relock(slot, &locks, habit.unwrap_or(true), round_player.zip(round_share), prog.inner())
 }
 
+fn free_memory() -> u64 { use sysinfo::{System, SystemExt}; let mut s = System::new(); s.refresh_memory(); s.available_memory() }
+/// Keeps the locked solve on screen aside under a lock set's number (dropped instead when memory is short).
+#[tauri::command(async)]
+pub fn mw_shelve(state: tauri::State<Slots3>, slot: Option<u32>, id: u32) -> Result<Summary3, String> { state.shelve(slot, id, free_memory()) }
+/// Shows a lock set's solve that was kept aside; `keep` keeps the one on screen aside first.
+#[tauri::command(async)]
+pub fn mw_unshelve(state: tauri::State<Slots3>, slot: Option<u32>, id: u32, keep: Option<u32>) -> Result<Summary3, String> { state.unshelve(slot, id, keep, free_memory()) }
+/// Drops a lock set's solve that was kept aside.
+#[tauri::command(async)]
+pub fn mw_unshelf(state: tauri::State<Slots3>, slot: Option<u32>, id: u32) -> Summary3 { state.unshelf(slot, id) }
+
 /// Takes the three-player solve on screen further, to a tighter accuracy or for more steps.
 #[tauri::command(async)]
 pub fn mw_continue(state: tauri::State<Slots3>, prog: tauri::State<Arc<Progress3>>, slot: Option<u32>, accuracy_pct: f64, more_iters: u32) -> Summary3 {

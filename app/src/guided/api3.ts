@@ -34,6 +34,8 @@ export interface Spec3 {
   added_sizes?: string[];
 }
 export interface Summary3 {
+  /** lock sets whose solves are kept aside and can be shown again without solving */
+  shelf?: number[];
   base_ev: number[]; base_gain_pct: number[]; base_secs: number; base_iters: number;
   locked: boolean; locked_ev: number[]; locked_gain_pct: number[]; locked_secs: number; locked_iters: number;
   locked_nodes: number; combos: number[]; nodes: number; memory_mb: number; cancelled: boolean; error: string | null;
@@ -84,6 +86,12 @@ export interface ManualLock3 { history: number[]; cells: number[]; /** exact han
 /** Solves again with hand-made locks, reusing the normal solve on screen. */
 export const mwRelock = (locks: ManualLock3[], habit = true, round?: { player: number; share: number }) =>
   call<Summary3>("mw_relock", { habit, locks: locks.map((l) => ({ history: l.history, cells: l.cells, hands: l.hands ?? [], freqs: l.freqs })), ...(round ? { roundPlayer: round.player, roundShare: round.share } : {}) });
+/** Keeps the locked solve on screen aside under a lock set's number (dropped instead when memory is short). */
+export const mwShelve = (id: number) => call<Summary3>("mw_shelve", { id });
+/** Shows a lock set's solve that was kept aside; `keep` keeps the one on screen aside first. */
+export const mwUnshelve = (id: number, keep?: number) => call<Summary3>("mw_unshelve", { id, ...(keep ? { keep } : {}) });
+/** Drops a lock set's solve that was kept aside. */
+export const mwUnshelf = (id: number) => call<Summary3>("mw_unshelf", { id });
 /** Takes the normal solve on screen further, to a tighter accuracy or for more steps. */
 export const mwContinue = (accuracyPct: number, moreIters: number) => call<Summary3>("mw_continue", { accuracyPct, moreIters });
 /** Puts a tab's solve aside on disk to free its memory; it comes back by itself when read. */

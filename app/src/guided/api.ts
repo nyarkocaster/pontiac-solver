@@ -43,6 +43,8 @@ export interface TreeAction { code: string; kind: string; amount: number; ends: 
 export interface TreeLook { actions: TreeAction[]; over: boolean; street: string; player: number; pot: number; street_bets: [number, number]; bets: [number, number]; stack: number; lines: number }
 export const studyTreeLook = (spec: StudySpec, line: string[]) => call<TreeLook>("study_tree_look", { spec, line });
 export interface StudySummary {
+  /** lock sets whose solves are put aside and can be shown again without solving */
+  shelf?: number[];
   base_ev: [number, number]; base_expl_pct: number; base_secs: number;
   locked: boolean; locked_ev: [number, number]; locked_expl_pct: number; locked_secs: number;
   locked_nodes: number; memory_mb: number; swap_mode: boolean; error: string | null;
@@ -93,6 +95,12 @@ export const studyRangeGrid = (range: string) => call<number[]>("study_range_gri
 export interface ManualLock { history: number[]; cells: number[]; /** exact hands ("AhKd"): a selection that can split a chart square; used in place of `cells` when given */ hands?: string[]; freqs: number[]; label?: string; /** kept in the list but left out of the next solve */ off?: boolean }
 export interface LibraryEntry { id: string; name: string; saved_at: number; kind: "two" | "three" | "flop"; bytes: number; summary: StudySummary | null; confidence: number; meta: Record<string, unknown> }
 export const studyRelock = (spec: StudySpec, locks: ManualLock[]) => call<StudySummary>("study_relock", { spec, locks: locks.map((l) => ({ history: l.history, cells: l.cells, hands: l.hands ?? [], freqs: l.freqs })) });
+/** Puts the locked solve on screen aside under a lock set's number, so another set can be solved or shown. */
+export const studyShelve = (id: number) => call<StudySummary>("study_shelve", { id });
+/** Shows a lock set's solve that was put aside; `keep` puts the one on screen aside first. */
+export const studyUnshelve = (id: number, keep?: number) => call<StudySummary>("study_unshelve", { id, ...(keep ? { keep } : {}) });
+/** Drops a lock set's solve that was put aside. */
+export const studyUnshelf = (id: number) => call<StudySummary>("study_unshelf", { id });
 export const libraryEntries = () => call<LibraryEntry[]>("library_entries");
 export const libraryRemove = (id: string) => call<void>("library_remove", { id });
 export const librarySaveTwo = (name: string, meta: Record<string, unknown>) => call<LibraryEntry>("library_save_two", { name, meta });

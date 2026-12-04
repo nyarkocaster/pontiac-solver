@@ -72,7 +72,7 @@ async def main():
             sl = pg.locator("details[open] input[type=range]:visible").first
             if await sl.count(): await sl.fill("100"); await pg.wait_for_timeout(200)
             lockbtn = pg.locator("details[open] button:visible", has_text="Lock").first
-            if await lockbtn.count(): await lockbtn.click(); await pg.wait_for_timeout(300)
+            if await lockbtn.count(): await lockbtn.click(); await pg.wait_for_timeout(1800)
             go = pg.locator("button.btn-solve:visible", has_text="Solve again")
             if await go.count():
                 await go.first.click(); await pg.wait_for_timeout(350)

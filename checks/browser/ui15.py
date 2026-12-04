@@ -70,20 +70,20 @@ async def main():
         for i in range(n): await inputs.nth(i).fill("100" if i == 0 else "0")
         await pg.get_by_role("button", name="Add this lock").click(); await pg.wait_for_timeout(300)
         await pg.get_by_role("button", name="Solve again with 1 lock").click()
-        await pg.wait_for_selector("text=With your locks", timeout=120000); await pg.wait_for_timeout(1200)
-        print("locked solve on screen:", await pg.locator("button", has_text="With your locks").count() > 0)
+        await pg.wait_for_selector(".set-on:has-text('Lock set')", timeout=120000); await pg.wait_for_timeout(1200)
+        print("locked solve on screen:", await pg.locator(".set-on", has_text="Lock set").count() > 0)
         await pg.screenshot(path=f"/tmp/s6_locked_{W}.png")
         # untick -> back to normal
         await pg.locator("details ul input[type=checkbox]").first.click(); await pg.wait_for_timeout(1500)
         t = await pg.inner_text("body")
-        print("unticked: normal solve back:", "the normal solve is back on screen" in t, "| toggle gone:", await pg.locator("button", has_text="With your locks").count() == 0, "| lock still listed:", await pg.locator("details ul li").count())
+        print("unticked: normal solve back:", "the normal solve is back on screen" in t, "| toggle gone:", await pg.locator(".set-on", has_text="Lock set").count() == 0, "| lock still listed:", await pg.locator("details ul li").count())
         # tick again -> needs a solve; solve; then Remove -> back to normal
         await pg.locator("details ul input[type=checkbox]").first.click(); await pg.wait_for_timeout(500)
         await pg.get_by_role("button", name="Solve again with 1 lock").click()
-        await pg.wait_for_selector("text=With your locks", timeout=120000); await pg.wait_for_timeout(1000)
+        await pg.wait_for_selector(".set-on:has-text('Lock set')", timeout=120000); await pg.wait_for_timeout(1000)
         await pg.locator("details ul button", has_text="Remove").first.click(); await pg.wait_for_timeout(1500)
         t = await pg.inner_text("body")
-        print("removed: normal solve back:", "the normal solve is back on screen" in t, "| toggle gone:", await pg.locator("button", has_text="With your locks").count() == 0, "| locks listed:", await pg.locator("details ul li").count())
+        print("removed: normal solve back:", "the normal solve is back on screen" in t, "| toggle gone:", await pg.locator(".set-on", has_text="Lock set").count() == 0, "| locks listed:", await pg.locator("details ul li").count())
         # tabs
         for name in ["Range details", "Every hand", "Overview"]:
             await pg.get_by_role("tab", name=name).click(); await pg.wait_for_timeout(500)

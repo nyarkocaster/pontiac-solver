@@ -62,7 +62,7 @@ async def main():
         await pg.get_by_role("button", name="Add this lock").click(); await pg.wait_for_timeout(300)
         print("lock listed:", " ".join((await pg.locator("details:visible li").first.inner_text()).split())[:140])
         await pg.locator("button.btn-solve:visible", has_text="Solve").first.click()
-        await pg.wait_for_function("() => [...document.querySelectorAll('button')].some(e => e.offsetParent !== null && /With your locks/.test(e.textContent))", timeout=400000); await pg.wait_for_timeout(1500)
+        await pg.wait_for_function("() => [...document.querySelectorAll('.set-on')].some(e => e.offsetParent !== null && /Lock set/.test(e.textContent))", timeout=400000); await pg.wait_for_timeout(1500)
         print("after the lock solve,", kind, "row:", " ".join((await pg.locator("div.row[role=button]:visible").first.inner_text()).split())[:90])
         await pg.locator("button:visible", has_text="Normal strategy").first.click(); await pg.wait_for_timeout(800)
         await pg.locator("[role=tab]:visible", has_text="Overview").first.click(); await pg.wait_for_timeout(300)

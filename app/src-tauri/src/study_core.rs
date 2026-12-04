@@ -44,7 +44,14 @@ pub struct StudyState {
     pub lib: Option<plib::LibGame>,
     /// which result tab this solve belongs to; its files on disk live in a folder of their own
     pub slot: u32,
+    /// locked solves put aside so the page can switch between several lock sets without solving again
+    pub shelf: Vec<Shelved>,
 }
+
+/// One locked solve put aside on disk, with what the summary said about it.
+pub struct Shelved { pub id: u32, pub file: PathBuf, pub summary: StudySummary, pub weight: f32 }
+/// How many locked solves are kept aside for one result; the oldest goes when another is added.
+pub const SHELF_MAX: usize = 6;
 
 /// Every two-player solve the app holds: one per result tab, plus slot 0 for work that is not
 /// shown (the flop report, quick estimates). Each slot is locked on its own, so reading one result
@@ -122,7 +129,66 @@ impl StudyState {
         [self.base.as_ref(), self.locked.as_ref()].iter().flatten().map(|g| g.memory_usage().1).sum::<u64>() + self.lib.as_ref().map_or(0, |l| l.held_bytes())
     }
 
+    /// Forgets every locked solve put aside (they belong to the normal solve that is about to change).
+    pub fn clear_shelf(&mut self) {
+        for x in self.shelf.drain(..) { let _ = std::fs::remove_file(&x.file); }
+        if let Some(s) = self.summary.as_mut() { s.shelf.clear(); }
+    }
+    /// Puts the locked solve on screen aside under `id`, leaving the normal solve alone on screen.
+    pub fn shelve(&mut self, id: u32) -> Result<StudySummary, String> {
+        let mut summary = self.summary.clone().ok_or("No solved game yet")?;
+        if self.lib.is_some() { return Err("A library file keeps one set of locks at a time.".into()); }
+        if !summary.locked || (self.locked.is_none() && self.locked_file.is_none()) { return Ok(summary); }
+        let path = slot_dir(self.slot).join(format!("set-{id}.bin"));
+        match (self.locked.take(), self.locked_file.take()) {
+            (g, Some(f)) => { drop(g); if f != path { let _ = std::fs::remove_file(&path); std::fs::rename(&f, &path).map_err(|e| format!("Could not put the locked solve aside: {e}"))?; } }
+            (Some(g), None) => { if let Err(e) = save_data_to_file(&g, "", &path, None) { self.locked = Some(g); return Err(format!("Could not put the locked solve aside on disk: {e}")); } }
+            (None, None) => unreachable!(),
+        }
+        self.shelf.retain(|x| x.id != id);
+        self.shelf.push(Shelved { id, file: path, summary: summary.clone(), weight: self.confidence });
+        while self.shelf.len() > SHELF_MAX { let old = self.shelf.remove(0); let _ = std::fs::remove_file(&old.file); }
+        self.cache.retain(|k, _| !k.0);
+        summary.locked = false; summary.locked_nodes = 0; summary.turn_lock = None; summary.error = None;
+        summary.shelf = self.shelf.iter().map(|x| x.id).collect();
+        self.summary = Some(summary.clone());
+        Ok(summary)
+    }
+    /// Brings a locked solve that was put aside back on screen. `keep` puts the one on screen aside
+    /// under that number first; without it the one on screen is dropped.
+    pub fn unshelve(&mut self, id: u32, keep: Option<u32>) -> Result<StudySummary, String> {
+        if !self.shelf.iter().any(|x| x.id == id) { return Err("That set of locks has to be solved again: its solve was not kept.".into()); }
+        if let Some(k) = keep { if k != id { self.shelve(k)?; } }
+        let at = self.shelf.iter().position(|x| x.id == id).ok_or("That set of locks has to be solved again: its solve was not kept.")?;
+        let x = self.shelf.remove(at);
+        self.locked = None;
+        if let Some(f) = self.locked_file.take() { let _ = std::fs::remove_file(f); }
+        self.cache.retain(|k, _| !k.0);
+        let mut summary = x.summary;
+        // the normal solve's own figures are the ones in hand now
+        if let Some(now) = self.summary.as_ref() { summary.base_ev = now.base_ev; summary.base_expl_pct = now.base_expl_pct; summary.base_secs = now.base_secs; summary.swap_mode = now.swap_mode; summary.can_continue = now.can_continue; }
+        summary.shelf = self.shelf.iter().map(|x| x.id).collect();
+        summary.error = None;
+        self.locked_file = Some(x.file);
+        self.confidence = x.weight;
+        self.summary = Some(summary.clone());
+        if let Err(e) = self.game(true) {
+            // the file could not be read: the set has to be solved again
+            if let Some(f) = self.locked_file.take() { let _ = std::fs::remove_file(f); }
+            let s = self.summary.as_mut().unwrap(); s.locked = false; s.locked_nodes = 0;
+            return Err(e);
+        }
+        Ok(summary)
+    }
+    /// Drops one locked solve that was put aside.
+    pub fn unshelf(&mut self, id: u32) -> StudySummary {
+        if let Some(at) = self.shelf.iter().position(|x| x.id == id) { let x = self.shelf.remove(at); let _ = std::fs::remove_file(&x.file); }
+        if let Some(s) = self.summary.as_mut() { s.shelf = self.shelf.iter().map(|x| x.id).collect(); }
+        self.summary.clone().unwrap_or_default()
+    }
+
     pub fn reset(&mut self) {
+        self.shelf.clear();
         self.base = None;
         self.locked = None;
         self.summary = None;
@@ -165,6 +231,7 @@ impl StudyState {
     }
 
     pub fn install(&mut self, out: SolveOutcome) {
+        self.clear_shelf();
         self.base = out.base;
         self.locked = out.locked;
         self.base_file = out.base_file;
@@ -338,6 +405,9 @@ fn default_true() -> bool {
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 pub struct StudySummary {
+    /// the numbers of the lock sets whose solves are put aside and can be shown again without solving
+    #[serde(default, skip_deserializing)]
+    pub shelf: Vec<u32>,
     pub base_ev: [f64; 2],
     pub base_expl_pct: f64,
     pub base_secs: f64,
@@ -1822,6 +1892,8 @@ pub fn continue_any(state: &Mutex<StudyState>, spec: &StudySpec, accuracy_pct: f
         let summary = st.summary.clone().ok_or("No solved game yet")?;
         if !summary.can_continue || !path.exists() { return Err("This solve's working numbers were not kept, so it cannot be taken further. Solve it again with a tighter accuracy.".into()); }
         if st.swap_mode || st.base.is_none() { return Err("The normal solve is parked on disk to save memory and cannot be taken further.".into()); }
+        st.clear_shelf();
+        let summary = st.summary.clone().unwrap_or(summary);
         st.locked = None; st.locked_file = None; st.base_file = None; st.cache.clear();
         (st.base.take().unwrap(), summary)
     };

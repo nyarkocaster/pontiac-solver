@@ -109,6 +109,9 @@ pub struct Spec3 {
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 pub struct Summary3 {
+    /// the numbers of the lock sets whose solves are kept aside and can be shown again without solving
+    #[serde(default, skip_deserializing)]
+    pub shelf: Vec<u32>,
     pub base_ev: [f64; 3],
     pub base_gain_pct: [f64; 3],
     pub base_secs: f64,
@@ -222,7 +225,14 @@ pub struct State3 {
     pub sub: Option<Sub>,
     /// set while the solves are put aside on disk to free memory: the file to read them back from
     pub parked: Option<PathBuf>,
+    /// locked solves kept aside in memory so the page can switch between lock sets without solving again
+    pub shelf: Vec<Shelved3>,
 }
+
+/// One locked solve kept aside, with its summary and any exact turn solve built on it.
+pub struct Shelved3 { pub id: u32, pub game: Game, pub summary: Summary3, pub sub: Option<Sub> }
+/// How many locked solves are kept aside for one three-player result.
+pub const SHELF3_MAX: usize = 4;
 
 /// Every three-player solve the app holds, one per result tab. Each is locked on its own.
 #[derive(Default)]
@@ -721,7 +731,7 @@ pub fn solve3(spec: &Spec3, prog: &Progress3) -> Result<State3, String> {
     let (base, locked, sum) = solve_cfg(&cfg, spec, &spec.leaks, &spec.node_locks, prog, &pool)?;
     let mut sum = sum;
     sum.can_continue = true;
-    Ok(State3 { base: Some(base), locked, summary: Some(sum), spec: Some(spec.clone()), sub: None, parked: None })
+    Ok(State3 { base: Some(base), locked, summary: Some(sum), spec: Some(spec.clone()), sub: None, parked: None, shelf: vec![] })
 }
 
 /// Walks a history and returns the node reached and everyone's reach there.
@@ -1321,6 +1331,9 @@ impl Slots3 {
         }
     }
     /// Puts a slot's solves aside in `path`.
+    pub fn shelve(&self, slot: Option<u32>, id: u32, room: u64) -> Result<Summary3, String> { Ok(self.awake(slot)?.write().unwrap().shelve(id, room)) }
+    pub fn unshelve(&self, slot: Option<u32>, id: u32, keep: Option<u32>, room: u64) -> Result<Summary3, String> { self.awake(slot)?.write().unwrap().unshelve(id, keep, room) }
+    pub fn unshelf(&self, slot: Option<u32>, id: u32) -> Summary3 { self.get(slot).write().unwrap().unshelf(id) }
     pub fn park(&self, slot: u32, path: &Path) -> Result<(), String> { self.get(Some(slot)).write().unwrap().park(path) }
 }
 
@@ -1342,7 +1355,8 @@ pub fn continue3(st: &mut State3, accuracy_pct: f64, more_iters: u32, prog: &Pro
     sum.cancelled = cancelled; sum.locked = false; sum.locked_nodes = 0; sum.error = None; sum.can_continue = true;
     sum.memory_mb = base.memory_bytes() as f64 / 1e6;
     if let (Some(icm), Some(i)) = (&base.icm, sum.icm.as_mut()) { i.base_share = [icm.share_pct(0, ev[0]), icm.share_pct(1, ev[1]), icm.share_pct(2, ev[2])]; i.locked_share = [0.0; 3]; }
-    st.locked = None; st.sub = None;
+    st.locked = None; st.sub = None; st.shelf.clear();
+    let mut sum = sum; sum.shelf.clear();
     st.summary = Some(sum.clone());
     Ok(sum)
 }
@@ -1354,6 +1368,8 @@ impl State3 {
         if self.base.is_none() || self.parked.is_some() { return Ok(()); }
         crate::save::park_file(self, path)?;
         self.base = None; self.locked = None; self.sub = None;
+        // sets kept aside are not written to disk: they are solved again when asked for
+        self.shelf.clear(); if let Some(s) = self.summary.as_mut() { s.shelf.clear(); }
         self.parked = Some(path.to_path_buf());
         Ok(())
     }
@@ -1365,6 +1381,44 @@ impl State3 {
         let _ = std::fs::remove_file(&path); // the next put-aside writes a fresh one
         Ok(())
     }
+    /// Keeps the locked solve on screen aside under `id` and leaves the normal solve alone on screen.
+    /// `room` is the memory free on the machine: with too little for another solve beside it, the
+    /// locked solve is dropped instead and its set has to be solved again when it is wanted.
+    pub fn shelve(&mut self, id: u32, room: u64) -> Summary3 {
+        let Some(mut summary) = self.summary.clone() else { return Summary3::default() };
+        if let Some(game) = self.locked.take() {
+            let sub = if self.sub.as_ref().map_or(false, |s| s.for_locked) { self.sub.take() } else { None };
+            self.shelf.retain(|x| x.id != id);
+            if room >= 2 * game.memory_bytes() as u64 {
+                self.shelf.push(Shelved3 { id, game, summary: summary.clone(), sub });
+                while self.shelf.len() > SHELF3_MAX { self.shelf.remove(0); }
+            }
+        }
+        summary.locked = false; summary.locked_nodes = 0; summary.error = None;
+        summary.shelf = self.shelf.iter().map(|x| x.id).collect();
+        self.summary = Some(summary.clone());
+        summary
+    }
+    /// Shows a locked solve that was kept aside. `keep` keeps the one on screen aside under that number first.
+    pub fn unshelve(&mut self, id: u32, keep: Option<u32>, room: u64) -> Result<Summary3, String> {
+        let at = self.shelf.iter().position(|x| x.id == id).ok_or("That set of locks has to be solved again: its solve was not kept.")?;
+        let x = self.shelf.remove(at);
+        match keep { Some(k) if k != id => { self.shelve(k, room.saturating_add(x.game.memory_bytes() as u64)); } _ => { self.locked = None; if self.sub.as_ref().map_or(false, |s| s.for_locked) { self.sub = None; } } }
+        let mut summary = x.summary;
+        if let Some(now) = self.summary.as_ref() { summary.base_ev = now.base_ev; summary.base_gain_pct = now.base_gain_pct; summary.base_secs = now.base_secs; summary.base_iters = now.base_iters; }
+        summary.shelf = self.shelf.iter().map(|x| x.id).collect();
+        summary.error = None;
+        self.locked = Some(x.game);
+        if x.sub.is_some() { self.sub = x.sub; }
+        self.summary = Some(summary.clone());
+        Ok(summary)
+    }
+    /// Drops one locked solve that was kept aside.
+    pub fn unshelf(&mut self, id: u32) -> Summary3 {
+        self.shelf.retain(|x| x.id != id);
+        if let Some(s) = self.summary.as_mut() { s.shelf = self.shelf.iter().map(|x| x.id).collect(); }
+        self.summary.clone().unwrap_or_default()
+    }
     /// Frees everything, including a file on disk.
     pub fn clear(&mut self) {
         if let Some(p) = self.parked.take() { let _ = std::fs::remove_file(p); }
@@ -1374,7 +1428,7 @@ impl State3 {
     /// Memory held by the solves kept for browsing (released when the next solve starts).
     pub fn held_bytes(&self) -> u64 {
         let sub = self.sub.as_ref().map_or(0, |s| s.base.memory_bytes() + s.locked.as_ref().map_or(0, |g| g.memory_bytes())) as u64;
-        [self.base.as_ref(), self.locked.as_ref()].iter().flatten().map(|g| g.memory_bytes() as u64).sum::<u64>() + sub
+        [self.base.as_ref(), self.locked.as_ref()].iter().flatten().map(|g| g.memory_bytes() as u64).sum::<u64>() + sub + self.shelf.iter().map(|x| x.game.memory_bytes() as u64).sum::<u64>()
     }
 
     pub fn view(&self, locked: bool, history: &[usize], with_ev: bool) -> Result<NodeView3, String> { self.view_tracked(locked, history, with_ev, None) }

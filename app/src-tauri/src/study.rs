@@ -110,6 +110,16 @@ pub fn study_relock(state: tauri::State<Slots>, slot: Option<u32>, prog: tauri::
     relock_any(&state.get(slot), &spec, &locks, &prog)
 }
 
+/// Puts the locked solve on screen aside under a lock set's number, so another set can be solved or shown.
+#[tauri::command(async)]
+pub fn study_shelve(state: tauri::State<Slots>, slot: Option<u32>, id: u32) -> Result<StudySummary, String> { state.get(slot).lock().unwrap().shelve(id) }
+/// Shows a lock set's solve that was put aside; `keep` puts the one on screen aside first.
+#[tauri::command(async)]
+pub fn study_unshelve(state: tauri::State<Slots>, slot: Option<u32>, id: u32, keep: Option<u32>) -> Result<StudySummary, String> { state.get(slot).lock().unwrap().unshelve(id, keep) }
+/// Drops a lock set's solve that was put aside.
+#[tauri::command(async)]
+pub fn study_unshelf(state: tauri::State<Slots>, slot: Option<u32>, id: u32) -> StudySummary { state.get(slot).lock().unwrap().unshelf(id) }
+
 #[tauri::command]
 pub fn library_entries() -> Vec<LibraryEntry> { library_list() }
 

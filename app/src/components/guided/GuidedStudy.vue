@@ -31,13 +31,10 @@
       <!-- ================= RESULTS: the page never scrolls; each column scrolls on its own ================= -->
       <div v-if="step === 'results' && node" class="flex-1 min-h-0 flex flex-col">
         <!-- which solve is on screen -->
-        <div v-if="summary?.locked" class="shrink-0 rounded-lg border border-mine bg-mine-light px-3 py-1.5">
+        <div v-if="summary?.locked || lockSets.length" class="shrink-0 rounded-lg border border-mine bg-mine-light px-3 py-1.5">
           <div class="flex flex-wrap items-center gap-3">
-            <div class="seg" role="group" aria-label="Which strategy to show">
-              <button :class="view === 'base' ? 'seg-on' : ''" @click="setView('base')">Normal strategy</button>
-              <button :class="view === 'locked' ? 'seg-on' : ''" @click="setView('locked')">{{ lockedLabel }}</button>
-            </div>
-            <label class="text-sm flex items-center gap-1.5">
+            <LockSetBar :sets="setRows" :cur="curSet" :view="view" :busy="setsBusy || relocking" :can-add="!setsFull && !fromFile" @normal="setView('base')" @pick="pickSet" @add="newSet" />
+            <label v-if="summary?.locked" class="text-sm flex items-center gap-1.5">
               <input v-model="compareOn" type="checkbox" class="rounded text-felt" @change="load" />
               Show what changes at each step
             </label>
@@ -206,6 +203,9 @@
                   <div v-if="lockOpen" class="mt-2 text-sm">
                     <p class="hint">Fix what this player does at this exact point, then solve again to see how everyone should adjust. Use it for reads like "this player never raises here".</p>
                     <p v-if="fromFile" class="hint fact mt-1">In a library file the lock works from the turn on: this turn and its rivers are solved again with it, and the stored flop stays as it is. All locks have to sit on the same turn card.</p>
+                    <LockSetList class="mt-2 rounded-lg border border-rule px-2.5 py-2" :sets="setRows" :cur="curSet" :shown="view === 'locked'" :busy="setsBusy || relocking" :can-add="!setsFull && !fromFile" :note="setsNote" :who="heroIdx === 0 ? built.oopName : built.ipName" :fmt="fmt" @pick="pickSet" @add="newSet" @remove="removeSet" @duplicate="copySet" @rename="renameSet" />
+                    <h4 class="font-bold mt-3">Add a lock at this decision{{ currentSet && currentSet.kind === 'locks' ? ` to “${currentSet.name}”` : ", in a new set" }}</h4>
+                    <p class="hint">No limit to the number of locks in a set. Where two locks at the same decision cover the same hand, the one added later decides.</p>
                     <div class="seg mt-2" role="group" aria-label="Which hands the lock covers">
                       <button :class="lockScope === 'all' ? 'seg-on' : ''" @click="lockScope = 'all'">Every hand</button>
                       <button :class="lockScope === 'cell' ? 'seg-on' : ''" :disabled="selectedCell === null" :title="selectedCell === null ? 'Click a square in the chart first' : ''" @click="lockScope = 'cell'">Only {{ selectedCell !== null ? cellName(selectedCell) : "the square I click" }}</button>
@@ -225,7 +225,7 @@
                     </div>
                     <div v-if="manualLocks.length || habitInSolve" class="mt-3 border-t border-rule pt-2">
                       <div class="flex items-center justify-between gap-2">
-                        <h4 class="font-bold">What the next solve uses</h4>
+                        <h4 class="font-bold">What “{{ currentSet?.name ?? "the next set" }}” uses</h4>
                         <button v-if="manualLocks.length" class="text-xs text-danger underline" :disabled="relocking" @click="removeAllLocks">Remove all locks</button>
                       </div>
                       <label v-if="habitInSolve" class="flex items-start gap-2 mt-1.5">
@@ -249,25 +249,6 @@
                       <p v-if="lockError" class="text-sm font-bold text-danger mt-1">{{ lockError }}</p>
                     </div>
                     <p v-if="lockNote" class="text-sm font-bold text-felt mt-2" role="status">{{ lockNote }}</p>
-                    <div v-if="lockRuns.length" class="mt-4 border-t border-rule pt-3">
-                      <h4 class="font-bold">Lock sets solved so far</h4>
-                      <p class="hint">Each row is one solve with a set of locks. The play shown is at the decision that was on screen when that solve finished. Only the newest solve can be browsed; “Use again” brings a set's locks back so it can be solved again.</p>
-                      <div class="overflow-x-auto mt-2">
-                        <table class="w-full text-xs tabular-nums">
-                          <thead><tr class="text-left text-muted"><th class="pr-2 py-1 font-bold">Locks</th><th class="pr-2 py-1 font-bold text-right">Value for {{ heroIdx === 0 ? built.oopName : built.ipName }}</th><th class="pr-2 py-1 font-bold text-right">Change</th><th class="pr-2 py-1 font-bold">Play there</th><th></th></tr></thead>
-                          <tbody>
-                            <tr class="border-t border-rule align-top"><td class="pr-2 py-1">None (the normal solve)</td><td class="pr-2 py-1 text-right">{{ fmt(lockRuns[0].baseEv) }}</td><td class="pr-2 py-1 text-right">–</td><td class="pr-2 py-1 text-muted">see each row</td><td></td></tr>
-                            <tr v-for="(r, i) in lockRuns" :key="i" class="border-t border-rule align-top" :class="i === lockRuns.length - 1 && !lockStale ? 'bg-mine-light' : ''">
-                              <td class="pr-2 py-1"><div v-for="(l, j) in r.locks" :key="j">{{ l.label }}</div></td>
-                              <td class="pr-2 py-1 text-right font-bold">{{ fmt(r.ev) }}</td>
-                              <td class="pr-2 py-1 text-right">{{ r.ev - r.baseEv >= 0 ? "+" : "−" }}{{ fmt(Math.abs(r.ev - r.baseEv)) }}</td>
-                              <td class="pr-2 py-1"><template v-if="r.acts.length"><div class="text-muted">{{ r.where }}, {{ r.who }}:</div><div v-for="(a, j) in r.acts" :key="j" class="whitespace-nowrap">{{ a.name }} {{ pct(a.f) }} <span class="text-muted">(normally {{ pct(a.base) }})</span></div></template></td>
-                              <td class="py-1 text-right"><button class="underline text-felt font-bold whitespace-nowrap" :disabled="relocking" @click="useRun(i)">Use again</button></td>
-                            </tr>
-                          </tbody>
-                        </table>
-                      </div>
-                    </div>
                   </div>
                 </details>
                 <details v-if="!fromFile && canAddSize" class="mt-2 rounded-lg border border-rule px-3 py-2" :open="sizeOpen" @toggle="sizeOpen = ($event.target as HTMLDetailsElement).open">
@@ -477,7 +458,7 @@
                 <h4 class="font-bold text-sm mt-4">One play with every hand, here</h4>
                 <p class="hint">What does it cost {{ actorName }} to make the same play with the whole range at this decision, with the other player solved again to make the most of it?</p>
                 <div class="flex flex-wrap gap-1.5 mt-1.5">
-                  <button v-for="(a, i) in node.actions" :key="i" class="btn-quiet !px-2.5 inline-flex items-center gap-1.5" :disabled="relocking || furthering || view !== 'base'" :title="view !== 'base' ? 'Switch back to the normal strategy first' : `Solve again with ${actorName} always choosing: ${actionLabel(i)}`" @click="costOfOnePlay(i)">
+                  <button v-for="(a, i) in node.actions" :key="i" class="btn-quiet !px-2.5 inline-flex items-center gap-1.5" :disabled="relocking || furthering || setsBusy" :title="`Solve again with ${actorName} always choosing: ${actionLabel(i)}. The result is kept as a lock set of its own.`" @click="costOfOnePlay(i)">
                     <span class="w-2.5 h-2.5 rounded-sm" :style="{ background: colors[i] }"></span>Always {{ shortAction(i).toLowerCase() }}
                   </button>
                 </div>
@@ -600,6 +581,9 @@ import HandTypes from "./HandTypes.vue";
 import { classify } from "../../guided/handClass";
 import HandsTable from "./HandsTable.vue";
 import ActionKey from "./ActionKey.vue";
+import LockSetBar from "./LockSetBar.vue";
+import LockSetList from "./LockSetList.vue";
+import { useLockSets } from "../../guided/lockSets";
 import TableView from "./TableView.vue";
 import NotebookDrawer from "./NotebookDrawer.vue";
 import { verbOf, type ReviewOutcome } from "../../guided/leaks";
@@ -712,7 +696,7 @@ async function previewCustom(p: Custom2): Promise<{ text: string; problem: strin
 /** Takes a spot from the spot builder and solves it. Resolves when the solve is over. */
 async function loadCustom(p: Custom2): Promise<{ ok: boolean; error: string }> {
   fromFile.value = false; chipsPerBb.value = p.chips && p.format === "hu" ? p.chips : 10; turnNote.value = null;
-  furtherNote.value = ""; furtherOpen.value = false; roundedAt.value = 0; onePlay.value = ""; rare.value = null; lastPayload = p; manualLocks.value = []; lockStale.value = false; habitOn.value = true; lockNote.value = ""; savedId.value = ""; lockRuns.value = [];
+  furtherNote.value = ""; furtherOpen.value = false; roundedAt.value = 0; onePlay.value = ""; rare.value = null; lastPayload = p; manualLocks.value = []; lockStale.value = false; habitOn.value = true; lockNote.value = ""; savedId.value = ""; ls.reset();
   custom.value = { res: p.res, format: p.format }; override.value = p.overrides; board.value = [...p.board];
   autoSizes.value = !!p.autoSizes; picked.value = null;
   if (p.profile) applyProfile(p.profile); else exploitOn.value = false;
@@ -790,7 +774,7 @@ const lockOpen = ref(false); const lockScope = ref<"all" | "cell" | "shown">("al
 const lockStale = ref(false); const relocking = ref(false); const lockError = ref("");
 const onePlay = ref(""); // "always check": the one play the solve on screen gives a whole range, when it is that kind of solve
 const otherWord = computed(() => (roundedAt.value || onePlay.value ? "simplified" : manualLocks.value.length ? "locked" : "vs habit"));
-const lockedLabel = computed(() => roundedAt.value ? "Your play, simplified" : onePlay.value ? `Simplified: ${onePlay.value}` : (manualLocks.value.length && summary.value?.locked_nodes ? (habitInSolve.value && habitOn.value ? "Vs habit and your locks" : "With your locks") : "Vs " + leakSummary.value.toLowerCase()));
+const lockedLabel = computed(() => currentSet.value ? currentSet.value.name : roundedAt.value ? "Your play, simplified" : onePlay.value ? `Simplified: ${onePlay.value}` : (manualLocks.value.length && summary.value?.locked_nodes ? (habitInSolve.value && habitOn.value ? "Vs habit and your locks" : "With your locks") : "Vs " + leakSummary.value.toLowerCase()));
 const lockTotal = computed(() => lockPct.value.reduce((a, v) => a + (Number(v) || 0), 0));
 function fillLock() {
   const v = node.value; if (!v || v.kind !== "player") return;
@@ -807,7 +791,14 @@ function fillLock() {
   lockPct.value = out;
 }
 onMounted(() => watch([node, selectedCell, lockScope, lockOpen, shownHands], fillLock));
-function addLock() {
+async function addLock() {
+  // a lock goes into the set being edited; with none, or with a simplification on screen, it starts a new set
+  if (!currentSet.value || currentSet.value.kind !== "locks") {
+    // what was typed is kept across the switch to the new set, which reads the decision again
+    const typed = [...lockPct.value]; const scope = lockScope.value;
+    if (!(await ls.add("locks", "Lock set"))) return;
+    lockPct.value = typed; lockScope.value = scope;
+  }
   const v = node.value!; const cell = lockScope.value === "cell" ? selectedCell.value : null;
   const hands = lockScope.value === "shown" && shownHands.value ? [...shownHands.value].sort() : [];
   const what = lockPct.value.map((p, i) => (p > 0 ? `${shortAction(i).toLowerCase()} ${p}%` : "")).filter(Boolean).join(", ");
@@ -816,7 +807,7 @@ function addLock() {
   const key = (l: api.ManualLock) => `${l.history.join()}|${l.cells.join()}|${(l.hands ?? []).join()}`;
   const mine: api.ManualLock = { history: [...history.value], cells: cell === null ? [] : [cell], ...(hands.length ? { hands } : {}), freqs: lockPct.value.map((p) => (Number(p) || 0) / 100), label: `${where}: ${v.player === 0 ? built.value.oopName : built.value.ipName} with ${who}: ${what}` };
   manualLocks.value = [...manualLocks.value.filter((l) => key(l) !== key(mine)), mine];
-  lockStale.value = true; savedId.value = ""; lockNote.value = "";
+  lockStale.value = true; savedId.value = ""; lockNote.value = ""; ls.touch();
 }
 // ---- simpler strategies: fewer sizes (a smaller tree, solved in a new tab) and less mixing (priced by a lock solve)
 const rarePct = ref(3); const rareAt = computed(() => Math.max(1, Math.min(95, Number(rarePct.value) || 3)) / 100); const rare = ref<api.RareLine[] | null>(null); const rareBusy = ref(false); const rareError = ref(""); const simplerBusy = ref("");
@@ -893,32 +884,35 @@ const onePlayRunning = ref(false);
 const onePlayCost = ref<{ what: string; who: string; loss: number; pct: number; simple: number; solved: number; at: string } | null>(null);
 async function costOfOnePlay(a: number) {
   const v = node.value; if (!v || v.kind !== "player") return;
+  const before = curSet.value; const mine = await ls.add("simple", `Always ${shortAction(a).toLowerCase()}`); if (!mine) { rareError.value = setsNote.value; return; }
   relocking.value = true; onePlayRunning.value = true; lockError.value = ""; lockNote.value = ""; iter.value = 0; roundedAt.value = 0; onePlay.value = ""; onePlayCost.value = null; rareError.value = "";
   const who = v.player === 0 ? built.value.oopName : built.value.ipName; const what = `Always ${shortAction(a).toLowerCase()}`;
   const lock: api.ManualLock = { history: [...history.value], cells: [], freqs: v.actions.map((_x, i) => (i === a ? 1 : 0)) };
   const t = window.setInterval(async () => { try { const [, it, mx] = await sapi.studyProgress(); iter.value = it; maxIter.value = mx || 1; } catch { /* ignore */ } }, 500);
   try {
     const s = await sapi.studyRelock({ ...spec.value, leaks: [] }, [lock]);
-    if (s.error) { rareError.value = s.error === "Solve cancelled" ? "Stopped. The normal solve is still here." : s.error; summary.value = { ...s, error: null }; view.value = "base"; }
+    if (s.error) { rareError.value = s.error === "Solve cancelled" ? "Stopped. The normal solve is still here." : s.error; summary.value = { ...s, error: null }; view.value = "base"; await ls.remove(mine); if (before) await ls.pick(before); }
     else {
-      summary.value = s; view.value = "locked"; compareOn.value = true; lockStale.value = manualLocks.value.length > 0; savedId.value = ""; solvedWith.value = `"${what.toLowerCase()}" with every hand`; onePlay.value = what.toLowerCase();
+      summary.value = s; view.value = "locked"; compareOn.value = true; lockStale.value = false; savedId.value = ""; solvedWith.value = `"${what.toLowerCase()}" with every hand`; onePlay.value = what.toLowerCase();
       const loss = Math.max(0, s.base_ev[v.player] - s.locked_ev[v.player]);
       onePlayCost.value = { what, who, loss, pct: (100 * loss) / Math.max(1, built.value.pot), simple: s.locked_ev[v.player], solved: s.base_ev[v.player], at: history.value.join() };
+      ls.record(s.locked_ev[heroIdx.value], s.base_ev[heroIdx.value]);
     }
     await load();
-  } catch (e) { rareError.value = String((e as Error).message ?? e); }
+  } catch (e) { rareError.value = String((e as Error).message ?? e); await ls.remove(mine); }
   finally { window.clearInterval(t); relocking.value = false; onePlayRunning.value = false; }
 }
 const roundPct = ref(25); const roundAt = computed(() => Math.max(1, Math.min(50, Number(roundPct.value) || 25)) / 100); const roundedAt = ref(0); const roundRunning = ref(false);
 async function costOfRounding() {
+  const before = curSet.value; const mine = await ls.add("simple", `Less mixing ${Math.round(roundAt.value * 100)}%`); if (!mine) { rareError.value = setsNote.value; return; }
   relocking.value = true; roundRunning.value = true; lockError.value = ""; lockNote.value = ""; iter.value = 0;
   const t = window.setInterval(async () => { try { const [, it, mx] = await sapi.studyProgress(); iter.value = it; maxIter.value = mx || 1; } catch { /* ignore */ } }, 500);
   try {
     const s = await sapi.studyRelock({ ...spec.value, leaks: [{ player: heroIdx.value, street: "all", effect: "round", strength: roundAt.value }], confidence: 1, freeze_rest: true }, []);
-    if (s.error) { lockError.value = s.error === "Solve cancelled" ? "Stopped. The normal solve is still here." : s.error; summary.value = { ...s, error: null }; view.value = "base"; roundedAt.value = 0; rareError.value = lockError.value; }
-    else { summary.value = s; roundedAt.value = roundAt.value; onePlay.value = ""; view.value = "locked"; compareOn.value = true; lockStale.value = manualLocks.value.length > 0; savedId.value = ""; }
+    if (s.error) { lockError.value = s.error === "Solve cancelled" ? "Stopped. The normal solve is still here." : s.error; summary.value = { ...s, error: null }; view.value = "base"; roundedAt.value = 0; rareError.value = lockError.value; await ls.remove(mine); if (before) await ls.pick(before); }
+    else { summary.value = s; roundedAt.value = roundAt.value; onePlay.value = ""; view.value = "locked"; compareOn.value = true; lockStale.value = false; savedId.value = ""; ls.record(s.locked_ev[heroIdx.value], s.base_ev[heroIdx.value]); }
     await load();
-  } catch (e) { rareError.value = String((e as Error).message ?? e); }
+  } catch (e) { rareError.value = String((e as Error).message ?? e); await ls.remove(mine); }
   finally { window.clearInterval(t); relocking.value = false; roundRunning.value = false; }
 }
 // ---- carry the normal solve on from where it stopped
@@ -939,6 +933,7 @@ async function solveFurther() {
     else furtherNote.value = `Now within ${s.base_expl_pct.toFixed(2)}% (was ${before.toFixed(2)}%).${hadLocked ? " The locked solve was built on the old answer and was dropped; solve again with your locks." : ""}`;
     summary.value = { ...s, error: null }; view.value = "base"; compareOn.value = false; savedId.value = "";
     if (hadLocked) lockStale.value = activeLocks.value.length > 0 || (habitInSolve.value && habitOn.value);
+    ls.unsolveAll();
     await load();
     if (review.value) await runReview();
   } catch (e) { furtherNote.value = String((e as Error).message ?? e); furtherBad.value = true; }
@@ -957,7 +952,7 @@ const relockText = computed(() => {
 });
 /** After any change to the set: with nothing left to lock there is nothing to solve, so the normal solve comes straight back. */
 async function locksChanged() {
-  lockNote.value = ""; lockError.value = "";
+  lockNote.value = ""; lockError.value = ""; ls.touch();
   if (!activeLocks.value.length && !(habitInSolve.value && habitOn.value)) {
     lockStale.value = false;
     if (summary.value?.locked) await revertLocks();
@@ -987,6 +982,7 @@ async function editLock(i: number) {
   lockPct.value = l.freqs.map((f) => Math.round(f * 100));
 }
 async function relockNow() {
+  if (!curSet.value) ls.adopt("Lock set");
   relocking.value = true; lockError.value = ""; lockNote.value = ""; iter.value = 0; roundedAt.value = 0; onePlay.value = "";
   const useHabit = habitInSolve.value && habitOn.value; const locks = activeLocks.value;
   const t = window.setInterval(async () => { try { const [, it, mx] = await sapi.studyProgress(); iter.value = it; maxIter.value = mx || 1; } catch { /* ignore */ } }, 500);
@@ -998,22 +994,40 @@ async function relockNow() {
       solvedWith.value = [locks.length ? `${locks.length} lock${locks.length === 1 ? "" : "s"}` : "", useHabit ? "the habit" : ""].filter(Boolean).join(" and ");
     }
     await load();
-    if (!s.error) keepRun();
+    if (!s.error) { const sm = summary.value; if (sm?.locked) ls.record(sm.turn_lock ? r1(sm.turn_lock.locked_ev[heroIdx.value]) : sm.locked_ev[heroIdx.value], sm.turn_lock ? r1(sm.turn_lock.base_ev[heroIdx.value]) : sm.base_ev[heroIdx.value]); }
   } catch (e) { lockError.value = String((e as Error).message ?? e); }
   finally { window.clearInterval(t); relocking.value = false; }
 }
-/** one row per locked solve, so several lock sets can be read side by side */
-interface LockRun { locks: api.ManualLock[]; ev: number; baseEv: number; where: string; who: string; acts: { name: string; f: number; base: number }[] }
-const lockRuns = ref<LockRun[]>([]);
-function keepRun() {
-  const s = summary.value; const v = node.value; if (!s?.locked) return;
-  const c = compareNode.value;
-  const acts = v && v.kind === "player" ? v.actions.map((_a, i) => ({ name: shortAction(i), f: v.action_freqs[i] ?? 0, base: c && c.kind === "player" ? c.action_freqs[i] ?? 0 : 0 })) : [];
-  const key = JSON.stringify(activeLocks.value.map((l) => [l.history, l.cells, l.freqs]));
-  const run: LockRun = { locks: activeLocks.value.map((l) => ({ ...l })), ev: s.turn_lock ? r1(s.turn_lock.locked_ev[heroIdx.value]) : s.locked_ev[heroIdx.value], baseEv: s.turn_lock ? r1(s.turn_lock.base_ev[heroIdx.value]) : s.base_ev[heroIdx.value], where: crumbs.value.length ? crumbs.value.join(" › ") : "First decision", who: v && v.kind === "player" ? (v.player === 0 ? built.value.oopName : built.value.ipName) : "", acts };
-  lockRuns.value = [...lockRuns.value.filter((r) => JSON.stringify(r.locks.map((l) => [l.history, l.cells, l.freqs])) !== key), run].slice(-8);
-}
-const useRun = (i: number) => { manualLocks.value = lockRuns.value[i].locks.map((l) => ({ ...l })); lockStale.value = true; };
+// ---- lock sets: several what-ifs on one result, each solved on its own and kept
+interface SetSnap { locks: api.ManualLock[]; habitOn: boolean; stale: boolean; roundedAt: number; onePlay: string; onePlayCost: typeof onePlayCost.value; solvedWith: string }
+const ls = useLockSets<SetSnap>({
+  take: () => ({ locks: manualLocks.value.map((l) => ({ ...l })), habitOn: habitOn.value, stale: lockStale.value, roundedAt: roundedAt.value, onePlay: onePlay.value, onePlayCost: onePlayCost.value, solvedWith: solvedWith.value }),
+  put: (x) => { manualLocks.value = x.locks.map((l) => ({ ...l })); habitOn.value = x.habitOn; lockStale.value = x.stale; roundedAt.value = x.roundedAt; onePlay.value = x.onePlay; onePlayCost.value = x.onePlayCost; solvedWith.value = x.solvedWith; lockError.value = ""; lockNote.value = ""; },
+  blank: () => ({ locks: [], habitOn: false, stale: false, roundedAt: 0, onePlay: "", onePlayCost: null, solvedWith: "" }),
+  lockedNow: () => !!summary.value?.locked,
+  shelf: () => summary.value?.shelf ?? [],
+  // a library file keeps one locked turn at a time, so there a set's solve is dropped when another is picked
+  shelve: async (id) => { if (fromFile.value) return dropLocked(); try { summary.value = { ...(await sapi.studyShelve(id)), error: null }; } catch { await dropLocked(); } },
+  unshelve: async (id, keep) => { summary.value = { ...(await sapi.studyUnshelve(id, keep)), error: null }; },
+  unshelf: async (id) => { summary.value = { ...(await sapi.studyUnshelf(id)), error: null }; },
+  dropLocked,
+  show: async (locked) => { view.value = locked && summary.value?.locked ? "locked" : "base"; compareOn.value = view.value === "locked"; await load(); },
+  describe: (x) => {
+    if (x.onePlay) return `A simplification: ${x.onePlayCost?.who ?? "one player"} plays “${x.onePlay}” with every hand at one decision.`;
+    if (x.roundedAt) return `A simplification: each of your hands drops the actions it takes under ${Math.round(x.roundedAt * 100)}% of the time.`;
+    const on = x.locks.filter((l) => !l.off); const off = x.locks.length - on.length;
+    const parts = [on.length ? `${on.length} lock${on.length === 1 ? "" : "s"}: ${on.slice(0, 2).map((l) => l.label).join("; ")}${on.length > 2 ? `; and ${on.length - 2} more` : ""}` : "", off ? `${off} switched off` : "", habitInSolve.value && x.habitOn ? `the habit from the first solve (${leakSummary.value.toLowerCase()})` : ""].filter(Boolean);
+    return parts.join(" · ");
+  },
+});
+const { sets: lockSets, cur: curSet, current: currentSet, busy: setsBusy, note: setsNote, full: setsFull } = ls;
+async function dropLocked() { const s = await sapi.studyRelock({ ...spec.value, leaks: [] }, []); summary.value = { ...s, error: null }; }
+const setRows = computed(() => lockSets.value.map((x) => ({ id: x.id, name: x.name, kind: x.kind, ready: ls.ready(x.id), stale: x.id === curSet.value ? lockStale.value : x.snap.stale, ev: x.ev, baseEv: x.baseEv, what: x.what })));
+const pickSet = (id: number) => ls.pick(id);
+async function newSet() { if (await ls.add("locks", "Lock set")) { lockOpen.value = true; setsNote.value = "A new, empty set. Go to a decision and add a lock; the other sets stay as they are."; } }
+const removeSet = (id: number) => ls.remove(id);
+const copySet = (id: number) => ls.duplicate(id, (x) => ({ ...x, stale: true, roundedAt: 0, onePlay: "", onePlayCost: null, solvedWith: "" }));
+const renameSet = (id: number, name: string) => ls.rename(id, name);
 /** the other player's hands and replies after one of this player's actions */
 async function loadReply(action: number) { const v = await nodeAt(view.value, [...history.value, action]); return { actions: v.actions, combos: v.kind === "player" ? v.combos : [] }; }
 
@@ -1078,7 +1092,7 @@ async function openSaved(e: api.LibraryEntry): Promise<{ ok: boolean; error: str
     if (p.profile) applyProfile(p.profile); else exploitOn.value = false;
     await nextTick();
     oopRangeEdit.value = p.res.oopRange; ipRangeEdit.value = p.res.ipRange;
-    manualLocks.value = (e.meta.locks as api.ManualLock[] | undefined) ?? []; lockStale.value = false; savedId.value = e.id; lockRuns.value = [];
+    manualLocks.value = (e.meta.locks as api.ManualLock[] | undefined) ?? []; lockStale.value = false; savedId.value = e.id; ls.reset();
     summary.value = { ...e.summary, swap_mode: false }; view.value = e.summary.locked ? "locked" : "base"; compareOn.value = true;
     history.value = []; crumbs.value = []; probs.value = []; takeaway.value = ""; saved.value = false; error.value = "";
     await load();
@@ -1208,6 +1222,8 @@ const etaText = computed(() => {
 });
 
 const summary = ref<api.StudySummary | null>(null);
+// a locked solve on screen always belongs to a set: the first solve's habit and a saved file's locks get one here
+watch(() => !!summary.value?.locked && !curSet.value, (on) => { if (on) ls.adopt(habitInSolve.value && habitOn.value && !manualLocks.value.length ? `Vs ${leakSummary.value.toLowerCase()}` : "Lock set"); });
 const startSolve = async () => {
   error.value = "";
   step.value = "solving";

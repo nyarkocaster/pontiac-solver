@@ -56,6 +56,12 @@ fn handle(mut req: tiny_http::Request, slots: Arc<Slots>, prog: Arc<StudyProgres
             let round = args["roundPlayer"].as_u64().map(|p| p as usize).zip(args["roundShare"].as_f64().map(|x| x as f32));
             Ok(serde_json::to_value(mslots.relock(slot, &locks, args["habit"].as_bool().unwrap_or(true), round, &mprog)).unwrap())
         }
+        "mw_shelve" => Ok(serde_json::to_value(mslots.shelve(slot, args["id"].as_u64().unwrap_or(0) as u32, u64::MAX)?).unwrap()),
+        "mw_unshelve" => Ok(serde_json::to_value(mslots.unshelve(slot, args["id"].as_u64().unwrap_or(0) as u32, args["keep"].as_u64().map(|x| x as u32), u64::MAX)?).unwrap()),
+        "mw_unshelf" => Ok(serde_json::to_value(mslots.unshelf(slot, args["id"].as_u64().unwrap_or(0) as u32)).unwrap()),
+        "study_shelve" => Ok(serde_json::to_value(state.lock().unwrap().shelve(args["id"].as_u64().unwrap_or(0) as u32)?).unwrap()),
+        "study_unshelve" => Ok(serde_json::to_value(state.lock().unwrap().unshelve(args["id"].as_u64().unwrap_or(0) as u32, args["keep"].as_u64().map(|x| x as u32))?).unwrap()),
+        "study_unshelf" => Ok(serde_json::to_value(state.lock().unwrap().unshelf(args["id"].as_u64().unwrap_or(0) as u32)).unwrap()),
         "mw_continue" => Ok(serde_json::to_value(mslots.further(slot, args["accuracyPct"].as_f64().unwrap_or(0.5), args["moreIters"].as_u64().unwrap_or(500) as u32, &mprog)).unwrap()),
         "mw_review" => {
             let steps: Vec<multiway::study::Review3Step> = serde_json::from_value(args["steps"].clone()).map_err(|e| e.to_string())?;

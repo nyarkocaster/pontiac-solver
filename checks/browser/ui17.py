@@ -34,7 +34,7 @@ async def main():
         await pg.get_by_role("button", name="Add this lock").click(); await pg.wait_for_timeout(300)
         await hab.uncheck(); await pg.wait_for_timeout(500)
         await pg.get_by_role("button", name="Solve again with 1 lock", exact=True).click()
-        await pg.wait_for_selector("button:has-text('With your locks')", timeout=300000); await pg.wait_for_timeout(1200)
+        await pg.wait_for_selector(".set-on:has-text('Lock set')", timeout=300000); await pg.wait_for_timeout(1200)
         ev_l = await pg.locator("span[title^='Average amount']").all_inner_texts()
         print("lock only, switch:", await seg()); print("values with habit:", ev_h, "| lock only:", ev_l)
         await hab.check(); await pg.wait_for_timeout(400)
