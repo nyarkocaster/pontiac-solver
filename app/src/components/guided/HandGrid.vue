@@ -19,10 +19,13 @@
         v-for="(cell, i) in cells"
         :key="i"
         class="relative aspect-square rounded-[3px] overflow-hidden cursor-pointer border"
-        :class="[mine === i ? 'border-mine ring-[3px] ring-mine z-20' : selected === i ? 'border-ink ring-2 ring-ink z-10' : 'border-transparent', lit && !lit[i] ? 'opacity-20' : '']"
+        :class="[mine === i ? 'border-mine ring-[3px] ring-mine z-20' : selected === i && !painting ? 'border-ink ring-2 ring-ink z-10' : picked?.has(i) ? 'border-ink ring-2 ring-ink z-10' : 'border-transparent', lit && !lit[i] ? 'opacity-20' : '', painting ? 'cursor-crosshair' : '']"
         :aria-label="tooltip(i)"
-        @mouseenter="enter(i, $event)"
-        @click="$emit('select', i)"
+        :aria-pressed="painting ? !!picked?.has(i) : undefined"
+        :data-cell="i"
+        @mouseenter="enter(i, $event); painting && $event.buttons === 1 && stroke !== null && cell.weight > 0 && $emit('paint', i, stroke)"
+        @pointerdown="startStroke(i, $event)"
+        @click="!painting && $emit('select', i)"
       >
         <div v-if="cell.weight <= 0" class="absolute inset-0 bg-paper"></div>
         <div v-else class="absolute inset-0 bg-paper"></div>
@@ -53,7 +56,7 @@ import { computed, ref } from "vue";
 import type { Cell } from "../../guided/api";
 type GridCell = Cell;
 
-const props = defineProps<{ /** when set, only this action is drawn in each square */ solo?: number | null; grid: GridCell[]; colors: string[]; selected: number | null; mine?: number | null; marks?: Set<number>; mode?: "strategy" | "ev" | "equity"; fmtEv?: (v: number) => string; /** action names, for the card shown on hover */ actions?: string[]; /** false when the squares carry no value or chance to win */ values?: boolean; /** when given, squares marked false are faded: a type of hand is being highlighted */ lit?: boolean[] }>();
+const props = defineProps<{ /** picking squares by hand: a click or a drag adds squares to `picked`, or takes them out when it starts on a picked one */ painting?: boolean; picked?: Set<number>; /** when set, only this action is drawn in each square */ solo?: number | null; grid: GridCell[]; colors: string[]; selected: number | null; mine?: number | null; marks?: Set<number>; mode?: "strategy" | "ev" | "equity"; fmtEv?: (v: number) => string; /** action names, for the card shown on hover */ actions?: string[]; /** false when the squares carry no value or chance to win */ values?: boolean; /** when given, squares marked false are faded: a type of hand is being highlighted */ lit?: boolean[] }>();
 const hover = ref<number | null>(null); const at = ref<DOMRect | null>(null);
 function enter(i: number, ev: MouseEvent) { at.value = (ev.currentTarget as HTMLElement).getBoundingClientRect(); hover.value = i; }
 const valued = computed(() => !!props.mode && props.mode !== "strategy");
@@ -61,7 +64,15 @@ const valued = computed(() => !!props.mode && props.mode !== "strategy");
 const evTop = computed(() => Math.max(1e-9, ...props.grid.filter((c) => c.weight > 0).map((c) => c.ev)));
 const level = (i: number) => { const c = props.grid[i]; return Math.max(0, Math.min(1, props.mode === "ev" ? c.ev / evTop.value : c.equity)); };
 const shown = (i: number) => { const c = props.grid[i]; return props.mode === "ev" ? (props.fmtEv ? props.fmtEv(c.ev) : c.ev.toFixed(1)) : Math.round(c.equity * 100) + "%"; };
-defineEmits<{ (e: "select", i: number): void }>();
+const emit = defineEmits<{ (e: "select", i: number): void; (e: "paint", i: number, on: boolean): void }>();
+// one stroke of the brush: it adds if it starts on a square that is not picked, and removes if it starts on one that is
+const stroke = ref<boolean | null>(null);
+function startStroke(i: number, ev: PointerEvent) {
+  if (!props.painting || ev.button !== 0 || props.grid[i].weight <= 0) return;
+  ev.preventDefault();
+  stroke.value = !props.picked?.has(i); emit("paint", i, stroke.value);
+  window.addEventListener("pointerup", () => { stroke.value = null; }, { once: true });
+}
 
 const R = "AKQJT98765432";
 const label = (i: number) => {

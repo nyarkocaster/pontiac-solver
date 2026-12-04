@@ -101,6 +101,10 @@ pub struct Spec3 {
     /// bets and raises to leave out of the tree, as `rare3` lists them (see `Extra::removed`)
     #[serde(default)]
     pub removed_lines: Vec<String>,
+    /// bet or raise sizes to add at single decisions (see `Extra::added`): the line to the decision
+    /// as `NodeView3::edit_line` gives it, "+", and the chips
+    #[serde(default)]
+    pub added_sizes: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
@@ -201,6 +205,10 @@ pub struct NodeView3 {
     pub cards_possible: usize,
     /// the hand being followed, when one was asked for
     pub tracked: Option<Tracked3>,
+    /// the betting line to this point as `Spec3::added_sizes` and `removed_lines` write it
+    pub edit_line: String,
+    /// chips in at the start of this street by the player who has most in (a raise "to" counts from here)
+    pub street_base: f64,
 }
 
 #[derive(Default)]
@@ -319,7 +327,7 @@ pub fn build_game(spec: &Spec3, allocate: bool) -> Result<Game, String> {
         flop_max_raises: if spec.flop_max_raises == 0 { turn_max } else { spec.flop_max_raises.clamp(1, 4) },
         turn_max_raises: turn_max, max_raises, allin_spr: spec.allin_spr.max(0.0),
         turn_cards: spec.turn_cards, river_cards: spec.river_cards,
-        extra: Extra { min_bet: spec.min_bet.max(0.0), stacks: spec.stacks, folded: spec.folded, rake_rate: spec.rake_rate.max(0.0), rake_cap: spec.rake_cap.max(0.0), raise_mults: parse_mults(&spec.raise_mults)?, removed: spec.removed_lines.clone(), removed_start: 0,
+        extra: Extra { min_bet: spec.min_bet.max(0.0), stacks: spec.stacks, folded: spec.folded, rake_rate: spec.rake_rate.max(0.0), rake_cap: spec.rake_cap.max(0.0), raise_mults: parse_mults(&spec.raise_mults)?, removed: spec.removed_lines.clone(), removed_start: 0, added: spec.added_sizes.clone(),
             icm: if spec.icm_payouts.is_empty() { None } else { Some(crate::icm3::IcmCfg { payouts: spec.icm_payouts.clone(), others: spec.icm_others.clone() }) } },
     }, allocate)
 }
@@ -835,7 +843,7 @@ pub fn resolve_turn(st: &State3, for_locked: bool, history: &[usize], card: u8, 
     cfg.extra.stacks = Some(stacks);
     cfg.extra.folded = node.folded;
     // the removed lines carry on from where this point sits among them
-    if node.cuts_at == NO_CUTS { cfg.extra.removed.clear(); cfg.extra.removed_start = 0; } else { cfg.extra.removed_start = node.cuts_at; }
+    if node.cuts_at == NO_CUTS { cfg.extra.removed.clear(); cfg.extra.added.clear(); cfg.extra.removed_start = 0; } else { cfg.extra.removed_start = node.cuts_at; }
     cfg.river_cards = 0;
     cfg.ranges = nr;
     let mut sp = spec.clone();
@@ -1126,8 +1134,10 @@ pub fn node_view_tracked(game: &Game, history: &[usize], with_ev: bool, track: O
     let mut id = 0usize;
     let mut board: Vec<String> = game.cfg.board.iter().map(|&c| card_str(c)).collect();
     let mut line_freq = 1.0f64;
+    let mut edit_line: Vec<String> = vec![];
     for &a in history {
         let node = &game.nodes[id];
+        if node.kind == Kind::Decision && a < node.actions.len() { edit_line.push(game.full_numbers(id)[a].to_string()); }
         if node.kind == Kind::Chance {
             let k = node.cards.iter().position(|&c| c as usize == a).ok_or("that card is not part of this solve")?;
             r = game.without_card([&r[0], &r[1], &r[2]], a as u8);
@@ -1144,7 +1154,7 @@ pub fn node_view_tracked(game: &Game, history: &[usize], with_ev: bool, track: O
         id = game.nodes[id].children[a];
     }
     let (kind, inv, folded, player, dealt, blen) = { let n = &game.nodes[id]; (n.kind, n.invested, n.folded, n.player, n.dealt, game.board_len(n)) };
-    let mut v = NodeView3 { curves: vec![vec![]; 3], pot: game.cfg.pot + inv.iter().sum::<f64>(), invested: inv, folded, stack: game.cfg.stack, board, has_ev: with_ev, line_frequency: line_freq,
+    let mut v = NodeView3 { curves: vec![vec![]; 3], pot: game.cfg.pot + inv.iter().sum::<f64>(), invested: inv, folded, stack: game.cfg.stack, board, has_ev: with_ev, line_frequency: line_freq, edit_line: edit_line.join("-"), street_base: game.nodes[id].base,
         stacks: [(game.stacks[0] - inv[0]).max(0.0), (game.stacks[1] - inv[1]).max(0.0), (game.stacks[2] - inv[2]).max(0.0)],
         street: match blen { 3 => "flop".into(), 4 => "turn".into(), _ => "river".into() }, ..Default::default() };
     let mut per_hand: Vec<(Vec<f64>, Vec<f32>, Vec<f32>)> = vec![]; // (weight, ev, equity) per player
@@ -1469,6 +1479,49 @@ mod tests {
             }
         }
         let mut out = Default::default(); go(g, 0, String::new(), &mut out); out
+    }
+
+    /// A size added at one decision appears there and nowhere else, keeps every other action's
+    /// number, has the usual replies below it, and survives saving and removing other lines.
+    #[test]
+    fn a_size_added_at_one_decision_changes_only_that_decision() {
+        let spec = |removed: Vec<&str>, added: Vec<&str>| Spec3 {
+            ranges: ["99-22,A9s-A2s,KTs+,QTs+,ATo+,KQo".into(), "TT-22,AJs-A2s,KTs+,QJs,AQo+".into(), "AA-22,AKs-A2s,K9s+,QTs+,AKo-ATo,KJo+".into()],
+            board: "Kh9s6d4c".into(), pot: 30.0, stack: 200.0, bet_sizes: "33%,75%".into(), raise_sizes: "60%".into(), max_raises: 1, allin_spr: 0.0, threads: 1,
+            turn_cards: 1, river_cards: 1, accuracy_pct: 0.0, max_iter: 6, removed_lines: removed.iter().map(|x| x.to_string()).collect(), added_sizes: added.iter().map(|x| x.to_string()).collect(), ..Default::default()
+        };
+        let plain = build_game(&spec(vec![], vec![]), true).unwrap();
+        // after a check, the second player gets a bet of 45
+        let v = node_view(&plain, &[0], false).unwrap();
+        assert_eq!(v.edit_line, "0");
+        let more = build_game(&spec(vec![], vec!["0+45"]), true).unwrap();
+        let (a, b) = (lines_of(&plain), lines_of(&more));
+        assert!(a.is_subset(&b), "nothing that was there goes away");
+        let new: Vec<&String> = b.difference(&a).collect();
+        assert!(!new.is_empty() && new.iter().all(|l| l.starts_with("/Check/Bet 45")));
+        // it sits in size order, is numbered 200, and the usual actions keep their numbers
+        let id = more.nodes[0].children[0];
+        let labels: Vec<String> = more.nodes[id].actions.iter().map(|x| x.label()).collect();
+        assert_eq!(labels, vec!["Check", "Bet 10", "Bet 23", "Bet 45"], "{labels:?}");
+        assert_eq!(more.full_numbers(id), vec![0, 1, 2, 200]);
+        assert_eq!(node_view(&more, &[0, 3], false).unwrap().edit_line, "0-200");
+        // a line below the added bet can take a size of its own, and a usual bet can still be removed by its old number
+        let both = build_game(&spec(vec!["0-1"], vec!["0+45", "0-200+150"]), false).unwrap();
+        let l = lines_of(&both);
+        assert!(l.contains("/Check/Bet 45/Raise to 150") && !l.iter().any(|x| x.starts_with("/Check/Bet 10")) && l.contains("/Check/Bet 23"));
+        // a size that is already there, or more than the stack, adds nothing new
+        assert_eq!(lines_of(&build_game(&spec(vec![], vec!["0+23"]), false).unwrap()), a);
+        let shove = build_game(&spec(vec![], vec!["0+5000"]), false).unwrap();
+        assert!(lines_of(&shove).contains("/Check/All-in 200"));
+        // text that is not a size is refused
+        for bad in ["0", "0+", "0+x", "x+5", "0+-4"] { assert!(build_game(&spec(vec![], vec![bad]), false).is_err(), "{bad}"); }
+        // a saved tree comes back the same, and it solves
+        let cfg: Config = serde_json::from_slice(&serde_json::to_vec(&both.cfg).unwrap()).unwrap();
+        assert_eq!(lines_of(&Game::new(cfg, false).unwrap()), l);
+        let st = solve3(&spec(vec![], vec!["0+45"]), &Progress3::default()).unwrap();
+        let v = node_view(st.base.as_ref().unwrap(), &[0], true).unwrap();
+        assert_eq!(v.actions.len(), 4);
+        assert!((v.action_freqs.iter().sum::<f64>() - 1.0).abs() < 1e-3);
     }
 
     /// Removing the rarely used bets gives the same tree without exactly those lines and what

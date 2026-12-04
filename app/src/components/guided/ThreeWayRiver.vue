@@ -50,9 +50,11 @@
                 </div>
                 <p v-if="soloNote" class="mt-2 text-sm rounded-lg border border-rule bg-paper px-2.5 py-1.5" role="status">{{ soloNote }} <button class="font-bold text-felt underline" @click="soloAct = null">Show every action</button></p>
                 <div class="mt-2">
-                  <HandGrid :grid="node.grid" :colors="colors" :values="node.has_ev" :selected="selected" :mine="node.player === heroSolved ? myCell : null" :marks="suitMarks" :mode="node.has_ev ? chartMode : chartMode === 'ev' ? 'strategy' : chartMode" :fmt-ev="money" :lit="shownLit ?? undefined" :solo="soloAct" @select="selected = selected === $event ? null : $event" />
+                  <HandGrid :grid="node.grid" :colors="colors" :values="node.has_ev" :selected="selected" :mine="node.player === heroSolved ? myCell : null" :marks="suitMarks" :mode="node.has_ev ? chartMode : chartMode === 'ev' ? 'strategy' : chartMode" :fmt-ev="money" :lit="shownLit ?? undefined" :solo="soloAct" :painting="painting" :picked="pickedCells" @paint="paintCell" @select="selected = selected === $event ? null : $event" />
               <div class="flex flex-wrap items-center gap-1.5 mt-2 text-xs">
-                <span class="font-bold">Copy range:</span>
+                <button class="chip" :class="painting ? '!border-ink !text-ink font-bold' : ''" :aria-pressed="painting" title="Pick squares by hand: click or drag across the chart to add them to a group, start on a picked square to take squares out. The group can then be given a node lock." @click="painting = !painting">{{ painting ? "Picking squares" : "Pick squares" }}<template v-if="pickedCells.size"> · {{ pickedCells.size }}</template></button>
+                    <button v-if="pickedCells.size" class="text-xs underline text-felt font-bold" @click="pickedCells = new Set()">Clear</button>
+                    <span class="font-bold">Copy range:</span>
                 <button class="chip" title="Every hand this player still holds here, with how much of each is left" @click="copyRange(-1)">all hands here</button>
                 <button v-for="(a, i) in node.actions" :key="i" class="chip" :title="`The hands that take this action here, each with how often`" @click="copyRange(i)"><span class="inline-block w-2 h-2 rounded-sm mr-1" :style="{ background: colors[i] }"></span>{{ actionText(a) }}</button>
                 <span class="font-bold ml-2">Picture:</span>
@@ -161,7 +163,7 @@
                     <div class="seg mt-2" role="group" aria-label="Which hands the lock covers">
                       <button :class="lockScope === 'all' ? 'seg-on' : ''" @click="lockScope = 'all'">Every hand</button>
                       <button :class="lockScope === 'cell' ? 'seg-on' : ''" :disabled="selected === null" :title="selected === null ? 'Click a square in the chart first' : ''" @click="lockScope = 'cell'">Only {{ selected !== null ? cellName(selected) : "the square I click" }}</button>
-                      <button :class="lockScope === 'shown' ? 'seg-on' : ''" :disabled="!shownHands" :title="shownHands ? `The lock covers exactly these ${shownHands.size} hands, suit by suit` : 'Pick types of hand on the Range details tab, or click an action in the colour key, to choose a group of hands'" @click="lockScope = 'shown'">{{ shownHands ? `The ${shownHands.size} hands shown` : "The hands shown" }}</button>
+                      <button :class="lockScope === 'shown' ? 'seg-on' : ''" :disabled="!shownHands" :title="shownHands ? `The lock covers exactly these ${shownHands.size} hands, suit by suit` : 'Pick squares with “Pick squares” under the chart, types of hand on the Range details tab, or an action in the colour key, to choose a group of hands'" @click="lockScope = 'shown'">{{ shownHands ? `The ${shownHands.size} hands shown` : "The hands shown" }}</button>
                     </div>
                     <div class="mt-2 space-y-1">
                       <label v-for="(a, i) in node.actions" :key="i" class="flex items-center gap-2">
@@ -199,6 +201,23 @@
                     <p v-if="lockError" class="text-sm font-bold text-danger mt-1">{{ lockError }}</p>
                   </div>
                   <p v-if="lockNote" class="text-sm font-bold text-felt mt-2" role="status">{{ lockNote }}</p>
+                </div>
+              </details>
+              <details v-if="canAddSize" class="mt-2 rounded-lg border border-rule px-3 py-2" :open="sizeOpen" @toggle="sizeOpen = ($event.target as HTMLDetailsElement).open">
+                <summary class="cursor-pointer text-sm font-bold">Add a {{ facingBet ? "raise" : "bet" }} size for {{ players[node.player].name }} here</summary>
+                <div v-if="sizeOpen" class="mt-2 text-sm">
+                  <p class="hint">Gives this one decision an extra size, any size, and solves the spot again: in a new tab so the two can be compared, or here in place of this result. Every other decision keeps its sizes. To make the player always use the new size, add a node lock on it afterwards.</p>
+                  <div class="mt-2 flex flex-wrap items-end gap-3">
+                    <label v-if="!facingBet" class="field"><span>Bet, % of the pot</span><input v-model.number="sizePct" type="number" min="1" step="5" class="input !w-24" aria-label="New bet size in percent of the pot" /></label>
+                    <label v-else class="field"><span>Raise to, × the bet faced</span><input v-model.number="sizeTimes" type="number" min="2" step="0.5" class="input !w-24" aria-label="New raise size as a multiple of the bet faced" /></label>
+                    <span class="pb-2 text-muted">{{ newSize.text }}</span>
+                  </div>
+                  <p v-if="newSize.problem" class="mt-1 text-xs text-danger font-bold">{{ newSize.problem }}</p>
+                  <div class="mt-2 flex items-center gap-3">
+                    <button class="btn-quiet" :disabled="!!newSize.problem || !!sizeBusy" @click="solveWithSize(false)">{{ sizeBusy || "Solve in a new tab" }}</button>
+                    <button class="btn-quiet" :disabled="!!newSize.problem || !!sizeBusy" title="Solves again in this tab: the result on screen is replaced by the one with the extra size. Save it to the library first if you want to keep it." @click="solveWithSize(true)">Solve here, replacing this result</button>
+                  </div>
+                  <p v-if="sizeError" class="mt-1 text-xs text-danger font-bold" role="alert">{{ sizeError }}</p>
                 </div>
               </details>
               </div>
@@ -352,6 +371,22 @@
                 </template>
               </template>
               <p v-if="rareError" class="font-bold text-danger mt-1" role="alert">{{ rareError }}</p>
+              <!-- one play for the whole range at this decision, priced -->
+              <template v-if="node.kind === 'player'">
+                <h4 class="font-bold mt-4">One play with every hand, here</h4>
+                <p class="hint">What does it cost {{ players[node.player].name }} to make the same play with the whole range at this decision, with the other two solved again against it?</p>
+                <div class="flex flex-wrap gap-1.5 mt-1.5">
+                  <button v-for="(a, i) in node.actions" :key="i" class="btn-quiet !px-2.5 inline-flex items-center gap-1.5" :disabled="relocking || furthering || which !== 'base'" :title="which !== 'base' ? 'Switch back to the normal strategy first' : `Solve again with ${players[node.player].name} always choosing: ${actionText(a)}`" @click="costOfOnePlay(i)">
+                    <span class="w-2.5 h-2.5 rounded-sm" :style="{ background: colors[i] }"></span>Always {{ actionText(a).toLowerCase().replace(/^(check|bet|raise|call|fold)s\b/, "$1") }}
+                  </button>
+                </div>
+                <p v-if="relocking && onePlayRunning" class="mt-1" role="status">Solving… step {{ progress[1] }} <button class="underline text-xs" @click="api.mwCancel()">Stop</button></p>
+                <div v-if="onePlayCost" class="mt-2 rounded-lg border border-felt bg-felt-light p-3 text-sm" role="status">
+                  <p class="font-bold text-base">{{ onePlayCost.what }}: {{ onePlayCost.loss > 0 ? `it costs ${money1(onePlayCost.loss)} a hand, ${onePlayCost.pct.toFixed(1)}% of the pot.` : "it costs nothing that can be measured." }}</p>
+                  <p class="mt-0.5">{{ onePlayCost.pct < 0.5 ? "Next to nothing: a fine simplification." : onePlayCost.pct < 2 ? "A small price for a play that needs no thought." : onePlayCost.pct < 5 ? "A real price: use it only where simplicity is worth it." : "Expensive: the others can take a lot from it." }}</p>
+                  <p class="mt-1.5">Average result for {{ onePlayCost.who }}: <b>{{ money1(onePlayCost.simple) }}</b> this way, <b>{{ money1(onePlayCost.solved) }}</b> as solved. With three players the other two each do the best they can against it, which is not the same as the two of them working together. The chart shows this solve; the normal one is a click away above the line.</p>
+                </div>
+              </template>
               <h4 class="font-bold mt-4">Less mixing</h4>
               <div class="flex flex-wrap items-center gap-2 mt-1">
                 <span>With each of {{ players[heroSolved].name === "You" || players[heroSolved].name.startsWith("You ") ? "my" : players[heroSolved].name + "'s" }} hands dropping actions it takes under</span>
@@ -580,6 +615,7 @@ watch(() => board.value.length, (n, old) => {
 });
 const habitSeat = ref(-1);
 const removedLines = ref<string[]>([]);
+const addedSizes = ref<string[]>([]);
 const profileId = ref("station");
 const combos = ref<number[]>([0, 0, 0]);
 const estimate = ref<api.Estimate3 | null>(null);
@@ -647,6 +683,7 @@ const spec = computed<api.Spec3>(() => {
     accuracy_pct: accuracyFor(board.value.length, ownAccuracy.value), max_iter: ([400, 300, 600][board.value.length - 3] ?? 600) * (ownAccuracy.value > 0 ? 10 : 1), leaks: leaks.value,
     ...(icm.value ? { icm_payouts: icm.value.payouts, icm_others: icm.value.others.map((x) => x * scale.value) } : {}),
     ...(removedLines.value.length ? { removed_lines: removedLines.value } : {}),
+    ...(addedSizes.value.length ? { added_sizes: addedSizes.value } : {}),
   };
 });
 const problem = computed(() => {
@@ -700,7 +737,7 @@ const progressPct = computed(() => {
   const byIter = progress.value[2] ? progress.value[1] / progress.value[2] : 0;
   return Math.round(100 * Math.max(byAccuracy, byIter));
 });
-type Custom3 = { minBet?: number; format: "cash" | "tourney"; names: string[]; ranges: string[]; hero: number; pot: number; stacks: number[]; board: number[]; rakePct: number; rakeCap: number; habitSeat: number; profile: string | null; sizingId: string; own?: Own3; accuracyPct?: number; laterId: string; icm?: { payouts: number[]; others: number[] }; /** bets and raises left out of the tree (the simpler tree) */ removed?: string[]; /** the cards of a pasted hand, tracked on the result */ heroHand?: string; /** the pasted hand's play after the flop, in the setup's units, for the review */ line?: api.Review3Step[] };
+type Custom3 = { minBet?: number; format: "cash" | "tourney"; names: string[]; ranges: string[]; hero: number; pot: number; stacks: number[]; board: number[]; rakePct: number; rakeCap: number; habitSeat: number; profile: string | null; sizingId: string; own?: Own3; accuracyPct?: number; laterId: string; icm?: { payouts: number[]; others: number[] }; /** bets and raises left out of the tree (the simpler tree) */ removed?: string[]; /** sizes added at single decisions, as Spec3.added_sizes takes them */ added?: string[]; /** the line to show once solved */ goto?: number[]; /** the cards of a pasted hand, tracked on the result */ heroHand?: string; /** the pasted hand's play after the flop, in the setup's units, for the review */ line?: api.Review3Step[] };
 /** Size and time of a spot from the spot builder, without touching what is on this screen. */
 async function previewCustom(p: Custom3): Promise<{ text: string; problem: string; slow?: string; mb?: number }> {
   const sz = sizingFor(p.sizingId, p.own);
@@ -744,7 +781,7 @@ async function applyCustom(p: Custom3) {
   p.names.forEach((n, i) => { players[i].name = n; players[i].preset = ""; players[i].range = p.ranges[i]; });
   hero.value = p.hero; pot.value = p.pot; stacks.splice(0, 3, p.stacks[0], p.stacks[1], p.stacks[2]);
   board.value = [...p.board]; rakePct.value = p.rakePct; rakeCap.value = p.rakeCap;
-  removedLines.value = [...(p.removed ?? [])];
+  removedLines.value = [...(p.removed ?? [])]; addedSizes.value = [...(p.added ?? [])];
   habitSeat.value = p.habitSeat; icm.value = p.icm && p.format === "tourney" ? { payouts: [...p.icm.payouts], others: [...p.icm.others] } : null;
   if (p.profile && PROFILES.some((x) => x.id === p.profile)) profileId.value = p.profile;
   await nextTick();
@@ -762,6 +799,15 @@ async function loadCustom(p: Custom3): Promise<{ ok: boolean; error: string }> {
   const ok = (step.value as string) === "results" && !error.value;
   if (ok && p.heroHand) await trackNamed(p.heroHand);
   if (ok) await runReview();
+  // back to the decision the solve was asked from, as far as the new tree has the same steps
+  if (ok && p.goto?.length) {
+    for (const x of p.goto) {
+      const v = node.value; if (!v) break;
+      if (v.kind === "player" && x < v.actions.length) await play(x);
+      else if (v.kind === "chance" && dealable.value.has(x)) await deal(x);
+      else break;
+    }
+  }
   return { ok, error: error.value };
 }
 /** Shows a three-player solve kept in the library, without solving again. */
@@ -975,6 +1021,27 @@ const roundCost = computed(() => {
   }
   return { loss, pct: (100 * loss) / Math.max(1, pot.value * solvedScale.value), simple: sm.locked_ev[h], solved: sm.base_ev[h], changed, held };
 });
+// ---- one play for the whole range at the decision on screen, priced by a lock solve
+const onePlayRunning = ref(false);
+const onePlayCost = ref<{ what: string; who: string; loss: number; pct: number; simple: number; solved: number } | null>(null);
+async function costOfOnePlay(a: number) {
+  const v = node.value; if (!v || v.kind !== "player") return;
+  relocking.value = true; onePlayRunning.value = true; lockError.value = ""; lockNote.value = ""; roundedAt.value = 0; onePlayCost.value = null; furtherNote.value = "";
+  const p = v.player; const what = `Always ${actionText(v.actions[a]).toLowerCase().replace(/^(check|bet|raise|call|fold)s\b/, "$1")}`;
+  const lock: api.ManualLock3 = { history: [...history.value], cells: [], freqs: v.actions.map((_x, i) => (i === a ? 1 : 0)) };
+  const timer = window.setInterval(async () => { try { progress.value = await api.mwProgress(); } catch { /* ignore */ } }, 400);
+  try {
+    const s = await sapi.mwRelock([lock], false);
+    if (s.error) { lockError.value = s.error === "Solve cancelled" ? "Stopped. The normal solve is still here." : s.error; summary.value = { ...s, error: null }; furtherNote.value = lockError.value; furtherBad.value = true; }
+    else {
+      summary.value = s; which.value = "locked"; lockStale.value = manualLocks.value.length > 0; saveState.value = ""; if (exactAt.value?.which === "locked") exactAt.value = null;
+      const after = s.locked_ev?.[p] ?? s.base_ev[p]; const loss = Math.max(0, s.base_ev[p] - after);
+      onePlayCost.value = { what, who: players[p].name, loss, pct: (100 * loss) / Math.max(1, pot.value * solvedScale.value), simple: after, solved: s.base_ev[p] };
+    }
+    await load();
+  } catch (e) { furtherNote.value = String((e as Error).message ?? e); furtherBad.value = true; }
+  finally { window.clearInterval(timer); relocking.value = false; onePlayRunning.value = false; }
+}
 const roundPct = ref(25); const roundAt = computed(() => Math.max(1, Math.min(50, Number(roundPct.value) || 25)) / 100); const roundedAt = ref(0); const roundRunning = ref(false);
 async function costOfRounding() {
   relocking.value = true; roundRunning.value = true; lockError.value = ""; lockNote.value = "";
@@ -1117,18 +1184,24 @@ const shownLit = computed<boolean[] | null>(() => {
   if (!n || a === null) return t;
   return n.grid.map((c, i) => (!t || t[i]) && c.weight > 0 && (c.freqs[a] ?? 0) >= 0.005);
 });
-/** The exact hands picked out on the chart: by type of hand, by the action shown alone, or both. Null when nothing is picked. */
+// squares picked by hand with the brush (the "Pick squares" switch under the chart)
+const painting = ref(false); const pickedCells = ref<Set<number>>(new Set());
+function paintCell(i: number, on: boolean) { const n = new Set(pickedCells.value); if (on) n.add(i); else n.delete(i); pickedCells.value = n; }
+watch(node, (a, b) => { if (a?.kind !== "player" || b?.kind !== "player" || a.player !== b.player) { pickedCells.value = new Set(); } });
+/** The exact hands picked out on the chart: squares picked by hand, a type of hand, the action shown alone, or any of them together. Null when nothing is picked. */
 const shownHands = computed<Set<string> | null>(() => {
   const n = node.value; const a = soloAct.value; const t = typeHands.value;
-  if (!n || n.kind !== "player" || (a === null && !t)) return null;
+  const sq = pickedCells.value;
+  if (!n || n.kind !== "player" || (a === null && !t && !sq.size)) return null;
   const out = new Set<string>();
-  for (const c of n.combos) { if (c.weight > 0.0005 && c.hand.length === 4 && (!t || t.has(c.hand)) && (a === null || (c.freqs[a] ?? 0) >= 0.005)) out.add(c.hand); }
+  for (const c of n.combos) { if (c.weight > 0.0005 && c.hand.length === 4 && (!sq.size || sq.has(c.cell)) && (!t || t.has(c.hand)) && (a === null || (c.freqs[a] ?? 0) >= 0.005)) out.add(c.hand); }
   return out.size ? out : null;
 });
 const shownWhat = computed(() => {
   const types = Object.entries(typePick.value).filter(([, v]) => v === "show").map(([k]) => k); const hidden = Object.entries(typePick.value).filter(([, v]) => v === "hide").map(([k]) => k);
   const parts: string[] = []; const n = node.value;
-  if (types.length) parts.push(types.join(", ")); else if (hidden.length) parts.push(`every hand except ${hidden.join(", ")}`);
+  if (pickedCells.value.size) parts.push(`${pickedCells.value.size} picked square${pickedCells.value.size === 1 ? "" : "s"}`);
+  if (types.length) parts.push(`${parts.length ? "of " : ""}${types.join(", ")}`); else if (hidden.length) parts.push(`${parts.length ? "without" : "every hand except"} ${hidden.join(", ")}`);
   if (soloAct.value !== null && n) parts.push(`${parts.length ? "that" : "Hands that"} ${actionText(n.actions[soloAct.value]).toLowerCase()}`);
   const text = parts.join(" "); return text ? text[0].toUpperCase() + text.slice(1) : "The hands shown";
 });
@@ -1295,6 +1368,43 @@ async function solveSimpler() {
   try { const r = await props.openNew(p, `Simpler: ${cards} · ${lastPayload.names.join(", ")}`); if (!r.ok) rareError.value = r.error; }
   catch (e) { rareError.value = String((e as Error).message ?? e); }
   finally { simplerBusy.value = ""; }
+}
+
+// ---------- one more bet or raise size at the decision on screen ----------
+const sizeOpen = ref(false); const sizePct = ref(150); const sizeTimes = ref(4); const sizeBusy = ref(""); const sizeError = ref("");
+const facingBet = computed(() => { const v = node.value; return !!v && v.kind === "player" && Math.max(...v.invested) > v.invested[v.player] + 1e-9; });
+const canAddSize = computed(() => lastPayloadSet.value && !!props.openNew && node.value?.kind === "player" && !node.value.exact && which.value === "base");
+/** The new size in chips, and what is wrong with it if anything. A bet is the chips put in; a raise is the total raised to on this street. */
+const newSize = computed(() => {
+  const v = node.value; if (!v || v.kind !== "player") return { chips: 0, text: "", problem: "No decision here." };
+  const base = v.street_base ?? 0, most = Math.max(...v.invested), mine = v.invested[v.player];
+  const faced = most - base; // the bet or raise faced, as an amount on this street
+  const chips = facingBet.value ? Math.round(faced * (Number(sizeTimes.value) || 0)) : Math.round(v.pot * (Number(sizePct.value) || 0) / 100);
+  const allIn = mine + v.stacks[v.player] - base; // everything this player can have in on this street
+  const text = chips > 0 ? `= ${facingBet.value ? "raise to" : "bet"} ${money(chips)}` : "";
+  const least = (lastPayload?.format === "cash" ? lastPayload.minBet ?? 0 : 1) * solvedScale.value;
+  let problem = "";
+  if (chips <= 0) problem = "Type a size.";
+  else if (!facingBet.value && chips < least) problem = `A bet has to be at least one big blind (${money(least)}).`;
+  else if (facingBet.value && chips < faced + Math.max(least, most - mine)) problem = `A raise has to be to at least ${money(faced + Math.max(least, most - mine))}.`;
+  else if (chips >= allIn) problem = `That is all-in or more (${money(allIn)} is everything).`;
+  else if (v.action_amounts.some((x, i) => Math.abs(x - (base + chips)) < 0.5 && /^(Bet|Raise)/.test(v.actions[i]))) problem = "That size is already an option here.";
+  return { chips, text, problem };
+});
+/** `here`: solve in this tab, in place of the result on screen; otherwise in a new tab beside it. */
+async function solveWithSize(here: boolean) {
+  const v = node.value; if (!lastPayload || !v || v.kind !== "player" || newSize.value.problem) return;
+  sizeError.value = "";
+  const chips = newSize.value.chips;
+  // the habit is left out, as for the simpler tree: the new tree is compared with normal play
+  const p: Custom3 = { ...lastPayload, habitSeat: -1, profile: null, line: undefined, goto: [...history.value], added: [...(lastPayload.added ?? []), `${v.edit_line ?? ""}+${chips}`] };
+  const cards = lastPayload.board.map((c) => { const r = RANK_CHARS[c >> 2]; return (r === "T" ? "10" : r) + SUIT_SYMBOL[SUIT_CHARS[c & 3]]; }).join(" ");
+  sizeBusy.value = "Solving with the new size…";
+  try {
+    const r = here ? await loadCustom(p) : await props.openNew?.(p, `With ${facingBet.value ? "raise to" : "bet"} ${money(chips)}: ${cards} · ${lastPayload.names.join(", ")}`);
+    if (r && !r.ok) sizeError.value = r.error;
+  } catch (e) { sizeError.value = String((e as Error).message ?? e).replace(/^"|"$/g, ""); }
+  finally { sizeBusy.value = ""; }
 }
 
 // ---------- your hand: one exact hand followed through the result ----------

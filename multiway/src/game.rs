@@ -63,6 +63,8 @@ pub struct Node {
     pub locked: Option<Vec<f32>>,
     /// where this node sits among the removed lines (`NO_CUTS` = nothing below here is removed)
     pub cuts_at: u32,
+    /// the number of each action in the full list, kept only where a size was added (empty otherwise)
+    pub nums: Vec<u8>,
     /// true when every hand at this node is locked
     pub full_lock: bool,
 }
@@ -116,20 +118,40 @@ pub struct Extra {
     /// where in `removed` this tree starts (a tree cut out of a bigger one, as an exact turn solve is)
     #[serde(default)]
     pub removed_start: u32,
+    /// bet or raise sizes added at single decisions. Each is the betting line to the decision (as in
+    /// `removed`, empty for the first decision), then "+" and the chips: the size of a bet, or the
+    /// amount a raise goes to on that street ("0-2+350"). An added action is numbered 200, 201, …
+    /// at its decision, so the numbers of the usual actions never move.
+    #[serde(default)]
+    pub added: Vec<String>,
 }
 
 /// The removed lines as a tree of action numbers, walked alongside the game tree while it is built.
 #[derive(Default, Clone)]
-pub struct Cuts { kids: Vec<HashMap<u8, u32>>, cut: Vec<bool> }
+pub struct Cuts { kids: Vec<HashMap<u8, u32>>, cut: Vec<bool>, adds: Vec<Vec<f64>> }
+/// The number of the first added action at a decision.
+pub const ADDED: usize = 200;
 pub const NO_CUTS: u32 = u32::MAX;
 impl Cuts {
-    pub fn new(lines: &[String]) -> Result<Self, String> {
-        let mut c = Cuts { kids: vec![HashMap::new()], cut: vec![false] };
+    pub fn new(lines: &[String], added: &[String]) -> Result<Self, String> {
+        let mut c = Cuts { kids: vec![HashMap::new()], cut: vec![false], adds: vec![vec![]] };
+        for add in added {
+            let (line, chips) = add.split_once('+').ok_or_else(|| format!("'{add}' is not a size to add"))?;
+            let chips: f64 = chips.trim().parse().map_err(|_| format!("'{add}' is not a size to add"))?;
+            if !(chips > 0.0) || !chips.is_finite() { return Err(format!("'{add}' is not a size to add")); }
+            let mut at = 0usize;
+            for part in line.split('-').filter(|x| !x.trim().is_empty()) {
+                let a: u8 = part.trim().parse().map_err(|_| format!("'{add}' is not a size to add"))?;
+                at = match c.kids[at].get(&a) { Some(&n) => n as usize, None => { c.kids.push(HashMap::new()); c.cut.push(false); c.adds.push(vec![]); let n = c.kids.len() - 1; c.kids[at].insert(a, n as u32); n } };
+            }
+            if c.adds[at].len() >= 50 { return Err("too many sizes added at one decision".into()); }
+            c.adds[at].push(chips);
+        }
         for line in lines {
             let mut at = 0usize;
             for part in line.split('-') {
                 let a: u8 = part.trim().parse().map_err(|_| format!("'{line}' is not a line to remove"))?;
-                at = match c.kids[at].get(&a) { Some(&n) => n as usize, None => { c.kids.push(HashMap::new()); c.cut.push(false); let n = c.kids.len() - 1; c.kids[at].insert(a, n as u32); n } };
+                at = match c.kids[at].get(&a) { Some(&n) => n as usize, None => { c.kids.push(HashMap::new()); c.cut.push(false); c.adds.push(vec![]); let n = c.kids.len() - 1; c.kids[at].insert(a, n as u32); n } };
             }
             if at == 0 { return Err("a line to remove cannot be empty".into()); }
             c.cut[at] = true;
@@ -141,6 +163,8 @@ impl Cuts {
         if at == NO_CUTS || a > 255 { return NO_CUTS; }
         self.kids.get(at as usize).and_then(|k| k.get(&(a as u8))).copied().unwrap_or(NO_CUTS)
     }
+    /// The sizes added at `at`, in chips.
+    pub fn added(&self, at: u32) -> &[f64] { if at == NO_CUTS { &[] } else { self.adds.get(at as usize).map(|v| v.as_slice()).unwrap_or(&[]) } }
     /// True when action number `a` at `at` is one of the removed lines.
     pub fn is_cut(&self, at: u32, a: usize) -> bool { let n = self.step(at, a); n != NO_CUTS && self.cut[n as usize] }
 }
@@ -417,8 +441,8 @@ impl Game {
                 g.samples.insert(254, turns);
             }
         }
-        g.cuts = Cuts::new(&g.cfg.extra.removed)?;
-        let start = if g.cfg.extra.removed.is_empty() { NO_CUTS } else { g.cfg.extra.removed_start };
+        g.cuts = Cuts::new(&g.cfg.extra.removed, &g.cfg.extra.added)?;
+        let start = if g.cfg.extra.removed.is_empty() && g.cfg.extra.added.is_empty() { NO_CUTS } else { g.cfg.extra.removed_start };
         let st = St { inv: [0.0; 3], folded: g.cfg.extra.folded, acted: [false; 3], raises: 0, last_inc: 0.0, base: 0.0, cuts_at: start, noraise: [false; 3] };
         let street = if b0.len() == 5 { 0 } else { NO_STREET };
         g.build(st, 0, &Ctx { board: b0, dealt: [255, 255], street });
@@ -446,7 +470,7 @@ impl Game {
     fn push(&mut self, kind: Kind, player: usize, st: &St, cx: &Ctx) -> usize {
         let pots = match kind { Kind::FoldEnd | Kind::Showdown => self.pots(st), _ => vec![] };
         self.nodes.push(Node { kind, player, actions: vec![], children: vec![], cards: vec![], weights: vec![], remaining: 0.0, dealt: cx.dealt, street: cx.street,
-            invested: st.inv, folded: st.folded, base: st.base, cuts_at: st.cuts_at, pots, data: UnsafeCell::new(NodeData::default()), locked: None, full_lock: false });
+            invested: st.inv, folded: st.folded, base: st.base, cuts_at: st.cuts_at, nums: vec![], pots, data: UnsafeCell::new(NodeData::default()), locked: None, full_lock: false });
         self.nodes.len() - 1
     }
 
@@ -565,12 +589,28 @@ impl Game {
             if allin || (top - maxinv) <= self.cfg.allin_spr * pot_now { acts.push(Action::AllIn(top)); }
         }
         // bets and raises on the list of removed lines are left out; `full` numbers the actions before that
-        let full = acts;
+        let mut full: Vec<(usize, Action)> = acts.into_iter().enumerate().collect();
+        // sizes added at this one decision. They keep the table's rules (minimum bet, a full raise,
+        // no raise for a player a short all-in closed out) but not the usual cap on raises.
+        let extra_sizes = self.cuts.added(st.cuts_at).to_vec();
+        let mut any_added = false;
+        if maxinv < top - 1e-9 && !st.noraise[p] {
+            for (k, &chips) in extra_sizes.iter().enumerate() {
+                let least = if owed > 1e-9 { st.last_inc.max(self.cfg.extra.min_bet) } else { self.cfg.extra.min_bet.max(1.0) };
+                let t = (st.base + chips).max(maxinv + least).round();
+                let a = if t >= top - 1e-9 { Action::AllIn(top) } else if owed > 1e-9 { Action::Raise(t) } else { Action::Bet(t) };
+                if full.iter().any(|(_, b)| *b == a) { continue; }
+                let amount = |x: &Action| match x { Action::Bet(v) | Action::Raise(v) => *v, Action::AllIn(_) => f64::INFINITY, _ => f64::NEG_INFINITY };
+                let at = full.iter().position(|(_, b)| amount(b) > amount(&a)).unwrap_or(full.len());
+                full.insert(at, (ADDED + k, a)); any_added = true;
+            }
+        }
         let mut acts: Vec<Action> = vec![];
+        let mut nums: Vec<u8> = vec![];
         let mut children = vec![];
-        for (num, a) in full.iter().enumerate() {
+        for (num, a) in full.iter().map(|(n, a)| (*n, a)) {
             if matches!(a, Action::Bet(_) | Action::Raise(_) | Action::AllIn(_)) && self.cuts.is_cut(st.cuts_at, num) { continue; }
-            acts.push(a.clone());
+            acts.push(a.clone()); nums.push(num as u8);
             let mut s = st.clone();
             s.acted[p] = true;
             s.cuts_at = self.cuts.step(st.cuts_at, num);
@@ -595,6 +635,7 @@ impl Game {
         let alloc = self.allocated;
         let node = &mut self.nodes[id];
         node.actions = acts; node.children = children;
+        if any_added { node.nums = nums; }
         if alloc { *node.data.get_mut() = NodeData { regrets: vec![0; n], strat_sum: vec![0; n], regret_scale: 0.0, sum_scale: 0.0 }; }
         id
     }
@@ -602,6 +643,7 @@ impl Game {
     /// For each action at a decision, its number in the full list before any line was removed.
     pub fn full_numbers(&self, id: usize) -> Vec<usize> {
         let node = &self.nodes[id];
+        if !node.nums.is_empty() { return node.nums.iter().map(|&n| n as usize).collect(); }
         let (mut out, mut num) = (Vec::with_capacity(node.actions.len()), 0usize);
         for a in &node.actions {
             // only bets and raises are ever removed, so the gaps are exactly the cut numbers

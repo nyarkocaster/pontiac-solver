@@ -95,8 +95,10 @@
                 </div>
                 <p v-if="soloNote" class="mt-2 text-sm rounded-lg border border-rule bg-paper px-2.5 py-1.5" role="status">{{ soloNote }} <button class="font-bold text-felt underline" @click="soloAct = null">Show every action</button></p>
                 <div class="mt-2">
-                  <HandGrid :grid="node.grid" :colors="colors" :actions="node.actions.map((_x, a) => shortAction(a))" :selected="selectedCell" :mine="myCell" :marks="suitMarks" :mode="chartMode" :fmt-ev="fmt" :lit="shownLit ?? undefined" :solo="soloAct" @select="selectCell" />
+                  <HandGrid :grid="node.grid" :colors="colors" :actions="node.actions.map((_x, a) => shortAction(a))" :selected="selectedCell" :mine="myCell" :marks="suitMarks" :mode="chartMode" :fmt-ev="fmt" :lit="shownLit ?? undefined" :solo="soloAct" :painting="painting" :picked="pickedCells" @paint="paintCell" @select="selectCell" />
                   <div class="flex flex-wrap items-center gap-1.5 mt-2 text-xs">
+                    <button class="chip" :class="painting ? '!border-ink !text-ink font-bold' : ''" :aria-pressed="painting" title="Pick squares by hand: click or drag across the chart to add them to a group, start on a picked square to take squares out. The group can then be given a node lock." @click="painting = !painting">{{ painting ? "Picking squares" : "Pick squares" }}<template v-if="pickedCells.size"> · {{ pickedCells.size }}</template></button>
+                    <button v-if="pickedCells.size" class="text-xs underline text-felt font-bold" @click="pickedCells = new Set()">Clear</button>
                     <span class="font-bold" title="Copy as range text, to paste into another tool">Copy range:</span>
                     <button class="chip" title="Every hand this player still holds here, with how much of each is left" @click="copyRange(-1)">all hands here</button>
                     <button v-for="(a, i) in node.actions" :key="i" class="chip" :title="`The hands that ${shortAction(i).toLowerCase()} here, each with how often`" @click="copyRange(i)"><span class="inline-block w-2 h-2 rounded-sm mr-1" :style="{ background: colors[i] }"></span>{{ shortAction(i) }}</button>
@@ -207,9 +209,9 @@
                     <div class="seg mt-2" role="group" aria-label="Which hands the lock covers">
                       <button :class="lockScope === 'all' ? 'seg-on' : ''" @click="lockScope = 'all'">Every hand</button>
                       <button :class="lockScope === 'cell' ? 'seg-on' : ''" :disabled="selectedCell === null" :title="selectedCell === null ? 'Click a square in the chart first' : ''" @click="lockScope = 'cell'">Only {{ selectedCell !== null ? cellName(selectedCell) : "the square I click" }}</button>
-                      <button :class="lockScope === 'shown' ? 'seg-on' : ''" :disabled="!shownHands" :title="shownHands ? `The lock covers exactly these ${shownHands.size} hands, suit by suit` : 'Pick types under “By type of hand”, or click an action in the colour key, to choose a group of hands'" @click="lockScope = 'shown'">{{ shownHands ? `The ${shownHands.size} hands shown` : "The hands shown" }}</button>
+                      <button :class="lockScope === 'shown' ? 'seg-on' : ''" :disabled="!shownHands" :title="shownHands ? `The lock covers exactly these ${shownHands.size} hands, suit by suit` : 'Pick squares with “Pick squares” under the chart, types under “By type of hand”, or an action in the colour key, to choose a group of hands'" @click="lockScope = 'shown'">{{ shownHands ? `The ${shownHands.size} hands shown` : "The hands shown" }}</button>
                     </div>
-                    <p v-if="lockScope === 'shown' && shownHands" class="hint mt-1">{{ shownWhat }}: {{ shownHands.size }} exact hands. Change the group with the types under “By type of hand” and the colour key above the chart.</p>
+                    <p v-if="lockScope === 'shown' && shownHands" class="hint mt-1">{{ shownWhat }}: {{ shownHands.size }} exact hands. Change the group with “Pick squares” under the chart, the types under “By type of hand”, and the colour key above the chart.</p>
                     <div class="mt-2 space-y-1">
                       <label v-for="(a, i) in node.actions" :key="i" class="flex items-center gap-2">
                         <span class="w-3 h-3 rounded-sm shrink-0" :style="{ background: colors[i] }"></span>
@@ -1503,19 +1505,25 @@ const shownLit = computed<boolean[] | null>(() => {
   if (!n || a === null) return t;
   return n.grid.map((c, i) => (!t || t[i]) && c.weight > 0 && (c.freqs[a] ?? 0) >= 0.005);
 });
-/** The exact hands picked out on the chart: by type of hand, by the action shown alone, or both. Null when nothing is picked. */
+// squares picked by hand with the brush (the "Pick squares" switch under the chart)
+const painting = ref(false); const pickedCells = ref<Set<number>>(new Set());
+function paintCell(i: number, on: boolean) { const n = new Set(pickedCells.value); if (on) n.add(i); else n.delete(i); pickedCells.value = n; }
+watch(node, (a, b) => { if (a?.kind !== "player" || b?.kind !== "player" || a.player !== b.player) { pickedCells.value = new Set(); } });
+/** The exact hands picked out on the chart: squares picked by hand, a type of hand, the action shown alone, or any of them together. Null when nothing is picked. */
 const shownHands = computed<Set<string> | null>(() => {
   const n = node.value; const a = soloAct.value; const t = typeHands.value;
-  if (!n || n.kind !== "player" || (a === null && !t)) return null;
+  const sq = pickedCells.value;
+  if (!n || n.kind !== "player" || (a === null && !t && !sq.size)) return null;
   const out = new Set<string>();
-  for (const c of n.combos) { if (c.weight > 0.0005 && c.hand.length === 4 && (!t || t.has(c.hand)) && (a === null || (c.freqs[a] ?? 0) >= 0.005)) out.add(c.hand); }
+  for (const c of n.combos) { if (c.weight > 0.0005 && c.hand.length === 4 && (!sq.size || sq.has(c.cell)) && (!t || t.has(c.hand)) && (a === null || (c.freqs[a] ?? 0) >= 0.005)) out.add(c.hand); }
   return out.size ? out : null;
 });
 /** The group in words: "Flush draw, top pair" / "Hands that bet 75%". */
 const shownWhat = computed(() => {
   const types = Object.entries(typePick.value).filter(([, v]) => v === "show").map(([k]) => k); const hidden = Object.entries(typePick.value).filter(([, v]) => v === "hide").map(([k]) => k);
   const parts: string[] = [];
-  if (types.length) parts.push(types.join(", ")); else if (hidden.length) parts.push(`every hand except ${hidden.join(", ")}`);
+  if (pickedCells.value.size) parts.push(`${pickedCells.value.size} picked square${pickedCells.value.size === 1 ? "" : "s"}`);
+  if (types.length) parts.push(`${parts.length ? "of " : ""}${types.join(", ")}`); else if (hidden.length) parts.push(`${parts.length ? "without" : "every hand except"} ${hidden.join(", ")}`);
   if (soloAct.value !== null) parts.push(`${parts.length ? "that" : "Hands that"} ${shortAction(soloAct.value).toLowerCase()}`);
   const text = parts.join(" "); return text ? text[0].toUpperCase() + text.slice(1) : "The hands shown";
 });

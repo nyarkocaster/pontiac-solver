@@ -30,6 +30,8 @@ export interface Spec3 {
   icm_payouts?: number[]; icm_others?: number[];
   /** bets and raises left out of the tree, as mwRare lists them */
   removed_lines?: string[];
+  /** sizes added at single decisions: NodeView3.edit_line, "+", chips (a bet's size, or what a raise goes to on that street) */
+  added_sizes?: string[];
 }
 export interface Summary3 {
   base_ev: number[]; base_gain_pct: number[]; base_secs: number; base_iters: number;
@@ -47,6 +49,10 @@ export interface Combo3 { hand: string; cell: number; weight: number; freqs: num
 export interface Tracked3 { player: number; blocked: boolean; folded: boolean; in_range: boolean; left: number; acting: boolean; freqs: number[]; equity: number; ev: number }
 export interface NodeView3 {
   tracked?: Tracked3 | null;
+  /** the betting line to this point, as added_sizes and removed_lines write it */
+  edit_line?: string;
+  /** chips in at the start of this street by whoever has most in */
+  street_base?: number;
   kind: "player" | "chance" | "terminal"; board: string[]; street: string; cards: [string, number][]; result: string; winner: number; player: number; pot: number;
   invested: number[]; folded: boolean[]; stack: number; actions: string[]; action_amounts: number[];
   action_freqs: number[]; grid: Cell3[]; buckets: Bucket3[]; combos: Combo3[]; ev: number[]; equity: number[];

@@ -107,6 +107,24 @@ fn three_player_trees_follow_the_betting_rules() {
             }
         }
     }
+    // the same rules hold for sizes added by hand at single decisions: below the minimum, ordinary,
+    // more than the stack, after a bet, after a short all-in, and on a later street
+    for board in ["Kh9s6d4c2s", "Kh9s6d4c"] {
+        for pot in [15.0, 30.0, 100.0] {
+            for stacks in [[100.0, 100.0, 100.0], [1000.0, 1000.0, 1000.0], [30.0, 100.0, 250.0], [250.0, 12.0, 100.0], [8.0, 60.0, 60.0]] {
+                for added in [vec!["+3"], vec!["+55", "+56", "+5000"], vec!["1+40", "1+41", "0-1+90"], vec!["0-0-1+1", "1-1+15", "1-2+70", "+200", "200+450", "200-1+20"], vec!["0-0-0+12", "0-0-0-0+33", "0-0-0-1+5"]] {
+                    let s = Spec3 { min_bet: bb, ranges: [r[0].into(), r[1].into(), r[2].into()], board: board.into(), pot, stack: stacks[0], stacks: Some(stacks),
+                        bet_sizes: "33%, 75%".into(), raise_sizes: "60%".into(), max_raises: 2, allin_spr: 1.0, turn_cards: 1, river_cards: if board.len() == 10 { 0 } else { 1 },
+                        added_sizes: added.iter().map(|x| x.to_string()).collect(), ..Default::default() };
+                    let g = match build_game(&s, false) { Ok(g) => g, Err(e) => panic!("{board} {pot} {stacks:?} added {added:?}: {e}") };
+                    let mut w = Walk { g: &g, min_bet: bb, faults: BTreeMap::new(), decisions: 0 };
+                    w.go(0, 0.0, [false; 3], [false; 3], &format!("{board} pot {pot} added {added:?}:"));
+                    trees += 1; decisions += w.decisions;
+                    for (k, v) in w.faults { let e = faults.entry(k).or_insert((0, v.1.clone())); e.0 += v.0; }
+                }
+            }
+        }
+    }
     println!("three-player rules audit: {trees} trees, {decisions} decisions walked");
     for (k, (n, eg)) in &faults { println!("  FAULT {k}: {n} times, e.g. {eg}"); }
     assert!(faults.is_empty(), "{} kinds of fault", faults.len());
