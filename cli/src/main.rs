@@ -708,16 +708,36 @@ fn main() {
                 let tol = num("--tolerance")?.unwrap_or(0.15);
                 let min_gap = num("--min-value-gap")?.unwrap_or(0.03);
                 let mut out = vec![];
+                let mut costs = vec![]; let mut cost_total = 0.0f64;
+                let classes: Vec<String> = v["classes"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
                 let row = |x: &Value| -> Vec<f64> { x.as_array().map(|a| a.iter().map(|y| y.as_f64().unwrap_or(0.0)).collect()).unwrap_or_default() };
                 for n in v["nodes"].as_array().ok_or("no decisions in that file")? {
                     let actions: Vec<String> = n["actions"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
                     let reach = n["reach"].as_f64().unwrap_or(0.0);
-                    if reach < 0.05 { continue; }
                     let strat: Vec<Vec<f64>> = (0..actions.len()).map(|a| row(&n["strategy"][a])).collect();
                     if strat.iter().any(|s| s.len() != 169) { continue; }
                     let values: Option<Vec<Vec<f64>>> = { let v: Vec<Vec<f64>> = (0..actions.len()).map(|a| row(&n["values"][a])).collect(); if v.iter().all(|x| x.len() == 169) { Some(v) } else { None } };
                     let present = row(&n["range"]);
                     let present = if present.len() == 169 { Some(present) } else { None };
+                    // what the strategy gives up against its own values at this decision: for each hand, its best action's
+                    // value less the value of what it does, weighted by the hands that get here
+                    if let Some(v) = values.as_ref() {
+                        let combos = |h: usize| -> f64 { let c = classes.get(h).map(|x| x.as_str()).unwrap_or(""); if c.len() == 2 { 6.0 } else if c.ends_with('s') { 4.0 } else { 12.0 } };
+                        let gap: Vec<f64> = (0..169).map(|h| (0..actions.len()).map(|a| v[a][h]).fold(f64::MIN, f64::max) - (0..actions.len()).map(|a| strat[a][h] * v[a][h]).sum::<f64>()).collect();
+                        let w: Vec<f64> = (0..169).map(|h| combos(h) * present.as_ref().map(|p| p[h]).unwrap_or(1.0)).collect();
+                        let total: f64 = w.iter().sum();
+                        let there = if total > 0.0 { (0..169).map(|h| w[h] * gap[h]).sum::<f64>() / total } else { 0.0 };
+                        cost_total += there * reach;
+                        if reach >= 0.01 {
+                            let mut worst: Vec<usize> = (0..169).filter(|&h| w[h] > 0.0 && gap[h] > 0.02).collect();
+                            worst.sort_by(|&x, &y| (w[y] * gap[y]).partial_cmp(&(w[x] * gap[x])).unwrap_or(std::cmp::Ordering::Equal));
+                            costs.push(json!({"decision": n["situation"], "path": n["path"], "reach": reach,
+                                "cost_if_there_bb": (there * 1e4).round() / 1e4, "cost_per_hand_dealt_bb": (there * reach * 1e4).round() / 1e4,
+                                "hands_over_0_02": worst.len(),
+                                "largest": worst.iter().take(8).map(|&h| json!({"hand": classes.get(h), "gives_up_bb": (gap[h] * 1e3).round() / 1e3})).collect::<Vec<_>>()}));
+                        }
+                    }
+                    if reach < 0.05 { continue; }
                     // playing against folding
                     if let Some(fold) = actions.iter().position(|a| a == "Fold") {
                         let plays: Vec<f64> = strat[fold].iter().map(|f| 1.0 - f).collect();
@@ -739,6 +759,9 @@ fn main() {
                 }
                 return Ok(json!({"ok": true, "version": version_string(), "file": path,
                     "note": "Pairs of hands where a clearly stronger hand of the same kind takes the stronger action (playing, or raising) less often than a weaker one, by more than the tolerance. `inversions` counts them by frequency alone, over all 169 classes; `inversions_by_value` counts only those where the action is also worth more than the value gap (default 0.03 bb) more to the weaker hand, among hands that get to the decision. Raising against limping need not run in order of strength in a sound strategy (weak hands can raise as bluffs), so read that comparison as a description, not a pass mark.",
+                    "cost_note": "Own-strategy cost: what the chart's strategy gives up against the chart's own values, in big blinds. `cost_if_there_bb` is per hand that reaches the decision; `cost_per_hand_dealt_bb` is that times the share of hands that reach it. Listed for every decision reached by 1% of hands or more; the total covers all decisions.",
+                    "cost_all_decisions_per_hand_dealt_bb": (cost_total * 1e4).round() / 1e4,
+                    "costs": costs,
                     "decisions": out}));
             }
             let mut spec = json!({"stack": match num("--stack")? { Some(x) => x, None => args.get(1).and_then(|x| x.parse::<f64>().ok()).ok_or("give the stack in big blinds, e.g. pontiac preflop --stack 20")? }});
