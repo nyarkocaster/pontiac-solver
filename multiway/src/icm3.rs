@@ -660,7 +660,7 @@ mod tests {
     #[test]
     fn showdown_values_match_a_full_count() {
         let spec = Spec3 {
-            ranges: ["99-66,A9s-A6s,KTs,QJs,JTo,T9s".into(), "TT-77,AJs-A8s,KQo,KJs,98s,87s".into(), "AA-88,AKs-ATs,KQs,QJs,JTs,T9s,65s".into()],
+            min_bet: 0.0, ranges: ["99-66,A9s-A6s,KTs,QJs,JTo,T9s".into(), "TT-77,AJs-A8s,KQo,KJs,98s,87s".into(), "AA-88,AKs-ATs,KQs,QJs,JTs,T9s,65s".into()],
             board: "Kh9s6d4c2s".into(), pot: 15.0, stack: 100.0, stacks: Some([40.0, 100.0, 65.0]),
             bet_sizes: "50%".into(), raise_sizes: "60%".into(), max_raises: 1, allin_spr: 3.0, threads: 1, turn_cards: 0, river_cards: 0,
             icm_payouts: vec![50.0, 30.0, 20.0], icm_others: vec![30.0, 12.0], ..Default::default()
@@ -721,7 +721,7 @@ mod tests {
     #[test]
     fn fast_showdowns_match_the_slow_ones() {
         let spec = Spec3 {
-            ranges: ["99-22,A9s-A2s,K9s-K2s,Q9s+,J9s+,T8s+,ATo-A8o,KTo+,QTo+".into(), "TT-22,AJs-A2s,KTs+,QTs+,JTs,T9s,98s,AQo-ATo,KQo".into(), "AA-22,AKs-A2s,K9s+,Q9s+,J9s+,T8s+,98s,AKo-ATo,KJo+".into()],
+            min_bet: 0.0, ranges: ["99-22,A9s-A2s,K9s-K2s,Q9s+,J9s+,T8s+,ATo-A8o,KTo+,QTo+".into(), "TT-22,AJs-A2s,KTs+,QTs+,JTs,T9s,98s,AQo-ATo,KQo".into(), "AA-22,AKs-A2s,K9s+,Q9s+,J9s+,T8s+,98s,AKo-ATo,KJo+".into()],
             board: "Kh9s6d4c".into(), pot: 15.0, stack: 100.0, stacks: Some([40.0, 100.0, 65.0]),
             bet_sizes: "50%".into(), raise_sizes: "60%".into(), max_raises: 1, allin_spr: 3.0, threads: 1, turn_cards: 0, river_cards: 1,
             icm_payouts: vec![50.0, 30.0, 20.0], icm_others: vec![30.0, 12.0], ..Default::default()

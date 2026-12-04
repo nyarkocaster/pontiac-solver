@@ -21,6 +21,8 @@ async function call0<T>(cmd: string, args0: Record<string, unknown> = {}): Promi
 export interface Leak3 { player: number; street: string; effect: string; strength: number }
 export interface Spec3 {
   ranges: [string, string, string]; board: string; pot: number; stack: number;
+  /** the smallest legal opening bet, in the units of `pot` (the big blind); 0 or absent = none */
+  min_bet?: number;
   flop_bet_sizes: string; flop_max_raises: number; turn_bet_sizes: string; turn_max_raises: number; turn_cards: number; river_cards: number; bet_sizes: string; raise_sizes: string; max_raises: number; allin_spr: number; threads: number;
   accuracy_pct: number; max_iter: number; leaks: Leak3[];
   stacks?: [number, number, number] | null; rake_rate?: number; rake_cap?: number;

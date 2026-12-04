@@ -250,6 +250,9 @@ pub struct StudySpec {
     pub board: String,
     pub pot: i32,
     pub stack: i32,
+    /// the smallest legal opening bet in chips (the big blind); 0 = none
+    #[serde(default)]
+    pub min_bet: i32,
     pub oop_flop_bet: String,
     pub ip_flop_bet: String,
     pub turn_bet: String,
@@ -474,7 +477,7 @@ pub fn build_tree(spec: &StudySpec) -> Result<ActionTree, String> {
         force_allin_threshold: 0.15,
         merging_threshold: 0.1,
     };
-    let mut tree = ActionTree::new(tree_config)?;
+    let mut tree = ActionTree::new_with_min_bet(tree_config, spec.min_bet)?;
     for (i, edit) in spec.tree_edits.iter().enumerate() {
         let (add, rest) = match edit.chars().next() { Some('+') => (true, &edit[1..]), Some('-') => (false, &edit[1..]), _ => return Err(format!("Tree change {} ('{edit}') must start with + or -", i + 1)) };
         let line = parse_line(rest).map_err(|e| format!("Tree change {} ('{edit}'): {e}", i + 1))?;

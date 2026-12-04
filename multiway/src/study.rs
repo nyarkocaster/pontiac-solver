@@ -39,6 +39,9 @@ pub struct Spec3 {
     pub board: String,
     pub pot: f64,
     pub stack: f64,
+    /// the smallest legal opening bet, in the units of `pot` (the big blind); 0 = none
+    #[serde(default)]
+    pub min_bet: f64,
     /// earlier-street bet sizes and raise caps; default to the next street's settings
     #[serde(default)]
     pub flop_bet_sizes: String,
@@ -316,7 +319,7 @@ pub fn build_game(spec: &Spec3, allocate: bool) -> Result<Game, String> {
         flop_max_raises: if spec.flop_max_raises == 0 { turn_max } else { spec.flop_max_raises.clamp(1, 4) },
         turn_max_raises: turn_max, max_raises, allin_spr: spec.allin_spr.max(0.0),
         turn_cards: spec.turn_cards, river_cards: spec.river_cards,
-        extra: Extra { stacks: spec.stacks, folded: spec.folded, rake_rate: spec.rake_rate.max(0.0), rake_cap: spec.rake_cap.max(0.0), raise_mults: parse_mults(&spec.raise_mults)?, removed: spec.removed_lines.clone(), removed_start: 0,
+        extra: Extra { min_bet: spec.min_bet.max(0.0), stacks: spec.stacks, folded: spec.folded, rake_rate: spec.rake_rate.max(0.0), rake_cap: spec.rake_cap.max(0.0), raise_mults: parse_mults(&spec.raise_mults)?, removed: spec.removed_lines.clone(), removed_start: 0,
             icm: if spec.icm_payouts.is_empty() { None } else { Some(crate::icm3::IcmCfg { payouts: spec.icm_payouts.clone(), others: spec.icm_others.clone() }) } },
     }, allocate)
 }

@@ -100,6 +100,8 @@ pub fn spec_from(raw: &Value, players: &[String]) -> Result<(Spec3, [String; 3])
     }
     let spec = Spec3 {
         folded,
+        // sizes are in big blinds, so the minimum bet is one unless "min_bet_bb" says otherwise
+        min_bet: raw.get("min_bet_bb").and_then(|x| x.as_f64()).unwrap_or(1.0).max(0.0) * CHIPS,
         ranges: [range(&names[0])?, range(&names[1])?, range(&names[2])?], board, pot: pot * CHIPS, stack: stacks[0], stacks: Some(stacks),
         flop_bet_sizes: pct_list(st("flop").get("bet"), "bet_tree.flop.bet")?, turn_bet_sizes: pct_list(st("turn").get("bet"), "bet_tree.turn.bet")?,
         bet_sizes: pct_list(st("river").get("bet"), "bet_tree.river.bet")?,

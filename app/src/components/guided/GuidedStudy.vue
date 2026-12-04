@@ -818,7 +818,9 @@ const newSize = computed(() => {
   const amount = facingBet.value ? Math.round(theirs * (Number(sizeTimes.value) || 0)) : Math.round(v.pot * (Number(sizePct.value) || 0) / 100);
   const text = amount > 0 ? `= ${facingBet.value ? "raise to" : "bet"} ${fmt(amount)}` : "";
   let problem = "";
+  const least = Number(lastPayload?.overrides.min_bet) || 0; // the big blind: no opening bet is smaller
   if (amount <= 0) problem = "Type a size.";
+  else if (!facingBet.value && amount < least) problem = `A bet has to be at least one big blind (${fmt(least)}).`;
   else if (facingBet.value && amount < theirs + (theirs - mine)) problem = `A raise has to be to at least ${fmt(theirs + (theirs - mine))}.`;
   else if (amount >= allIn) problem = `That is all-in or more (${fmt(allIn)} is everything). All-in is ${v.actions.some((a) => a.startsWith("All")) ? "already an option here" : "added by putting the all-in size in the bet sizes on Study a spot"}.`;
   else if (v.action_amounts.some((x, i) => x === amount && /^(Bet|Raise)/.test(v.actions[i]))) problem = "That size is already an option here.";
@@ -1103,6 +1105,8 @@ const specCore = computed<api.StudySpec>(() => {
   return {
     oop_range: oopRangeEdit.value, ip_range: ipRangeEdit.value, board: boardStr.value,
     pot: built.value.pot, stack: built.value.stack,
+    // no opening bet below the big blind; a spot from Study a spot brings its own figure in its overrides
+    min_bet: fmtKind.value === "hu" ? Math.round(chipsPerBb.value) : 0,
     oop_flop_bet: pfrOop ? s.pfrFlop : s.callerFlop, ip_flop_bet: pfrOop ? s.callerFlop : s.pfrFlop,
     turn_bet: s.turn, river_bet: s.river, raise: s.raise, allin_threshold: 1.5,
     accuracy_pct: accuracy.value.pct, max_iter: accuracy.value.iters, leaks: leakList.value, threads: threads.value,

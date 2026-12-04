@@ -662,6 +662,8 @@ export interface Solve2 { autoSizes?: boolean; res: ScenarioResult; format: "liv
 /** One step of a played hand for the three-player review: `who` is the player's place in the solve. */
 export type Line3Step = { kind: "action"; who: number; verb: "fold" | "check" | "call" | "bet" | "raise"; to: number } | { kind: "card"; card: string };
 export interface Solve3 {
+  /** the big blind, in the same money as `pot`: no opening bet is smaller */
+  minBet?: number;
   format: "cash" | "tourney"; names: string[]; ranges: string[]; hero: number; pot: number; stacks: number[]; board: number[];
   rakePct: number; rakeCap: number; habitSeat: number; profile: string | null; sizingId: string; own?: { flop: string; turn: string; bet: string; raise: string; max: number }; accuracyPct?: number; laterId: string;
   /** the cards of a pasted hand, tracked on the result */
@@ -904,12 +906,12 @@ function payload(): { two?: Solve2; three?: Solve3 } {
         description: pre.value.story + left, oopName: oop.name, ipName: ip.name,
       },
       format: tourney ? "hu" : "live", chips: k, board: [...board.value], profile, heroHand: heroHand.value, line: board.value.length === 3 ? reviewLine(oop.seat, ip.seat, k) : undefined, autoSizes: autoSizes.value,
-      overrides: { oop_flop_bet: oop.raisedLast ? sizes.pfrFlop : sizes.callerFlop, ip_flop_bet: oop.raisedLast ? sizes.callerFlop : sizes.pfrFlop, turn_bet: sizes.turn, river_bet: sizes.river, raise: sizes.raise, accuracy_pct: accuracyPct.value, ...advOverrides(),
+      overrides: { oop_flop_bet: oop.raisedLast ? sizes.pfrFlop : sizes.callerFlop, ip_flop_bet: oop.raisedLast ? sizes.callerFlop : sizes.pfrFlop, turn_bet: sizes.turn, river_bet: sizes.river, raise: sizes.raise, accuracy_pct: accuracyPct.value, min_bet: Math.max(1, Math.round(table.bb * k)), ...advOverrides(),
         ...(icmActive.value && icmOthers.value.length && numList(icmPayouts.value).length ? { icm: { payouts: numList(icmPayouts.value), oop_stack: Math.round(oop.behind * k), ip_stack: Math.round(ip.behind * k), others: icmOthers.value.map((x) => Math.round(x * k)) } } : {}) },
     } };
   }
   return { three: {
-    format: table.game, names: ps.map((p) => p.name), ranges: ps.map((p) => edits[p.seat]), hero: ps.findIndex((p) => p.hero), pot: pre.value.pot, stacks: ps.map((p) => p.behind),
+    format: table.game, minBet: table.bb, names: ps.map((p) => p.name), ranges: ps.map((p) => edits[p.seat]), hero: ps.findIndex((p) => p.hero), pot: pre.value.pot, stacks: ps.map((p) => p.behind),
     board: [...board.value], rakePct: tourney ? 0 : rakePct.value, rakeCap: tourney ? 0 : rakeCap.value, habitSeat: hab ? ps.indexOf(hab) : -1, profile, sizingId: sizing3.value, ...(sizing3.value === "own" ? { own: { ...own3, max: Math.max(1, Math.min(6, Number(own3.max) || 3)) } } : {}), ...(Number(acc3.value) > 0 ? { accuracyPct: Number(acc3.value) } : {}), laterId: later3.value === "own" ? `t${board.value.length === 3 ? ownTurn.value : 0}r${ownRiver.value}` : later3.value,
     ...(heroHand.value ? { heroHand: heroHand.value } : {}),
     ...(board.value.length === 3 && reviewLine3(ps.map((p) => p.seat)) ? { line: reviewLine3(ps.map((p) => p.seat)) } : {}),

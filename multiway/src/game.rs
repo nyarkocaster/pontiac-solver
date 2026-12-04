@@ -100,6 +100,9 @@ pub struct Extra {
     /// share of the pot taken as rake, and the most that can be taken (0 cap = no cap)
     pub rake_rate: f64,
     pub rake_cap: f64,
+    /// the smallest legal opening bet in the units of `Config::pot` (the big blind); 0 = none
+    #[serde(default)]
+    pub min_bet: f64,
     /// raise sizes as multiples of the bet being raised (2.5 = raise to 2.5 times the bet)
     pub raise_mults: Vec<f64>,
     /// play for tournament prize money instead of chips
@@ -543,7 +546,8 @@ impl Game {
             }
         } else {
             acts.push(Action::Check);
-            if can_raise { for &f in &sizes { targets.push(maxinv + (f * pot_now).max(1.0)); } }
+            // an opening bet is never below the table's minimum bet (all-in for less is still allowed below)
+            if can_raise { for &f in &sizes { targets.push(maxinv + (f * pot_now).max(1.0).max(self.cfg.extra.min_bet)); } }
         }
         if can_raise {
             let mut allin = false;

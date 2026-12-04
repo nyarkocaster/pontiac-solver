@@ -50,6 +50,8 @@ struct Spot {
     raw: Value,
     card: CardConfig,
     tree: TreeConfig,
+    /// the smallest legal opening bet in chips: one big blind unless "min_bet_bb" says otherwise
+    min_bet: i32,
     target_pct: f64,
     max_seconds: f64,
     max_iterations: u32,
@@ -143,6 +145,7 @@ fn parse_spot(raw: &Value) -> Result<Spot, String> {
     Ok(Spot {
         card: CardConfig { range: [range(&names[0])?, range(&names[1])?], flop, turn, river },
         tree, names, raw: raw.clone(),
+        min_bet: (num("min_bet_bb").unwrap_or(1.0).max(0.0) * CHIPS).round() as i32,
         target_pct: num("target_exploitability_pct").unwrap_or(0.5),
         max_seconds: num("max_seconds").unwrap_or(600.0),
         max_iterations: num("max_iterations").unwrap_or(2000.0) as u32,
@@ -151,7 +154,7 @@ fn parse_spot(raw: &Value) -> Result<Spot, String> {
 }
 
 fn build(spot: &Spot) -> Result<PostFlopGame, String> {
-    let tree = ActionTree::new(spot.tree.clone())?;
+    let tree = ActionTree::new_with_min_bet(spot.tree.clone(), spot.min_bet)?;
     let mut game = PostFlopGame::with_config(spot.card.clone(), tree)?;
     if let Some(icm) = icm_setup(spot)? { game.set_custom_payoffs(icm.table(&game.terminal_amounts()))?; }
     Ok(game)

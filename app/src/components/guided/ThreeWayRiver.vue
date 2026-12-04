@@ -637,10 +637,15 @@ const leaks = computed<api.Leak3[]>(() => {
   });
 });
 const detail = computed(() => ownDetail(detailId.value) ?? detailOptions.value.find((d) => d.id === detailId.value) ?? detailOptions.value[0]);
+// the big blind in the page's money: no opening bet is smaller. A tournament spot is in big blinds; a cash spot brings
+// its stakes from Study a spot, and one typed in here without stakes has no minimum.
+const builderMinBet = ref(0);
+const minBet = computed(() => (format.value === "tourney" ? 1 : builderMinBet.value));
 const spec = computed<api.Spec3>(() => {
   const s = sizingFor(sizingId.value, ownSizes.value);
   return {
     ranges: [players[0].range, players[1].range, players[2].range], board: board.value.map(cardStr).join(""),
+    min_bet: minBet.value * scale.value,
     pot: pot.value * scale.value, stack: Math.max(...stacks) * scale.value, stacks: [stacks[0] * scale.value, stacks[1] * scale.value, stacks[2] * scale.value], rake_rate: Math.max(0, rakePct.value || 0) / 100, rake_cap: Math.max(0, rakeCap.value || 0) * scale.value, flop_bet_sizes: s.flop, flop_max_raises: s.turnMax, turn_bet_sizes: s.turn, turn_max_raises: s.turnMax,
     bet_sizes: s.bet, raise_sizes: s.raise, max_raises: s.max, allin_spr: 1.0, threads: 0,
     turn_cards: detail.value.turn, river_cards: board.value.length === 5 ? 0 : detail.value.river,
@@ -700,7 +705,7 @@ const progressPct = computed(() => {
   const byIter = progress.value[2] ? progress.value[1] / progress.value[2] : 0;
   return Math.round(100 * Math.max(byAccuracy, byIter));
 });
-type Custom3 = { format: "cash" | "tourney"; names: string[]; ranges: string[]; hero: number; pot: number; stacks: number[]; board: number[]; rakePct: number; rakeCap: number; habitSeat: number; profile: string | null; sizingId: string; own?: Own3; accuracyPct?: number; laterId: string; icm?: { payouts: number[]; others: number[] }; /** bets and raises left out of the tree (the simpler tree) */ removed?: string[]; /** the cards of a pasted hand, tracked on the result */ heroHand?: string; /** the pasted hand's play after the flop, in the setup's units, for the review */ line?: api.Review3Step[] };
+type Custom3 = { minBet?: number; format: "cash" | "tourney"; names: string[]; ranges: string[]; hero: number; pot: number; stacks: number[]; board: number[]; rakePct: number; rakeCap: number; habitSeat: number; profile: string | null; sizingId: string; own?: Own3; accuracyPct?: number; laterId: string; icm?: { payouts: number[]; others: number[] }; /** bets and raises left out of the tree (the simpler tree) */ removed?: string[]; /** the cards of a pasted hand, tracked on the result */ heroHand?: string; /** the pasted hand's play after the flop, in the setup's units, for the review */ line?: api.Review3Step[] };
 /** Size and time of a spot from the spot builder, without touching what is on this screen. */
 async function previewCustom(p: Custom3): Promise<{ text: string; problem: string; slow?: string; mb?: number }> {
   const sz = sizingFor(p.sizingId, p.own);
@@ -740,7 +745,7 @@ async function saveSpot() {
 /** Puts a spot from the spot builder on this screen, ready to solve or to show a stored solve. */
 async function applyCustom(p: Custom3) {
   lastPayload = p; lastPayloadSet.value = true; saveState.value = "";
-  fromBuilder.value = true; format.value = p.format;
+  fromBuilder.value = true; format.value = p.format; builderMinBet.value = p.format === "cash" ? p.minBet ?? 0 : 0;
   p.names.forEach((n, i) => { players[i].name = n; players[i].preset = ""; players[i].range = p.ranges[i]; });
   hero.value = p.hero; pot.value = p.pot; stacks.splice(0, 3, p.stacks[0], p.stacks[1], p.stacks[2]);
   board.value = [...p.board]; rakePct.value = p.rakePct; rakeCap.value = p.rakeCap;

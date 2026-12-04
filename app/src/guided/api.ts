@@ -27,6 +27,8 @@ export interface IcmSpec { payouts: number[]; oop_stack: number; ip_stack: numbe
 export interface StudySpec {
   oop_range: string; ip_range: string; board: string; pot: number; stack: number;
   oop_flop_bet: string; ip_flop_bet: string; turn_bet: string; river_bet: string; raise: string;
+  /** the smallest legal opening bet in chips (the big blind); 0 or absent = none */
+  min_bet?: number;
   allin_threshold: number; accuracy_pct: number; max_iter: number; leaks: Leak[]; threads: number; low_memory: boolean; freeze_rest: boolean; confidence: number;
   /** sizes the first player may lead with after calling on the street before; empty: the ordinary bet sizes */
   turn_lead?: string; river_lead?: string;

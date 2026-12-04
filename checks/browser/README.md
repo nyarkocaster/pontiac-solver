@@ -41,5 +41,6 @@ Set `PONTIAC_FAKE_FREE_MB` before starting the server to pretend a given amount 
 | `ui38.py` | Before the flop inside Study a spot, heads-up: the solved chart is followed action by action, an action that reaches a flop fills both ranges and moves to the board, by-hand entry is one click away, a stack with no chart offers the estimate, three seats are unchanged, the old tools tab is gone. About three minutes |
 | `ui39.py` | One action shown alone: clicking an action in the chart's colour key fades the hands that never take it, says how much of the range it is, and narrows the "Every hand" table to those hands sorted by it; clicking again or moving on shows everything. `ui30.py` tries the same on a three-player result. About a minute |
 | `ui40.py` | One more size at a decision: a 200% overbet is added at the first decision and solved in a new tab that opens at the same decision; the same after a check, and a raise facing a bet; a raise that is too small or all-in is refused with the reason. About two minutes |
+| `ui41.py` | Minimum bet: in a limped heads-up pot of 2.25 bb with a 33% size, the first decision offers 1.0 bb and nothing smaller; a raised pot keeps its 33%. About two minutes |
 | `cont.py` | Backend only: a continued solve against one solved straight through |
 | `simp.py` | Backend only: rare lines, the simpler tree, the cost of rounding |
