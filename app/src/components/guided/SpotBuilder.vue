@@ -962,7 +962,22 @@ watch(() => store.preflopLine, async (l) => {
   seats.splice(0, seats.length, btn, bb); hero.value = "BB";
   await nextTick(); await nextTick();
   edits.BTN = l.button; edits.BB = l.bigBlind; fromPreflop.value = l.path; hhOpen.value = false;
+  chartSet.BTN = l.button; chartSet.BB = l.bigBlind;
 }, { immediate: true });
+// the ranges of a heads-up line belong to the heads-up table: at any other table size the button and big blind
+// go back to the ranges suggested for their action, unless they were changed by hand since
+const chartSet: Record<string, string> = {};
+watch(() => table.size, async (n) => {
+  if (n === 2 || !fromPreflop.value) return;
+  fromPreflop.value = "";
+  await nextTick();
+  for (const seat of ["BTN", "BB"]) {
+    if (chartSet[seat] === undefined || edits[seat] !== chartSet[seat]) continue;
+    const p = pre.value.players.find((x) => x.seat === seat);
+    if (p) { edits[seat] = p.range; lastSuggested[seat] = p.range; } else delete edits[seat];
+    delete chartSet[seat];
+  }
+});
 // a pasted hand history fills the whole setup in
 const hhOpen = ref(false); const hhText = ref(""); const hhError = ref(""); const hhNotes = ref<string[]>([]); const hhDone = ref(false);
 const heroHand = ref("");
