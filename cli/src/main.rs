@@ -997,7 +997,11 @@ fn main() {
                 if want_resume {
                     if let Some(text) = cp_path.as_ref().and_then(|p| std::fs::read_to_string(p).ok()) {
                         let v: Value = serde_json::from_str(&text).map_err(|_| "the .resume file beside the --save file could not be read; delete it to start again".to_string())?;
-                        if v["settings"] != settings { return Err("the saved progress was made with different settings (stack, sizes, ante, flops, min line or flop accuracy); use the same settings, or delete the .resume file to start again".into()); }
+                        if v["settings"] != settings {
+                            let (a, b) = (v["settings"].as_object().cloned().unwrap_or_default(), settings.as_object().cloned().unwrap_or_default());
+                            let mut keys: Vec<String> = a.keys().chain(b.keys()).filter(|k| a.get(*k) != b.get(*k)).cloned().collect(); keys.sort(); keys.dedup();
+                            return Err(format!("the saved progress was made with different settings (differs in: {}); use the same settings, or move the .resume file away to start again", keys.join(", ")));
+                        }
                         let c: pushfold::preflop::Checkpoint = serde_json::from_value(v["checkpoint"].clone()).map_err(|_| "the .resume file beside the --save file could not be read; delete it to start again".to_string())?;
                         say(format!("== resuming after round {} of {passes} ==", c.rounds_done));
                         start = Some(c);
