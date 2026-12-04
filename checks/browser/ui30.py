@@ -49,6 +49,23 @@ async def main():
         await pg.wait_for_timeout(2500)
         await pg.get_by_role("button", name="Solve this spot").click()
         await pg.wait_for_function("() => [...document.querySelectorAll('button.action-row')].some(e => e.offsetParent !== null)", timeout=600000); await pg.wait_for_timeout(3500)
+        # a lock on a group of hands, three players
+        await pg.locator("[role=tab]:visible", has_text="Range details").first.click(); await pg.wait_for_timeout(500)
+        row = pg.locator("div.row[role=button]:visible").first; kind = (await row.inner_text()).split("\n")[0]
+        await row.click(); await pg.wait_for_timeout(400)
+        await pg.locator("details:visible > summary", has_text="node lock").click(); await pg.wait_for_timeout(300)
+        btn = pg.get_by_role("button", name="hands shown").first
+        print("three players, lock scope for", kind, ":", " ".join((await btn.inner_text()).split()), "| enabled:", await btn.is_enabled())
+        await btn.click(); await pg.wait_for_timeout(300)
+        boxes = pg.locator("details:visible input[type=number][aria-label$=' percent']"); k = await boxes.count()
+        for j in range(k): await boxes.nth(j).fill("100" if j == 0 else "0")
+        await pg.get_by_role("button", name="Add this lock").click(); await pg.wait_for_timeout(300)
+        print("lock listed:", " ".join((await pg.locator("details:visible li").first.inner_text()).split())[:140])
+        await pg.locator("button.btn-solve:visible", has_text="Solve").first.click()
+        await pg.wait_for_function("() => [...document.querySelectorAll('button')].some(e => e.offsetParent !== null && /With your locks/.test(e.textContent))", timeout=400000); await pg.wait_for_timeout(1500)
+        print("after the lock solve,", kind, "row:", " ".join((await pg.locator("div.row[role=button]:visible").first.inner_text()).split())[:90])
+        await pg.locator("button:visible", has_text="Normal strategy").first.click(); await pg.wait_for_timeout(800)
+        await pg.locator("[role=tab]:visible", has_text="Overview").first.click(); await pg.wait_for_timeout(300)
         keys = pg.locator("button.key-btn:visible"); names = [" ".join(t.split()) for t in await keys.all_inner_texts()]
         await keys.last.click(); await pg.wait_for_timeout(400)
         faded = await pg.evaluate("() => [...document.querySelectorAll('.res-col [aria-label]')].filter(e => e.offsetParent !== null && e.classList.contains('opacity-20')).length")

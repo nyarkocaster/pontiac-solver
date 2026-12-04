@@ -747,6 +747,10 @@ pub struct ManualLock3 {
     pub history: Vec<usize>,
     #[serde(default)]
     pub cells: Vec<usize>,
+    /// exact hands ("AhKd") the lock covers, for a group that splits a chart square (flush draws,
+    /// say). When given, it is used and `cells` is not.
+    #[serde(default)]
+    pub hands: Vec<String>,
     pub freqs: Vec<f32>,
 }
 
@@ -792,7 +796,9 @@ pub fn relock3_full(st: &State3, locks: &[ManualLock3], prog: &Progress3, use_ha
         if l.freqs.iter().any(|f| !(0.0..=1.0001).contains(f)) || (total - 1.0).abs() > 0.02 { return Err("The percentages in a lock must add up to 100.".into()); }
         let mut strat = vec![0f32; na * nh];
         for (h, &hand) in base.hands[node.player].iter().enumerate() {
-            if l.cells.is_empty() || l.cells.contains(&grid_index(base.deck.cards[hand as usize])) {
+            let cards = base.deck.cards[hand as usize];
+            let covered = if !l.hands.is_empty() { let name = hand_name(cards); l.hands.iter().any(|x| *x == name) } else { l.cells.is_empty() || l.cells.contains(&grid_index(cards)) };
+            if covered {
                 for a in 0..na { strat[a * nh + h] = l.freqs[a] / total; }
             }
         }

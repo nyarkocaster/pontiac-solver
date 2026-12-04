@@ -324,7 +324,7 @@ mod tests {
         let na = before.actions.len();
         // first player always checks
         let mut freqs = vec![0f32; na]; freqs[0] = 1.0;
-        let (lg, sum) = relock3(&back, &[ManualLock3 { history: vec![], cells: vec![], freqs: freqs.clone() }], &Progress3::default()).unwrap();
+        let (lg, sum) = relock3(&back, &[ManualLock3 { history: vec![], cells: vec![], hands: vec![], freqs: freqs.clone() }], &Progress3::default()).unwrap();
         assert!(sum.locked && sum.locked_nodes == 1);
         back.locked = Some(lg); back.summary = Some(sum);
         let after = back.view(true, &[], true).unwrap();
@@ -332,13 +332,23 @@ mod tests {
         assert_eq!(back.view(false, &[], true).unwrap().action_freqs, before.action_freqs);
         // one square only: that square checks, the rest still mix
         let cell = (0..169).find(|&c| before.grid[c].weight > 0.0 && before.grid[c].freqs[0] < 0.9).expect("some square bets");
-        let (lg, _) = relock3(&back, &[ManualLock3 { history: vec![], cells: vec![cell], freqs }], &Progress3::default()).unwrap();
+        let (lg, _) = relock3(&back, &[ManualLock3 { history: vec![], cells: vec![cell], hands: vec![], freqs }], &Progress3::default()).unwrap();
         back.locked = Some(lg);
         let one = back.view(true, &[], false).unwrap();
         assert!((one.grid[cell].freqs[0] - 1.0).abs() < 1e-6);
         assert!(one.action_freqs[0] < 0.999);
+        // exact hands only: two named hands check, and nothing else is fixed
+        let full = back.view(false, &[], true).unwrap();
+        let pick: Vec<String> = full.combos.iter().filter(|c| c.weight > 0.5 && c.freqs[0] < 0.9).take(2).map(|c| c.hand.clone()).collect();
+        assert_eq!(pick.len(), 2, "two hands that bet");
+        let mut f = vec![0f32; na]; f[0] = 1.0;
+        let (lg, _) = relock3(&back, &[ManualLock3 { history: vec![], cells: vec![], hands: pick.clone(), freqs: f }], &Progress3::default()).unwrap();
+        back.locked = Some(lg);
+        let some = back.view(true, &[], true).unwrap();
+        for c in &some.combos { if pick.contains(&c.hand) { assert!((c.freqs[0] - 1.0).abs() < 1e-6, "{} is locked to check", c.hand); } }
+        assert!(some.action_freqs[0] < 0.999, "the rest of the range still mixes");
         // nonsense is refused
-        assert!(relock3(&back, &[ManualLock3 { history: vec![], cells: vec![], freqs: vec![0.5; na + 1] }], &Progress3::default()).is_err());
+        assert!(relock3(&back, &[ManualLock3 { history: vec![], cells: vec![], hands: vec![], freqs: vec![0.5; na + 1] }], &Progress3::default()).is_err());
         assert!(relock3(&back, &[], &Progress3::default()).is_err());
     }
 }

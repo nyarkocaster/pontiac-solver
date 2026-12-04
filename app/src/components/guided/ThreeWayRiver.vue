@@ -161,6 +161,7 @@
                     <div class="seg mt-2" role="group" aria-label="Which hands the lock covers">
                       <button :class="lockScope === 'all' ? 'seg-on' : ''" @click="lockScope = 'all'">Every hand</button>
                       <button :class="lockScope === 'cell' ? 'seg-on' : ''" :disabled="selected === null" :title="selected === null ? 'Click a square in the chart first' : ''" @click="lockScope = 'cell'">Only {{ selected !== null ? cellName(selected) : "the square I click" }}</button>
+                      <button :class="lockScope === 'shown' ? 'seg-on' : ''" :disabled="!shownHands" :title="shownHands ? `The lock covers exactly these ${shownHands.size} hands, suit by suit` : 'Pick types of hand on the Range details tab, or click an action in the colour key, to choose a group of hands'" @click="lockScope = 'shown'">{{ shownHands ? `The ${shownHands.size} hands shown` : "The hands shown" }}</button>
                     </div>
                     <div class="mt-2 space-y-1">
                       <label v-for="(a, i) in node.actions" :key="i" class="flex items-center gap-2">
@@ -888,7 +889,7 @@ async function loadCard(id: number): Promise<CardRow> {
 const RANKS_HI = "AKQJT98765432";
 const cellName = (i: number) => { const r = Math.floor(i / 13), c = i % 13; return r === c ? RANKS_HI[r] + RANKS_HI[c] : c > r ? RANKS_HI[r] + RANKS_HI[c] + "s" : RANKS_HI[c] + RANKS_HI[r] + "o"; };
 const manualLocks = ref<api.ManualLock3[]>([]);
-const lockOpen = ref(false); const lockScope = ref<"all" | "cell">("all"); const lockPct = ref<number[]>([]);
+const lockOpen = ref(false); const lockScope = ref<"all" | "cell" | "shown">("all"); const lockPct = ref<number[]>([]);
 const lockStale = ref(false); const relocking = ref(false); const lockError = ref("");
 const lockTotal = computed(() => lockPct.value.reduce((a, v) => a + (Number(v) || 0), 0));
 const hadHabit = ref(false);
@@ -897,19 +898,26 @@ const lockedHere = computed(() => activeLocks.value.some((l) => l.history.join()
 function fillLock() {
   const v = node.value; if (!v || v.kind !== "player") return;
   if (lockScope.value === "cell" && selected.value === null) lockScope.value = "all";
-  const src = lockScope.value === "cell" && selected.value !== null && v.grid[selected.value].weight > 0 ? v.grid[selected.value].freqs : v.action_freqs;
+  if (lockScope.value === "shown" && !shownHands.value) lockScope.value = "all";
+  const group = lockScope.value === "shown" && shownHands.value ? v.combos.filter((c) => shownHands.value!.has(c.hand)) : null;
+  const groupW = group ? group.reduce((t, c) => t + c.weight, 0) : 0;
+  const src = group && groupW > 0 ? v.actions.map((_a, i) => group.reduce((t, c) => t + c.weight * (c.freqs[i] ?? 0), 0) / groupW)
+    : lockScope.value === "cell" && selected.value !== null && v.grid[selected.value].weight > 0 ? v.grid[selected.value].freqs : v.action_freqs;
   const out = src.map((f) => Math.round(f * 100));
   const off = 100 - out.reduce((a, x) => a + x, 0);
   if (out.length) out[out.indexOf(Math.max(...out))] += off;
   lockPct.value = out;
 }
-watch([() => node.value?.actions.join("|"), () => history.value.join(), selected, lockScope, lockOpen, which, summary], fillLock);
+onMounted(() => watch([() => node.value?.actions.join("|"), () => history.value.join(), selected, lockScope, lockOpen, which, summary, shownHands], fillLock));
 function addLock() {
   const v = node.value!; const cell = lockScope.value === "cell" ? selected.value : null;
+  const hands = lockScope.value === "shown" && shownHands.value ? [...shownHands.value].sort() : [];
   const what = lockPct.value.map((p, i) => (p > 0 ? `${actionText(v.actions[i]).toLowerCase()} ${p}%` : "")).filter(Boolean).join(", ");
   const where = line.value.length ? line.value.map((l) => (l.player < 0 ? l.label : `${players[l.player].name} ${l.label.toLowerCase()}`)).join(" › ") : "First decision";
-  manualLocks.value = [...manualLocks.value.filter((l) => !(l.history.join() === history.value.join() && l.cells.join() === (cell === null ? "" : String(cell)))),
-    { history: [...history.value], cells: cell === null ? [] : [cell], freqs: lockPct.value.map((p) => (Number(p) || 0) / 100), label: `${where}: ${players[v.player].name} with ${cell === null ? "every hand" : cellName(cell)}: ${what}` }];
+  const who = hands.length ? `${shownWhat.value.toLowerCase()} (${hands.length} hands)` : cell === null ? "every hand" : cellName(cell);
+  const key = (l: api.ManualLock3) => `${l.history.join()}|${l.cells.join()}|${(l.hands ?? []).join()}`;
+  const mine: api.ManualLock3 = { history: [...history.value], cells: cell === null ? [] : [cell], ...(hands.length ? { hands } : {}), freqs: lockPct.value.map((p) => (Number(p) || 0) / 100), label: `${where}: ${players[v.player].name} with ${who}: ${what}` };
+  manualLocks.value = [...manualLocks.value.filter((l) => key(l) !== key(mine)), mine];
   lockStale.value = true; saveState.value = "";
 }
 const activeLocks = computed(() => manualLocks.value.filter((l) => !l.off));
@@ -1108,6 +1116,21 @@ const shownLit = computed<boolean[] | null>(() => {
   const n = node.value; const a = soloAct.value; const t = typeLit.value;
   if (!n || a === null) return t;
   return n.grid.map((c, i) => (!t || t[i]) && c.weight > 0 && (c.freqs[a] ?? 0) >= 0.005);
+});
+/** The exact hands picked out on the chart: by type of hand, by the action shown alone, or both. Null when nothing is picked. */
+const shownHands = computed<Set<string> | null>(() => {
+  const n = node.value; const a = soloAct.value; const t = typeHands.value;
+  if (!n || n.kind !== "player" || (a === null && !t)) return null;
+  const out = new Set<string>();
+  for (const c of n.combos) { if (c.weight > 0.0005 && c.hand.length === 4 && (!t || t.has(c.hand)) && (a === null || (c.freqs[a] ?? 0) >= 0.005)) out.add(c.hand); }
+  return out.size ? out : null;
+});
+const shownWhat = computed(() => {
+  const types = Object.entries(typePick.value).filter(([, v]) => v === "show").map(([k]) => k); const hidden = Object.entries(typePick.value).filter(([, v]) => v === "hide").map(([k]) => k);
+  const parts: string[] = []; const n = node.value;
+  if (types.length) parts.push(types.join(", ")); else if (hidden.length) parts.push(`every hand except ${hidden.join(", ")}`);
+  if (soloAct.value !== null && n) parts.push(`${parts.length ? "that" : "Hands that"} ${actionText(n.actions[soloAct.value]).toLowerCase()}`);
+  const text = parts.join(" "); return text ? text[0].toUpperCase() + text.slice(1) : "The hands shown";
 });
 const soloNote = computed(() => {
   const n = node.value; const a = soloAct.value; if (!n || a === null) return "";

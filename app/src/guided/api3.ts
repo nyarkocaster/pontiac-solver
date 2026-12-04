@@ -74,10 +74,10 @@ export const mwRare = (threshold: number) => call<RareLine3[]>("mw_rare", { thre
 export const mwResolve = (which: "base" | "locked", history: number[], card: number) => call<Summary3>("mw_resolve", { which, history, card });
 
 /** A strategy fixed by hand at one decision; `cells` empty = every hand. */
-export interface ManualLock3 { history: number[]; cells: number[]; freqs: number[]; label?: string; /** kept in the list but left out of the next solve */ off?: boolean }
+export interface ManualLock3 { history: number[]; cells: number[]; /** exact hands ("AhKd"): a group that can split a chart square; used in place of `cells` when given */ hands?: string[]; freqs: number[]; label?: string; /** kept in the list but left out of the next solve */ off?: boolean }
 /** Solves again with hand-made locks, reusing the normal solve on screen. */
 export const mwRelock = (locks: ManualLock3[], habit = true, round?: { player: number; share: number }) =>
-  call<Summary3>("mw_relock", { habit, locks: locks.map((l) => ({ history: l.history, cells: l.cells, freqs: l.freqs })), ...(round ? { roundPlayer: round.player, roundShare: round.share } : {}) });
+  call<Summary3>("mw_relock", { habit, locks: locks.map((l) => ({ history: l.history, cells: l.cells, hands: l.hands ?? [], freqs: l.freqs })), ...(round ? { roundPlayer: round.player, roundShare: round.share } : {}) });
 /** Takes the normal solve on screen further, to a tighter accuracy or for more steps. */
 export const mwContinue = (accuracyPct: number, moreIters: number) => call<Summary3>("mw_continue", { accuracyPct, moreIters });
 /** Puts a tab's solve aside on disk to free its memory; it comes back by itself when read. */
