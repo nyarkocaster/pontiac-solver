@@ -673,10 +673,38 @@ fn solve_with(spec: &PreSpec, solved: &std::collections::HashMap<usize, [Vec<f64
             }
         }
     }
+    // the acting player's own reach of every decision, per hand, under the earlier average and under this solve
+    let own_reach = |sig: &[Vec<f64>]| -> Vec<Vec<f64>> {
+        let mut at: Vec<[Vec<f64>; 2]> = vec![[vec![], vec![]]; g.nodes.len()]; at[0] = [ones.clone(), ones.clone()];
+        let mut res: Vec<Vec<f64>> = vec![vec![]; g.nodes.len()];
+        for i in 0..g.nodes.len() {
+            if !matches!(g.nodes[i].kind, Kind::Decision) || at[i][0].is_empty() || sig.len() != g.nodes.len() || sig[i].is_empty() { continue; }
+            let n = &g.nodes[i]; let p = n.player; res[i] = at[i][p].clone();
+            for a in 0..n.actions.len() { let mut c = at[i].clone(); for h in 0..N { c[p][h] *= sig[i][a * N + h]; } at[n.children[a]] = c; }
+        }
+        res
+    };
+    let reach_new = own_reach(&own);
+    let reach_old = match blend { Some((old, _)) => own_reach(old), None => vec![] };
     for i in 0..g.nodes.len() {
         if !matches!(g.nodes[i].kind, Kind::Decision) { continue; }
         let new = own[i].clone();
-        sigmas[i] = match blend { Some((old, step)) if old.len() == g.nodes.len() && old[i].len() == new.len() => new.iter().zip(&old[i]).map(|(n, o)| o + step * (n - o)).collect(), _ => new };
+        sigmas[i] = match blend {
+            Some((old, step)) if old.len() == g.nodes.len() && old[i].len() == new.len() => {
+                // Each round's answer counts, for each hand, by how often that hand reached this decision
+                // through the player's own earlier choices in that round. A hand that did not get here in a
+                // round has no real answer for it (the solve leaves it spread evenly), and blending that in
+                // at full weight left strong hands part-folding at decisions deep in the tree.
+                let (ro, rn) = (&reach_old[i], &reach_new[i]); let na = new.len() / N;
+                let mut out = vec![0.0; new.len()];
+                for h in 0..N {
+                    let (wo, wn) = ((1.0 - step) * ro[h], step * rn[h]);
+                    let k = if wo + wn > 1e-9 { wn / (wo + wn) } else { step };
+                    for a in 0..na { let x = a * N + h; out[x] = old[i][x] + k * (new[x] - old[i][x]); }
+                }
+                out
+            }
+            _ => new };
     }
     // what each action is worth to each hand under the strategies being reported
     let mut action_values: Vec<Vec<Vec<f64>>> = vec![vec![]; g.nodes.len()];
