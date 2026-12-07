@@ -819,6 +819,8 @@ fn main() {
                 let settle: Option<f64> = if args.iter().any(|a| a == "--until-settled") { Some(num("--until-settled").ok().flatten().unwrap_or(1.0)) } else { None };
                 // --start-from <file.resume>: begin from the strategy another run had reached, instead of the quick estimate
                 let start_from = flag("--start-from");
+                // --seed-rounds <n>: with --start-from, count the starting strategy as n rounds (default 1), so the first rounds move it less
+                let seed_rounds: usize = num("--seed-rounds")?.map(|x| (x as usize).clamp(1, 40)).unwrap_or(1);
                 let thin_seed: Vec<(usize, [Vec<f64>; 2])> = match &start_from {
                     Some(path) => std::fs::read_to_string(path).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).and_then(|v| serde_json::from_value(v["checkpoint"]["solved"].clone()).ok()).unwrap_or_default(),
                     None => vec![] };
@@ -983,6 +985,7 @@ fn main() {
                 if valuing == "kinds" { settings["valuing"] = json!({"kinds": true, "lean": lean}); }
                 if rule != pushfold::preflop::StepRule::Fixed(0.35) { settings["rounds"] = json!(rule); }
                 if let Some(p) = &start_from { settings["start_from"] = json!(p); }
+                if seed_rounds != 1 { settings["seed_rounds"] = json!(seed_rounds); }
                 if floor > 0.0 { settings["floor"] = json!(floor); }
                 if floor_share > 0.0 { settings["floor_share"] = json!(floor_share); }
                 if chips != 10.0 { settings["chips"] = json!(chips); }
@@ -1010,7 +1013,7 @@ fn main() {
                 let mut keep = |c: &pushfold::preflop::Checkpoint| {
                     if let Some(p) = &cp_path { let tmp = format!("{p}.part"); if std::fs::write(&tmp, json!({"settings": settings, "checkpoint": c}).to_string()).is_ok() { let _ = std::fs::rename(&tmp, p); } }
                 };
-                let opts = pushfold::preflop::AccurateOpts { step: rule, settled_points: settle, min_rounds: num("--min-rounds")?.map(|x| (x as usize).clamp(4, 40)).unwrap_or(8), start: start_sigmas, floor, floor_share, pin: if pin_totals { Some(pins.clone()) } else { None }, always: always.iter().filter(|x| x.as_str() != "all").cloned().collect(), always_all: always.iter().any(|x| x == "all"), smooth_thin: args.iter().any(|a| a == "--smooth-thin"), thin_seed, relative_floor, soft_choice };
+                let opts = pushfold::preflop::AccurateOpts { step: rule, settled_points: settle, min_rounds: num("--min-rounds")?.map(|x| (x as usize).clamp(4, 40)).unwrap_or(8), start: start_sigmas, seed_rounds: seed_rounds, floor, floor_share, pin: if pin_totals { Some(pins.clone()) } else { None }, always: always.iter().filter(|x| x.as_str() != "all").cloned().collect(), always_all: always.iter().any(|x| x == "all"), smooth_thin: args.iter().any(|a| a == "--smooth-thin"), thin_seed, relative_floor, soft_choice };
                 pushfold::preflop::solve_accurate_opts(&spec, passes, min_freq, &mut eval, &mut report, start, &mut keep, &opts)?
             } else { pushfold::preflop::solve(&spec)? };
             let mut v = serde_json::to_value(&r).map_err(|e| e.to_string())?;

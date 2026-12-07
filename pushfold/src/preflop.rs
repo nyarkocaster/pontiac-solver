@@ -390,6 +390,10 @@ pub struct AccurateOpts {
     pub min_rounds: usize,
     /// start from another run's strategy (its `sigmas`), which then counts as one round already done
     pub start: Option<Vec<Vec<f64>>>,
+    /// how many rounds the starting strategy counts as when the rounds are averaged (1 unless set).
+    /// A larger number makes the first rounds move the strategy less, which suits a start that is
+    /// already close to the answer (the same chart with a small change to the game).
+    pub seed_rounds: usize,
     /// the flop solves gave every hand at least this much presence (see `line_floor`), so the
     /// check that the two players' values add to the pot must weight by the same ranges
     pub floor: f64,
@@ -415,7 +419,7 @@ pub struct AccurateOpts {
     pub thin_seed: Vec<(usize, [Vec<f64>; 2])>,
     pub pin: Option<std::rc::Rc<std::cell::RefCell<std::collections::HashMap<String, [f64; 2]>>>>,
 }
-impl Default for AccurateOpts { fn default() -> Self { AccurateOpts { step: StepRule::Fixed(0.35), settled_points: None, min_rounds: 6, start: None, floor: 0.0, floor_share: 0.0, pin: None, always: vec![], always_all: false, smooth_thin: false, thin_seed: vec![], relative_floor: false, soft_choice: 0.0 } } }
+impl Default for AccurateOpts { fn default() -> Self { AccurateOpts { step: StepRule::Fixed(0.35), settled_points: None, min_rounds: 6, start: None, seed_rounds: 1, floor: 0.0, floor_share: 0.0, pin: None, always: vec![], always_all: false, smooth_thin: false, thin_seed: vec![], relative_floor: false, soft_choice: 0.0 } } }
 
 /// Have the button's totals stopped moving? True when, over the last three rounds (four readings),
 /// no total's highest and lowest reading differ by `points` or more.
@@ -475,7 +479,7 @@ pub fn solve_accurate_opts(spec: &PreSpec, passes: usize, min_freq: f64, eval: &
     let mut first = 1;
     let mut resumed: Option<Preflop> = None;
     // a starting strategy counts as one round already behind us when the rounds are averaged
-    let offset = if opts.start.is_some() { 1 } else { 0 };
+    let offset = if opts.start.is_some() { opts.seed_rounds.max(1) } else { 0 };
     if let Some(c) = resume {
         solved = c.solved.into_iter().collect(); thin_rounds = c.thin_rounds.into_iter().collect(); history = c.history; first = c.rounds_done + 1;
         let mut o = solve_with(spec, &solved, Some((&c.prev, opts.step.step(c.rounds_done + offset))), opts.soft_choice)?;
@@ -829,7 +833,7 @@ mod tests {
             for x in 0..N { if l.reach[1][x] < 0.005 { continue; } let (mut w, mut s) = (0.0, 0.0); for b in 0..N { if l.reach[0][b] < 0.005 { continue; } let k = cp[x * N + b] * l.reach[0][b]; w += k; s += k * (1.0 - share(b, x)); } if w > 0.0 { v[1][x] = s / w * l.pot_bb; } }
             Ok((v, 1, 0.0))
         };
-        let opts = AccurateOpts { step: StepRule::Rising, settled_points: Some(1.0), min_rounds: 4, start: None, ..Default::default() };
+        let opts = AccurateOpts { step: StepRule::Rising, settled_points: Some(1.0), min_rounds: 4, start: None, seed_rounds: 1, ..Default::default() };
         // an unbroken run stops by itself, well short of the 12 rounds allowed
         let mut cps: Vec<Checkpoint> = vec![];
         let whole = solve_accurate_opts(&spec, 12, 0.02, &mut eval, &mut |_, _| {}, None, &mut |c: &Checkpoint| cps.push(c.clone()), &opts).unwrap();
@@ -842,7 +846,7 @@ mod tests {
         assert_eq!(again.accurate.as_ref().unwrap().len(), hist.len());
         for (a, b) in again.nodes[0].freqs.iter().zip(&whole.nodes[0].freqs) { assert!((a - b).abs() < 1e-9, "{a} vs {b}"); }
         // started from the finished run's strategy, the first round barely moves it
-        let warm = AccurateOpts { step: StepRule::Rising, settled_points: None, min_rounds: 4, start: Some(whole.sigmas.clone()), ..Default::default() };
+        let warm = AccurateOpts { step: StepRule::Rising, settled_points: None, min_rounds: 4, start: Some(whole.sigmas.clone()), seed_rounds: 1, ..Default::default() };
         let mut first: Option<PassInfo> = None;
         solve_accurate_opts(&spec, 1, 0.02, &mut eval, &mut |i: &PassInfo, _| first = Some(i.clone()), None, &mut |_| {}, &warm).unwrap();
         let first = first.unwrap();
