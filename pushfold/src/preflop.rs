@@ -97,6 +97,9 @@ pub struct Preflop {
     /// what the button, then the big blind, would gain per hand by replying perfectly to the other's
     /// reported strategy, in big blinds, with this result's own flop values (absent in older files)
     #[serde(default, skip_serializing_if = "Vec::is_empty")] pub best_reply_gain_bb: Vec<f64>,
+    /// what the reported strategy gives up against this result's own values, per hand dealt, summed over
+    /// every decision (the pass-mark figure; the same number `preflop --check` prints). Absent in older files.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub own_cost_all_bb: Option<f64>,
     pub iterations: usize,
     pub nodes: Vec<PreNode>,
     /// every way the hand reaches a flop, with both ranges, ready for the postflop solver
@@ -745,9 +748,19 @@ fn solve_with(spec: &PreSpec, solved: &std::collections::HashMap<usize, [Vec<f64
         }
     }
     lines.sort_by(|a, b| b.freq.partial_cmp(&a.freq).unwrap());
+    let own_cost: f64 = nodes.iter().filter(|n| !n.values.is_empty()).map(|n| {
+        let (mut num, mut den) = (0.0, 0.0);
+        for h in 0..N {
+            let w = combos(h) * n.range[h]; if w <= 0.0 { continue; }
+            let best = n.values.iter().map(|v| v[h]).fold(f64::NEG_INFINITY, f64::max);
+            let got: f64 = n.values.iter().zip(&n.strategy).map(|(v, s)| v[h] * s[h]).sum();
+            num += w * (best - got); den += w;
+        }
+        if den > 0.0 { n.reach * num / den } else { 0.0 }
+    }).sum();
     Ok(Preflop {
         stack_bb: spec.stack, small_blind: spec.small_blind, ante: spec.ante, ev_button_bb: r(ev[0], 4), ev_big_blind_bb: r(ev[1], 4),
-        max_gain_bb: r((best[0] - ev[0]).max(best[1] - ev[1]), 4), best_reply_gain_bb: reply_gain.iter().map(|&x| r(x, 4)).collect(), iterations: iters, nodes, lines, model,
+        max_gain_bb: r((best[0] - ev[0]).max(best[1] - ev[1]), 4), best_reply_gain_bb: reply_gain.iter().map(|&x| r(x, 4)).collect(), own_cost_all_bb: Some(r(own_cost, 5)), iterations: iters, nodes, lines, model,
         model_note: "All-in pots are exact. Pots that see a flop are estimated, not solved: each hand gets its all-in share of the pot, shifted toward the button, the last raiser and hands that play well after the flop. Solve the lines that matter in the postflop solver.".into(),
         classes: (0..N).map(class_name).collect(), accurate: None, sigmas,
     })
