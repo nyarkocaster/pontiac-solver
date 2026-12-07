@@ -55,11 +55,10 @@
         <summary class="cursor-pointer"><b>Solved chart, {{ res.chart.stack_bb }} bb heads-up.</b> <span class="text-muted">What it is and how to read it</span></summary>
         <div class="mt-2">
         <b>Solved chart, {{ res.chart.stack_bb }} bb heads-up{{ res.ante ? `, ${res.ante} bb ante each` : "" }}.</b>
-        Every line that reaches a flop was solved on {{ res.chart.flops_per_line }} flops, the answers fed back into the choices before the flop, and the whole thing repeated
-        until the button's totals stopped moving ({{ res.chart.rounds }} rounds). A perfect reply could take about {{ res.chart.own_cost_bb.toFixed(3) }} bb a hand from it.
+        {{ chartFacts }}
         <span class="block mt-1">{{ res.chart.sizes }}</span>
-        <span class="block mt-1 text-muted">How to read it: the overall percentages and which hands clearly prefer an action are solid. Many hands are worth almost the same limping or raising, and
-          for those the exact split is a tie-break from a {{ res.chart.flops_per_line }}-flop sample, not a rule to memorise.</span>
+        <span class="block mt-1 text-muted">How to read it: the overall percentages and which hands clearly prefer an action are solid. Many hands are worth almost the same two ways, and
+          for those the exact split is a tie-break from a {{ res.chart.flops_per_line }}-flop sample, not a rule to memorise. “Close calls as either” under the chart shows which hands those are.</span>
         <details class="mt-1"><summary class="cursor-pointer font-bold">How it settled, round by round</summary>
           <table class="mt-1 text-xs tabular-nums"><tbody>
             <tr v-for="p in res.accurate ?? []" :key="p.pass"><td class="pr-3 py-0.5 align-top">Round {{ p.pass }}</td><td>{{ p.root_actions.map((a, i) => `${a.toLowerCase()} ${pc(p.root_freqs[i])}`).join(", ") }}</td></tr>
@@ -69,11 +68,10 @@
       </details>
       <div v-else-if="res.chart" class="rounded-xl border border-felt bg-felt-light p-3 text-sm">
         <b>Solved chart, {{ res.chart.stack_bb }} bb heads-up{{ res.ante ? `, ${res.ante} bb ante each` : "" }}.</b>
-        Every line that reaches a flop was solved on {{ res.chart.flops_per_line }} flops, the answers fed back into the choices before the flop, and the whole thing repeated
-        until the button's totals stopped moving ({{ res.chart.rounds }} rounds). A perfect reply could take about {{ res.chart.own_cost_bb.toFixed(3) }} bb a hand from it.
+        {{ chartFacts }}
         <span class="block mt-1">{{ res.chart.sizes }}</span>
-        <span class="block mt-1 text-muted">How to read it: the overall percentages and which hands clearly prefer an action are solid. Many hands are worth almost the same limping or raising, and
-          for those the exact split is a tie-break from a {{ res.chart.flops_per_line }}-flop sample, not a rule to memorise.</span>
+        <span class="block mt-1 text-muted">How to read it: the overall percentages and which hands clearly prefer an action are solid. Many hands are worth almost the same two ways, and
+          for those the exact split is a tie-break from a {{ res.chart.flops_per_line }}-flop sample, not a rule to memorise. “Close calls as either” under the chart shows which hands those are.</span>
         <details class="mt-1"><summary class="cursor-pointer font-bold">How it settled, round by round</summary>
           <table class="mt-1 text-xs tabular-nums"><tbody>
             <tr v-for="p in res.accurate ?? []" :key="p.pass"><td class="pr-3 py-0.5 align-top">Round {{ p.pass }}</td><td>{{ p.root_actions.map((a, i) => `${a.toLowerCase()} ${pc(p.root_freqs[i])}`).join(", ") }}</td></tr>
@@ -106,14 +104,15 @@
             <template v-for="(t, k) in trail" :key="k"><span class="text-muted">›</span><button class="crumb" :class="k === trail.length - 1 ? 'crumb-on' : ''" @click="trail = trail.slice(0, k + 1)">{{ t.label }}</button></template>
           </div>
           <h2 class="font-display font-extrabold text-xl mt-3">{{ node.situation }}</h2>
-          <p class="text-sm text-muted">Happens in {{ pc(node.reach) }} of hands. Click an action to follow it{{ embedded ? "; one that sees a flop takes both ranges on to the flop" : "" }}.</p>
+          <p v-if="unreached" class="mt-1 rounded-lg border border-mine bg-mine-light px-2.5 py-1.5 text-sm" role="note"><b>Never reached.</b> The play that leads here is used {{ node.reach > 0 ? "in under 1 hand in 2,000" : "in no hands" }}, so the solve had nothing to settle these replies with. They are shown for completeness; do not study them.</p>
+          <p v-else class="text-sm text-muted">Happens in {{ pc(node.reach) }} of hands. Click an action to follow it{{ embedded ? "; one that sees a flop takes both ranges on to the flop" : "" }}.</p>
           <div class="mt-3 space-y-1.5">
             <component :is="node.next[a] >= 0 || toFlop(a) ? 'button' : 'div'" v-for="(act, a) in node.actions" :key="a" class="action-row" :class="node.next[a] >= 0 || toFlop(a) ? 'action-go' : ''" @click="go(a)">
               <span class="w-3.5 h-3.5 rounded-sm shrink-0" :style="{ background: colors[a] }"></span>
               <span class="w-36 font-bold text-left">{{ act }}{{ act === "All-in" ? ` (${node.amounts_bb[a]} bb)` : "" }}</span>
               <span class="flex-1 h-2.5 bg-paper rounded-full overflow-hidden"><span class="block h-full rounded-full" :style="{ width: node.freqs[a] * 100 + '%', background: colors[a] }"></span></span>
               <span class="w-12 text-right tabular-nums font-bold">{{ pc(node.freqs[a]) }}</span>
-              <span class="w-24 text-right text-xs text-muted">{{ node.next[a] >= 0 ? "other player acts ›" : toFlop(a) ? "pick the flop ›" : ends(act) }}</span>
+              <span class="w-24 text-right text-xs text-muted">{{ notUsed(a) ? "not used" : node.next[a] >= 0 ? "other player acts ›" : toFlop(a) ? "pick the flop ›" : ends(act) }}</span>
             </component>
           </div>
           <ul class="mt-3 space-y-1 text-sm">
@@ -151,11 +150,15 @@
           </div>
           <div class="grid gap-[2px] mt-2 mx-auto select-none" style="grid-template-columns: repeat(13, minmax(0, 1fr)); max-width: max(300px, calc(100vh - 14.5rem))">
             <div v-for="(name, i) in res.classes" :key="i" class="relative aspect-square rounded-[3px] overflow-hidden bg-paper" :title="tip(i)">
-              <div v-if="node.range[i] > 0.005" class="absolute inset-x-0 bottom-0 flex" :style="{ height: Math.max(6, node.range[i] * 100) + '%' }">
-                <div v-for="(_act, a) in node.actions" :key="a" :style="{ width: node.strategy[a][i] * 100 + '%', background: colors[a] }"></div>
+              <div v-if="node.range[i] > 0.005" class="absolute inset-x-0 bottom-0 flex" :class="unreached ? 'opacity-40' : ''" :style="{ height: Math.max(6, node.range[i] * 100) + '%' }">
+                <div v-for="(_act, a) in node.actions" :key="a" :style="{ width: share(a, i) * 100 + '%', background: colors[a] }"></div>
               </div>
               <div class="absolute inset-0 flex items-center justify-center text-[10px] font-bold font-display" :class="node.range[i] > 0.5 ? 'text-[#1B1417]' : node.range[i] > 0.005 ? 'text-ink' : 'text-muted opacity-60'" :style="node.range[i] > 0.5 ? 'text-shadow: 0 0 2px #fff, 0 0 2px #fff' : ''">{{ name }}</div>
             </div>
+          </div>
+          <div v-if="closeCount.of" class="mt-1.5 flex flex-wrap items-center gap-2 text-xs">
+            <button class="crumb" :class="either ? 'crumb-on' : ''" :aria-pressed="either" title="A hand whose two best actions are worth within 0.02 big blinds of each other is shown split evenly between them, in place of the solver's exact mix" @click="either = !either">Close calls as “either”</button>
+            <span class="text-muted">{{ closeCount.n }} of {{ closeCount.of }} hands here are close calls: their two best actions are within 0.02 bb.{{ either ? " Those squares are split evenly between the actions that are as good as each other." : "" }}</span>
           </div>
           <p class="hint mt-1.5">Split colours mean the hand mixes. The fill height shows how much of the hand is still in the range at this point.</p>
         </section>
@@ -211,6 +214,19 @@ const colors = computed(() => {
   const fixed: Record<string, string> = { Fold: p.fold, Check: p.passive, Call: p.passive, Limp: p.limp, "All-in": colourSafe.value ? p.bets[3] : "#B4232F" };
   return node.value.actions.map((a) => fixed[a] ?? (colourSafe.value ? [p.bets[0], p.bets[1]] : ["#F2A65A", "#E8743B"])[k++ % 2]);
 });
+// a decision the strategy all but never gets to: its replies were not settled by the solve
+const NEVER = 0.0005;
+const unreached = computed(() => !!res.value?.chart && node.value.reach < NEVER);
+const notUsed = (a: number) => !!res.value?.chart && !unreached.value && node.value.freqs[a] * node.value.reach < NEVER && node.value.freqs[a] < 0.002;
+// close calls: the actions of a hand that are worth within 0.02 bb of its best one (two or more of them)
+const CLOSE = 0.02; const either = ref(false);
+const closeActs = computed(() => { const n = node.value; const v = n.values; return n.range.map((w, i) => { if (!v || w <= 0.005) return null; const best = Math.max(...v.map((x) => x[i])); const ok = v.map((x, a) => (best - x[i] < CLOSE ? a : -1)).filter((a) => a >= 0); return ok.length > 1 ? ok : null; }); });
+const closeCount = computed(() => ({ n: closeActs.value.filter(Boolean).length, of: node.value.values ? node.value.range.filter((w) => w > 0.005).length : 0 }));
+const share = (a: number, i: number) => { const c = either.value ? closeActs.value[i] : null; return c ? (c.includes(a) ? 1 / c.length : 0) : node.value.strategy[a][i]; };
+const chartFacts = computed(() => { const c = res.value?.chart; if (!c) return ""; const r = res.value!;
+  const start = c.start_bb !== undefined && r.ante ? ` Each player starts the hand with ${c.start_bb} bb and antes ${r.ante}.` : "";
+  const reply = c.best_reply_bb?.length === 2 ? ` A best reply on the solved flops gains about ${c.best_reply_bb[0].toFixed(3)} bb a hand against the button's play and ${c.best_reply_bb[1].toFixed(3)} against the big blind's.` : "";
+  return `Every line that reaches a flop was solved on ${c.flops_per_line} flops, the answers fed back into the choices before the flop, and the whole thing repeated for ${c.rounds} rounds. By its own values the strategy gives up about ${c.own_cost_bb.toFixed(3)} bb a hand, counted over every decision of both players${c.pass_mark_bb ? ` (the run had to stay under ${c.pass_mark_bb} for three rounds in a row)` : ""}.${reply}${start}`; });
 const pc = (v: number) => (v > 0 && v < 0.005 ? "<1%" : Math.round(v * 100) + "%");
 const signed = (v: number) => (v >= 0 ? "+" : "−") + Math.abs(v).toFixed(2);
 const ends = (a: string) => (a === "Fold" ? "hand over" : a === "Check" || node.value.amounts_bb[node.value.actions.indexOf(a)] < stack.value - ante.value - 1e-6 ? "to the flop" : "cards on their backs");
@@ -226,7 +242,8 @@ function go(a: number) {
 }
 const tip = (i: number) => {
   const n = node.value; if (n.range[i] <= 0.005) return `${res.value!.classes[i]}: not in range here`;
-  return `${res.value!.classes[i]}: ` + n.actions.map((a, k) => (n.strategy[k][i] >= 0.005 ? `${a.toLowerCase()} ${Math.round(n.strategy[k][i] * 100)}%` : "")).filter(Boolean).join(", ");
+  const c = closeActs.value[i];
+  return `${res.value!.classes[i]}: ` + n.actions.map((a, k) => (n.strategy[k][i] >= 0.005 ? `${a.toLowerCase()} ${Math.round(n.strategy[k][i] * 100)}%` : "")).filter(Boolean).join(", ") + (c ? `. Close call: ${c.map((k) => n.actions[k].toLowerCase()).join(" and ")} are within ${CLOSE} bb, either is fine` : "");
 };
 const notes = computed(() => {
   const n = node.value; const out: string[] = [];

@@ -125,10 +125,10 @@ export const pushfold3Solve = (spot: Spot3P) => call<PushFold3>("pushfold3_solve
 export const icmValues = (stacks: number[], payouts: number[]) => call<number[]>("icm_values", { stacks, payouts });
 
 // heads-up preflop with limps and raises
-export interface PreNode { id: number; path: string; player: string; situation: string; actions: string[]; amounts_bb: number[]; freqs: number[]; reach: number; strategy: number[][]; range: number[]; next: number[] }
+export interface PreNode { id: number; path: string; player: string; situation: string; actions: string[]; amounts_bb: number[]; freqs: number[]; reach: number; strategy: number[][]; range: number[]; next: number[]; /** each action's worth in big blinds for each of the 169 hands (charts and solved runs) */ values?: number[][] }
 export interface FlopLine { path: string; freq: number; pot_bb: number; behind_bb: number; button_range: string; big_blind_range: string; button_share: number; solved?: boolean }
 export interface PassInfo { pass: number; root_actions: string[]; root_freqs: number[]; lines: { path: string; freq: number; share_before: number; share_solved: number; flops: number; worst_accuracy_pct: number }[] }
 export interface Preflop { stack_bb: number; ev_button_bb: number; ev_big_blind_bb: number; max_gain_bb: number; iterations: number; nodes: PreNode[]; lines: FlopLine[]; model_note: string; classes: string[]; accurate?: PassInfo[];
   /** set on a chart shipped with the app: a settled run of the flop-solving mode that passed its checks */
-  chart?: { stack_bb: number; flops_per_line: number; rounds: number; own_cost_bb: number; solved: string; sizes: string }; ante?: number }
+  chart?: { stack_bb: number; flops_per_line: number; rounds: number; own_cost_bb: number; solved: string; sizes: string; /** the cost the run had to stay under */ pass_mark_bb?: number; /** what a best reply gains against the button and against the big blind */ best_reply_bb?: number[]; /** each player's chips at the start of the hand, ante included */ start_bb?: number }; ante?: number }
 export const preflopSolve = (spec: { stack: number; open_sizes: number[]; limp: boolean; reraise: number; ante: number; small_blind: number }) => call<Preflop>("preflop_solve", { spec });
