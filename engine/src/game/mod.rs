@@ -113,6 +113,9 @@ pub struct PostFlopGame {
     action_history: Vec<usize>,
     node_history: Vec<usize>,
     is_normalized_weight_cached: bool,
+    /// while a solve is running: read each decision's strategy from its regrets (what the next step
+    /// would play) in place of the average so far. Never saved; see `read_step_strategy`.
+    step_strategy: bool,
     turn: Card,
     river: Card,
     turn_swapped_suit: Option<(u8, u8)>,

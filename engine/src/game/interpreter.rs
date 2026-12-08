@@ -830,7 +830,24 @@ impl PostFlopGame {
         let num_actions = node.num_actions();
         let num_hands = self.num_private_hands(player);
 
-        let mut ret = if self.is_compression_enabled {
+        let mut ret = if self.step_strategy && self.state != State::Solved {
+            // regret matching, as the solver does it: positive regrets in proportion, an even
+            // split where a hand has none
+            let mut r: Vec<f32> = if self.is_compression_enabled {
+                node.regrets_compressed().iter().map(|&x| x.max(0) as f32).collect()
+            } else {
+                node.regrets().iter().map(|&x| x.max(0.0)).collect()
+            };
+            let even = 1.0 / num_actions as f32;
+            for h in 0..num_hands {
+                let sum: f32 = (0..num_actions).map(|a| r[a * num_hands + h]).sum();
+                for a in 0..num_actions {
+                    let x = &mut r[a * num_hands + h];
+                    *x = if sum > 0.0 { *x / sum } else { even };
+                }
+            }
+            r
+        } else if self.is_compression_enabled {
             normalized_strategy_compressed(node.strategy_compressed(), num_actions)
         } else {
             normalized_strategy(node.strategy(), num_actions)
@@ -847,6 +864,15 @@ impl PostFlopGame {
         });
 
         ret
+    }
+
+    /// While a solve is running, chooses which strategy `strategy` and `play` read at a decision:
+    /// `true` for the one the next step would play (regret matching on the regrets so far),
+    /// `false` (the default) for the average of the steps so far. It changes nothing the solver
+    /// uses and has no effect once the solve is finished. The game is put back at its start.
+    pub fn read_step_strategy(&mut self, on: bool) {
+        self.step_strategy = on;
+        self.back_to_root();
     }
 
     /// Returns the total bet amount of each player (OOP, IP).

@@ -18,7 +18,7 @@ from ._binary import binary
 
 __version__ = "0.15.0"
 __all__ = ["solve", "sweep", "sweep_flops", "query", "pack", "info", "estimate", "pushfold", "pushfold3", "preflop", "icm", "version", "SolverError", "binary",
-           "example", "examples", "guide", "selftest"]
+           "example", "examples", "guide", "selftest", "read_turn_export", "label_turns", "TurnExport"]
 
 
 class SolverError(RuntimeError):
@@ -52,16 +52,25 @@ def _spot_file(spot):
     return f.name, True
 
 
-def solve(spot, save=None, timeout=None, progress=False, library=None):
+def solve(spot, save=None, timeout=None, progress=False, library=None, export_turns=None, export_steps=None):
     """Solves a spot. `save`: file to keep the full solve in, for `query`.
     `library`: also write a library file (two-player flop spots): the flop strategy and values
     only, a few tens of kilobytes; `query` on it solves a turn again when a path asks for one.
     `timeout`: hard limit in seconds for the whole call (the spot's own `max_seconds`
     is the normal way to bound a solve; it keeps the result reached so far).
-    `progress`: show the solver's progress lines."""
+    `progress`: show the solver's progress lines.
+    `export_turns`: a folder for turn-start training examples (two-player flop spots; see
+    docs/TURN_EXPORT.md and `read_turn_export`). `export_steps`: True for steps 3, 10 and 30,
+    or a list of step numbers, to also write the ranges at those steps of the solve."""
     path, temp = _spot_file(spot)
     try:
         args = ["solve", path]
+        if export_turns:
+            args += ["--export-turns", str(export_turns)]
+            if export_steps is True:
+                args += ["--export-steps"]
+            elif export_steps:
+                args += ["--export-steps", ",".join(str(int(x)) for x in export_steps)]
         if save:
             args += ["--save", str(save)]
         if library:
@@ -199,6 +208,117 @@ def icm(stacks, payouts):
     """Prize-money value of tournament stacks (Independent Chip Model). Returns `prize_value`,
     `chip_share` and `prize_share`, one entry per stack."""
     return _run(["icm", "--stacks", ",".join(str(x) for x in stacks), "--payouts", ",".join(str(x) for x in payouts)])
+
+
+class TurnExport:
+    """A folder written by ``pontiac solve --export-turns``: turn-start training examples.
+
+    ``header``   the index without its records: the spot, the solve, the conventions in words
+    ``records``  one dict per record (board, path, pot_bb, behind_bb, first_to_act, line_reach,
+                 kind, step, has_values, and ``label`` once ``label-turns`` has solved it)
+    ``weights``  numpy array, shape (records, 2, 1326): each player's range arriving at the record,
+                 player 0 the one out of position
+    ``values``   same shape: each hand's value in big blinds, NaN where there is none
+    ``hands``    the 1,326 hand names in the files' fixed order, e.g. "3c2c"
+    """
+
+    def __init__(self, folder, writable=False):
+        import numpy as np
+
+        folder = Path(folder)
+        index = json.loads((folder / "index.json").read_text())
+        if index.get("format") != "pontiac-turn-export-1":
+            raise SolverError(f"{folder} is not a pontiac turn export")
+        self.folder = folder
+        self.records = index.pop("records")
+        self.header = index
+        labels = {}
+        log = folder / "labels.jsonl"
+        if log.exists():
+            for line in log.read_text().splitlines():
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    continue
+                labels[row.get("n")] = row
+        for r in self.records:
+            lab = labels.get(r["n"])
+            if lab is not None:
+                r["label"] = lab
+                if "error" not in lab:
+                    r["has_values"] = True
+        n = len(self.records)
+        data = np.memmap(folder / "turns.bin", dtype="<f4", mode="r+" if writable else "r", shape=(n, 4, 1326))
+        self.weights = data[:, 0:2, :]
+        self.values = data[:, 2:4, :]
+        ranks, suits = "23456789TJQKA", "cdhs"
+        card = lambda c: ranks[c // 4] + suits[c % 4]
+        self.hands = [card(hi) + card(lo) for lo in range(52) for hi in range(lo + 1, 52)]
+
+    def __len__(self):
+        return len(self.records)
+
+    def facing(self, n):
+        """For record ``n``: how much of the other player's range each hand can face (the other
+        player's hands that share no card with it), shape (2, 1326), and the two ranges' joint
+        mass. A range-weighted average must weight a hand by ``weights * facing``."""
+        import numpy as np
+
+        w = np.asarray(self.weights[n], dtype=np.float64)
+        lo, hi = self._cards()
+        out = np.zeros((2, 1326))
+        for p in (0, 1):
+            o = w[1 - p]
+            per_card = np.bincount(lo, o, 52) + np.bincount(hi, o, 52)
+            out[p] = o.sum() - per_card[lo] - per_card[hi] + o
+        return out, float((w[0] * out[0]).sum())
+
+    def range_values(self, n):
+        """The two players' range-weighted values at record ``n`` in big blinds (NaN if not labelled).
+        With no rake they add up to the record's ``pot_bb``."""
+        import numpy as np
+
+        w = np.asarray(self.weights[n], dtype=np.float64)
+        v = np.asarray(self.values[n], dtype=np.float64)
+        f, mass = self.facing(n)
+        if not mass > 0:
+            return [float("nan")] * 2
+        return [float(np.nansum(w[p] * f[p] * v[p]) / mass) if np.isfinite(v[p]).any() else float("nan") for p in (0, 1)]
+
+    def _cards(self):
+        import numpy as np
+
+        if not hasattr(self, "_lo"):
+            pairs = [(lo, hi) for lo in range(52) for hi in range(lo + 1, 52)]
+            self._lo = np.array([a for a, _ in pairs]); self._hi = np.array([b for _, b in pairs])
+        return self._lo, self._hi
+
+    def __repr__(self):
+        return f"TurnExport({str(self.folder)!r}, {len(self)} records, {self.header.get('records_by_kind')})"
+
+
+def read_turn_export(folder):
+    """Opens a turn export. See docs/TURN_EXPORT.md.
+
+        ex = pontiac.read_turn_export("ex20")
+        r = ex.records[0]; w = ex.weights[0]; v = ex.values[0]     # (2, 1326) each
+    """
+    return TurnExport(folder)
+
+
+def label_turns(folder, kinds=None, jobs=None, accuracy=0.3, limit=None, timeout=None, progress=False):
+    """Solves the records of a turn export that have no values, as turn starts, and writes the values in.
+
+    One single-threaded solve per core, ``jobs`` at a time (default: every core). Safe to stop
+    and start again. Returns the run's summary."""
+    args = ["label-turns", str(folder), "--accuracy", str(accuracy)]
+    if kinds:
+        args += ["--kinds", kinds if isinstance(kinds, str) else ",".join(kinds)]
+    if jobs:
+        args += ["--jobs", str(jobs)]
+    if limit:
+        args += ["--limit", str(limit)]
+    return _run(args, timeout=timeout, progress=progress)
 
 
 def version():

@@ -1,0 +1,85 @@
+# Turn export: training examples from a flop solve
+
+Experimental, on the `neural-pilot` branch. It writes what a heads-up **turn value network** would be trained on: turn-start situations with both players' ranges and each hand's value. Nothing here changes a solve's result or the app.
+
+## Two commands
+
+```
+pontiac solve spot.json -o out.json --export-turns FOLDER [--export-steps 3,10,30]
+pontiac label-turns FOLDER [--kinds step] [--jobs N] [--accuracy 0.3] [--limit N] [--max-steps 2000]
+```
+
+**`--export-turns`** is for two-player spots that start on the flop, solved normally: no node locks or habits, no prize money, no rake. Every turn and river card is always dealt in a two-player solve. The folder must be empty.
+
+For every way the flop betting can end with a turn card to come and chips behind, and for every turn card, it writes one record:
+
+- after the solve, with `kind` `finished`: both ranges and every hand's value;
+- with `--export-steps`, at each step named (3, 10 and 30 when no list is given), two records **without values**: `kind` `step`, the ranges from that step's own strategy (regret matching on the regrets so far, what a network-assisted solve would send the network), and `kind` `step_average`, the ranges from the average strategy up to that step.
+
+Lines that end all-in on the flop have nothing left to decide and are left out. So are records that play never reaches: a line no hand takes, or a card that leaves a player without a hand.
+
+**`label-turns`** solves each record that has no values as a turn start, from the record's own ranges hand by hand, and writes the values into the same file.
+
+- Fixed menu: turn and river bets of 33% and 75% of the pot, raises 2.5x, all-in under the usual thresholds, a minimum bet of one big blind, every river card, no rake, to 0.3% of the pot (`--accuracy`).
+- One single-threaded solve per core, `--jobs` at a time (default: every core).
+- Safe to stop and start again: a record is marked done in `labels.jsonl` only after its values are on disk, and done records are skipped.
+- Each range is scaled so its largest hand has weight 1 before solving. This changes no hand's value.
+- `--kinds step` labels only that kind; `--limit N` stops after N records.
+
+For the finished records' values to mean the same as the labels, the flop solve must use the same turn and river sizes (33% and 75%, 2.5x). The index says whether it did (`menu_matches`). The flop street's own sizes are free.
+
+## The folder
+
+| File | What it holds |
+|---|---|
+| `index.json` | the spot as given, the program version, the solve (steps, gain from deviating as a percent of the pot), the conventions below in words, and one entry per record |
+| `turns.bin` | little-endian 32-bit floats. Record `n` starts at float `n * 5304` and holds four rows of 1,326: weights of the player out of position, weights of the player in position, values of the player out of position, values of the player in position |
+| `labels.jsonl` | one line per record labelled by `label-turns`: `n`, `seconds`, `steps`, `gain_pct` (the gain from deviating reached, percent of the pot), `met`, `memory_mb` |
+
+A record in `index.json`:
+
+| Field | Meaning |
+|---|---|
+| `n` | its place in `turns.bin` |
+| `kind`, `step` | `finished`, or `step` / `step_average` with the step number |
+| `board` | the four cards, flop first (the flop in the engine's order, highest card last) |
+| `path` | the flop line and the turn card in the headless path form, e.g. `flop/BB_check/SB_bet0.33/BB_call/turn=7h` |
+| `pot_bb`, `behind_bb` | the pot at the turn start and the stack behind, in big blinds |
+| `first_to_act` | the player out of position |
+| `line_reach` | how often play arrives here from the flop start: both players' share of hands taking the line, times the chance of the card. Over one kind and step, with the lines that end on the flop, these add up to 1 |
+| `has_values` | false until labelled |
+
+**Hand order.** Cards are numbered rank × 4 + suit: ranks 2 to A are 0 to 12, suits c, d, h, s are 0 to 3 (2c = 0, As = 51). The 1,326 hands are listed by their lower card, then their higher card: (0,1), (0,2) … (0,51), (1,2) … (50,51). The same order for every record and both players.
+
+**Weights** are not rescaled: a hand's starting weight in the spot times how often it takes this line. A hand that shares a card with the board, or was never in the starting range, has weight 0.
+
+**Values** are in big blinds and count the whole pot at the turn start: with no rake the two players' range-weighted values add up to `pot_bb`. A range-weighted average must weight each hand by its weight times how much of the other player's range it can face (the hands that share no card with it). NaN means no value: not labelled yet, or the hand shares a card with the board or was never in the starting range.
+
+## Reading it in Python
+
+```python
+import pontiac
+ex = pontiac.read_turn_export("FOLDER")      # needs numpy
+ex.header                 # index.json without the records
+ex.records[0]             # one record's entry; "label" is added once it has been labelled
+ex.weights[0]             # shape (2, 1326), player out of position first
+ex.values[0]              # shape (2, 1326), NaN where there is no value
+ex.hands[0]               # "2d2c": the names of the 1,326 hands, in order
+ex.range_values(0)        # the two range-weighted values; they add up to pot_bb
+ex.facing(0)              # how much of the other range each hand can face, and the joint mass
+pontiac.label_turns("FOLDER", kinds="step", jobs=8)
+```
+
+Without the package: `numpy.memmap("FOLDER/turns.bin", dtype="<f4").reshape(-1, 4, 1326)`.
+
+## Checks
+
+`checks/turn_export_checks.py`:
+
+- `sums FOLDER`: the two range values against the pot for every record with values, and the total reach of each kind.
+- `compare FOLDER STRIPPED`: the round trip. `pontiac strip-turns FOLDER STRIPPED --count 30` copies 30 finished records without their values; `pontiac label-turns STRIPPED` solves them; `compare` sets the two against each other, weighted by reach, with lines reached under 1% of the time reported apart.
+- `same A.json B.json`: two result files of one spot, identical apart from the clock.
+
+## Size
+
+One record is 21 kB. A flop with 7 lines that reach the turn gives 343 finished records and, with three steps, 2,058 step records: 49 MB.
