@@ -588,9 +588,6 @@ def test_turn_export_and_labels(tmp_path):
         held = [i for i, h in enumerate(ex.hands) if card in (h[:2], h[2:])]
         # a hand that holds the turn card is not there
         assert not ex.weights[r["n"]][:, held].any() and np.isnan(ex.values[r["n"]][:, held]).all()
-        # a trusted hand is in the starting range and takes the line with at least 5% of its weight
-        tr = ex.trusted(r["n"])
-        assert (ex.weights[r["n"]][tr] >= 0.05 * ex.start_weights[tr] - 1e-9).all() and not tr[ex.start_weights == 0].any()
     # every way to reach the turn or end on the flop is counted once
     assert 0 < sum(r["line_reach"] for r in fin) <= 1 + 1e-6
     steps = [r for r in ex.records if r["kind"] == "step"]
@@ -608,8 +605,8 @@ def test_turn_export_and_labels(tmp_path):
     assert len(done) == 7 and all(r["label"]["met"] for r in done)
     for r in done:
         a, b = ex.range_values(r["n"], labels=True)
-        # exact without a floor. With one, each hand's value is against a range that also holds the floor's hands;
-        # in these five-class ranges those are a good part of it, so the sum is only roughly the pot
+        # exact without a floor. With one, each hand's value is against a range that also holds the floor's hands,
+        # so the sum is only roughly the pot
         if r["label"]["floor"] == 0:
             assert abs(a + b - r["pot_bb"]) < 1e-3 * r["pot_bb"]
         else:
@@ -617,8 +614,10 @@ def test_turn_export_and_labels(tmp_path):
         lab = ex.labels[r["n"]]
         card_ok = np.array([not any(c in (h[:2], h[2:]) for c in (r["board"][i:i + 2] for i in (0, 2, 4, 6))) for h in ex.hands])
         if r["label"]["floor"] > 0:
-            # with the floor every hand that shares no card with the board has a value, in the range or not
-            assert np.isfinite(lab[:, card_ok]).all() and np.isnan(lab[:, ~card_ok]).all()
+            # with the floor every hand of the flop-start range that shares no card with the board has a value,
+            # whether or not it takes this line; a hand that never started the flop has none
+            started = ex.start_weights > 0
+            assert (np.isfinite(lab) == (started & card_ok)).all()
         else:
             # without it only the hands of the range have one, and a finished record keeps its own values beside the label
             assert (np.isfinite(lab) == (ex.weights[r["n"]] > 0)).all() and np.isfinite(ex.values[r["n"]]).any()

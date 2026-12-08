@@ -224,7 +224,7 @@ class TurnExport:
     ``weights``  numpy array, shape (records, 2, 1326): each player's range arriving at the record,
                  player 0 the one out of position
     ``values``   same shape: the flop solve's own value of each hand in big blinds (finished
-                 records only), NaN where there is none. See ``trusted``.
+                 records only), NaN where there is none. A cross-check, not labels.
     ``labels``   same shape: each hand's value from ``label-turns``, NaN until labelled
     ``start_weights``  shape (2, 1326): both ranges at the start of the spot
     ``hands``    the 1,326 hand names in the files' fixed order, e.g. "2d2c"
@@ -282,17 +282,6 @@ class TurnExport:
             out[p] = o.sum() - per_card[lo] - per_card[hi] + o
         return out, float((w[0] * out[0]).sum())
 
-    def trusted(self, n, share=0.05):
-        """For a finished record: which hands' own values can be believed, shape (2, 1326) of
-        True and False. A hand is trusted when its weight here is at least ``share`` of its
-        starting weight; a hand that hardly ever takes the line has no real play after it in
-        the flop solve, so its value there means little."""
-        import numpy as np
-
-        w = np.asarray(self.weights[n], dtype=np.float64)
-        s = np.asarray(self.start_weights, dtype=np.float64)
-        return (s > 0) & (w >= share * s) & np.isfinite(np.asarray(self.values[n]))
-
     def range_values(self, n, labels=False):
         """The two players' range-weighted values at record ``n`` in big blinds: the flop solve's
         own, or with ``labels=True`` the labelled ones (NaN if there are none). With no rake
@@ -332,8 +321,8 @@ def label_turns(folder, kinds=None, jobs=None, accuracy=0.3, limit=None, floor=0
     beside any values the record already has.
 
     ``kinds``: "step", "step_average", "finished" or "all" (the default). ``floor``: every hand
-    that shares no card with the board gets at least this share of the range's mean weight, so
-    every hand has a value (0 for none). One single-threaded solve per core, ``jobs`` at a time
+    of the player's flop-start range that shares no card with the board gets at least this share
+    of the range's mean weight, so each has a value (0 for none). One single-threaded solve per core, ``jobs`` at a time
     (default: every core). Safe to stop and start again. Returns the run's summary."""
     args = ["label-turns", str(folder), "--accuracy", str(accuracy), "--floor", str(floor)]
     if kinds:

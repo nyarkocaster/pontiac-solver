@@ -6,7 +6,8 @@
 20 bb with the ante: the first 5 flops of the chart runs' flop list on two lines of the finished
 20 bb chart (limp and check; raise to 2 and call), ranges from the chart. 50 bb and 100 bb: 7 flops
 each with the ranges of study 1 (button open against a big-blind call) as stand-ins, pot 5.
-Flop: one bet of 33% with a 2.5x raise. Turn and river: the label menu (33% and 75%, 2.5x).
+Flop: one bet of 33% with a 2.5x raise. Turn and river: one bet of 66% with a 2.5x raise, to 1% of
+the pot. These solves only supply ranges; the labels are solved separately with the label menu.
 """
 import json, sys
 from pathlib import Path
@@ -16,8 +17,9 @@ import pontiac
 
 CHART_FLOPS = ["TdTc4c", "Tc8d6c", "Th9d3c", "QcTd8c", "AcJd9c"]  # the first five of the 64-flop chart list
 STUDY1 = {"BTN": "22+,A2s+,A9o+,K8s+,KJo+,Q9s+,QJo,J9s+,T8s+,97s+,87s,76s", "BB": "99-55,ATs-A5s,KJs-KTs,QJs-QTs,JTs,AJo,ATo,KQo,KJo"}
-TREE = {"flop": {"bet": ["33%"], "raise": ["2.5x"]}, "turn": {"bet": ["33%", "75%"], "raise": ["2.5x"]}, "river": {"bet": ["33%", "75%"], "raise": ["2.5x"]}}
-COMMON = {"bet_tree": TREE, "target_exploitability_pct": 0.3, "max_iterations": 2000, "max_seconds": 3600}
+# range-making solves are cheap: one size a street and 1% of the pot. Every value used in training comes from a label solve.
+TREE = {"flop": {"bet": ["33%"], "raise": ["2.5x"]}, "turn": {"bet": ["66%"], "raise": ["2.5x"]}, "river": {"bet": ["66%"], "raise": ["2.5x"]}}
+COMMON = {"bet_tree": TREE, "target_exploitability_pct": 1.0, "max_iterations": 2000, "max_seconds": 3600}
 
 LIMIT_MB = 10500
 

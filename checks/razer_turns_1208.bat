@@ -9,7 +9,7 @@ if not exist turns_1208\d020_lc1.json goto missing
 tasklist 2>nul | find /i "pontiac-" >nul
 if not errorlevel 1 (
   echo Another Pontiac run is already going on this laptop. Running both will slow each one down
-  echo and the biggest solves here need about 10 GB of memory.
+  echo and the biggest solves here need several GB of memory.
   echo Press a key to start anyway, or close this window to wait.
   pause >nul
 )
@@ -33,7 +33,7 @@ if exist turns_1208\%1.result.json exit /b 0
 rem an export folder left by a run that was stopped part way is started again from nothing
 if exist turns_1208\%1 rmdir /s /q turns_1208\%1
 echo %1 ...
-pontiac-np.exe solve turns_1208\%1.json -o turns_1208\%1.tmp.json --export-turns turns_1208\%1 --export-steps --export-keep 60 --export-seed %N% > turns_1208\%1.out.json 2> turns_1208\%1.log
+pontiac-np.exe solve turns_1208\%1.json -o turns_1208\%1.tmp.json --export-turns turns_1208\%1 --export-steps --export-keep 100 --export-seed %N% > turns_1208\%1.out.json 2> turns_1208\%1.log
 if errorlevel 1 (
   echo %time% FAILED %1 >> turns_1208\progress.txt
 ) else (

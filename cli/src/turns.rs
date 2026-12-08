@@ -187,7 +187,7 @@ impl Export {
             "layout": "turns.bin is little-endian 32-bit floats. Record n starts at float n * 7956 and holds six rows of 1326: weights of the player out of position, weights of the player in position, the flop solve's own values for each (finished records only), and the label values for each (written by label-turns).",
             "hand_order": "Cards are numbered rank * 4 + suit: ranks 2,3,…,K,A are 0 to 12, suits c,d,h,s are 0 to 3 (2c = 0, As = 51). The 1326 hands are listed by their lower card, then their higher card: (0,1), (0,2) … (0,51), (1,2) … (50,51).",
             "weights": "Not rescaled: a hand's starting weight in the spot times how often it takes this line. 0 for a hand that shares a card with the board or was never in the starting range.",
-            "values": "Big blinds. A hand's value counts the whole pot at the turn start (pot_bb): with no rake the two players' range-weighted values add up to pot_bb. Own values (rows 3 and 4) are the flop solve's, for finished records, and are NaN for a hand that shares a card with the board or was never in the starting range; a hand that hardly ever takes the line has a value there that is not to be trusted. Label values (rows 5 and 6) are NaN until label-turns has solved the record; with a floor above 0 every hand that shares no card with the board has one.",
+            "values": "Big blinds. A hand's value counts the whole pot at the turn start (pot_bb): with no rake the two players' range-weighted values add up to pot_bb. Own values (rows 3 and 4) are the flop solve's, for finished records, and are NaN for a hand that shares a card with the board or was never in the starting range. They are a cross-check, not labels: they come from the flop solve's own turn and river sizes, and a hand that hardly ever takes the line has no real play behind its value there. Label values (rows 5 and 6) are NaN until label-turns has solved the record; with a floor above 0 every hand of the flop-start range that shares no card with the board has one, and a hand that was never in the flop-start range has none.",
             "line_reach": "How often play arrives at this record from the flop start: both players' share of hands taking the line, times the chance of the turn card. Over all records of one kind and step, plus the lines that end on the flop, these add up to 1.",
             "kinds": {
                 "finished": "ranges and values of the finished solve",
@@ -306,9 +306,11 @@ fn read_done(dir: &Path) -> std::collections::HashSet<u64> {
 }
 
 /// Solves one record as a turn start with the fixed menu, single-threaded, and returns both players' values.
-/// `floor`: every hand that shares no card with the board gets at least this share of the range's
-/// mean weight (the mean over the hands the range holds), so every hand has a strategy and a value.
-fn label_one(rec: &Value, floats: &[f32], accuracy_pct: f64, max_steps: u32, floor: f64) -> Result<([Vec<f32>; 2], Value), String> {
+/// `floor`: every hand of the player's flop-start range (`start`) that shares no card with the board
+/// gets at least this share of the range's mean weight (the mean over the hands the range holds
+/// here), so every hand that can be asked about has a strategy and a value. Hands that were never in
+/// the flop-start range stay out.
+fn label_one(rec: &Value, floats: &[f32], start: &[Vec<f32>; 2], accuracy_pct: f64, max_steps: u32, floor: f64) -> Result<([Vec<f32>; 2], Value), String> {
     let board = rec["board"].as_str().ok_or("a record has no board")?;
     let flop = flop_from_str(&board[..6])?; let turn = card_from_str(&board[6..8])?;
     let dead: u64 = flop.iter().chain([turn].iter()).fold(0u64, |m, c| m | 1u64 << c);
@@ -325,7 +327,7 @@ fn label_one(rec: &Value, floats: &[f32], accuracy_pct: f64, max_steps: u32, flo
         let (mut hands, mut wts) = (vec![], vec![]);
         let mut i = 0;
         for lo in 0..52u8 { for hi in lo + 1..52u8 {
-            if (1u64 << lo | 1u64 << hi) & dead == 0 {
+            if (1u64 << lo | 1u64 << hi) & dead == 0 && (w[i] > 0.0 || start[p][i] > 0.0) {
                 let x = if w[i] > least { w[i] } else { least };
                 if x > 0.0 { if !(w[i] > least) { floored[p] += 1; } hands.push((lo, hi)); wts.push((x / top).min(1.0)); }
             }
@@ -379,6 +381,11 @@ pub fn label_turns(dir: &str, kinds: Option<&str>, jobs: Option<&str>, accuracy:
         if let Some(bad) = v.iter().find(|x| !["step", "step_average", "finished"].contains(&x.as_str())) { return Err(format!("--kinds takes step, step_average, finished or all (got '{bad}')")); }
         Some(v) } };
     let done = read_done(&dir);
+    let start_bytes = std::fs::read(dir.join("start.bin")).map_err(|e| format!("start.bin (the flop-start ranges) could not be read: {e}"))?;
+    if start_bytes.len() != 2 * HANDS * 4 { return Err("start.bin is not the size of two ranges".into()); }
+    let sf = bytes_to_floats(&start_bytes);
+    let start: [Vec<f32>; 2] = [sf[..HANDS].to_vec(), sf[HANDS..].to_vec()];
+    let start = &start;
     let records = index["records"].as_array().ok_or("index.json has no records")?;
     let open: Vec<Value> = records.iter().filter(|r| {
         let n = r["n"].as_u64().unwrap_or(u64::MAX);
@@ -405,7 +412,7 @@ pub fn label_turns(dir: &str, kinds: Option<&str>, jobs: Option<&str>, accuracy:
                     let n = rec["n"].as_u64().unwrap_or(0);
                     let mut bytes = vec![0u8; 2 * HANDS * 4];
                     let read = { let mut f = bin.lock().unwrap(); f.seek(SeekFrom::Start(n * (RECORD_FLOATS as u64) * 4)).and_then(|_| f.read_exact(&mut bytes)) };
-                    let res = read.map_err(|e| format!("turns.bin: {e}")).and_then(|_| { let fl = bytes_to_floats(&bytes); pool.install(|| label_one(rec, &fl, accuracy, max_steps, floor)) });
+                    let res = read.map_err(|e| format!("turns.bin: {e}")).and_then(|_| { let fl = bytes_to_floats(&bytes); pool.install(|| label_one(rec, &fl, start, accuracy, max_steps, floor)) });
                     match res {
                         Ok((vals, info)) => {
                             let mut out = floats_to_bytes(&vals[0]); out.extend(floats_to_bytes(&vals[1]));
