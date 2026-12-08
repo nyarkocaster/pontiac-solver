@@ -575,7 +575,10 @@ def test_turn_export_and_labels(tmp_path):
     ex = pontiac.read_turn_export(out)
     kinds = ex.header["records_by_kind"]
     assert info["menu_matches"] and kinds["finished"] > 49 and kinds["step"] >= kinds["finished"] and kinds["step_average"] >= kinds["finished"]
-    assert ex.weights.shape == (len(ex), 2, 1326) and len(ex.hands) == 1326 and ex.hands[0] == "2d2c" and ex.hands[-1] == "AsAh"
+    assert ex.weights.shape == ex.values.shape == ex.labels.shape == (len(ex), 2, 1326) and ex.start_weights.shape == (2, 1326)
+    assert len(ex.hands) == 1326 and ex.hands[0] == "2d2c" and ex.hands[-1] == "AsAh"
+    # the starting ranges: 3 pairs of 6 hands and two suited hands of 4, less the hands that hold a flop card
+    assert int((ex.start_weights[1] > 0).sum()) == 6 + 3 + 6 + 3 + 3 and int((ex.start_weights[0] > 0).sum()) == 6 + 6 + 6 + 4 + 4
     fin = [r for r in ex.records if r["kind"] == "finished"]
     for r in fin:
         a, b = ex.range_values(r["n"])
@@ -585,22 +588,51 @@ def test_turn_export_and_labels(tmp_path):
         held = [i for i, h in enumerate(ex.hands) if card in (h[:2], h[2:])]
         # a hand that holds the turn card is not there
         assert not ex.weights[r["n"]][:, held].any() and np.isnan(ex.values[r["n"]][:, held]).all()
+        # a trusted hand is in the starting range and takes the line with at least 5% of its weight
+        tr = ex.trusted(r["n"])
+        assert (ex.weights[r["n"]][tr] >= 0.05 * ex.start_weights[tr] - 1e-9).all() and not tr[ex.start_weights == 0].any()
     # every way to reach the turn or end on the flop is counted once
     assert 0 < sum(r["line_reach"] for r in fin) <= 1 + 1e-6
     steps = [r for r in ex.records if r["kind"] == "step"]
     assert {r["step"] for r in steps} == {3, 10} and not any(r["has_values"] for r in steps)
-    assert np.isnan(ex.values[steps[0]["n"]]).all()
+    assert np.isnan(ex.values[steps[0]["n"]]).all() and np.isnan(ex.labels).all()
     # labelling: a few records solved as turn starts; stopping and starting again skips what is done
     first = pontiac.label_turns(out, kinds="step", jobs=1, limit=3)
-    assert first["labelled"] == 3 and first["could_not_label"] == 0 and first["target_missed"] == 0
+    assert first["labelled"] == 3 and first["could_not_label"] == 0 and first["target_missed"] == 0 and first["floor"] == 0.002
     again = pontiac.label_turns(out, kinds="step", jobs=2, limit=2)
     assert again["already_labelled"] == 3 and again["labelled"] == 2
+    fin_run = pontiac.label_turns(out, kinds="finished", jobs=2, limit=2, floor=0)
+    assert fin_run["labelled"] == 2
     ex = pontiac.read_turn_export(out)
-    done = [r for r in ex.records if r["kind"] == "step" and r["has_values"]]
-    assert len(done) == 5 and all(r["label"]["met"] for r in done)
+    done = [r for r in ex.records if r["labelled"]]
+    assert len(done) == 7 and all(r["label"]["met"] for r in done)
     for r in done:
-        a, b = ex.range_values(r["n"])
-        assert abs(a + b - r["pot_bb"]) < 1e-3 * r["pot_bb"]
+        a, b = ex.range_values(r["n"], labels=True)
+        # exact without a floor. With one, each hand's value is against a range that also holds the floor's hands;
+        # in these five-class ranges those are a good part of it, so the sum is only roughly the pot
+        if r["label"]["floor"] == 0:
+            assert abs(a + b - r["pot_bb"]) < 1e-3 * r["pot_bb"]
+        else:
+            assert 0.5 * r["pot_bb"] < a + b < 1.5 * r["pot_bb"]
+        lab = ex.labels[r["n"]]
+        card_ok = np.array([not any(c in (h[:2], h[2:]) for c in (r["board"][i:i + 2] for i in (0, 2, 4, 6))) for h in ex.hands])
+        if r["label"]["floor"] > 0:
+            # with the floor every hand that shares no card with the board has a value, in the range or not
+            assert np.isfinite(lab[:, card_ok]).all() and np.isnan(lab[:, ~card_ok]).all()
+        else:
+            # without it only the hands of the range have one, and a finished record keeps its own values beside the label
+            assert (np.isfinite(lab) == (ex.weights[r["n"]] > 0)).all() and np.isfinite(ex.values[r["n"]]).any()
+    # a sampled export keeps the number asked for, in the stated shares, and the same seed gives the same records
+    for name in ("s1", "s2"):
+        pontiac.solve(spot, export_turns=tmp_path / name, export_steps=[3, 10], export_keep=20, export_seed=7)
+    s1, s2 = pontiac.read_turn_export(tmp_path / "s1"), pontiac.read_turn_export(tmp_path / "s2")
+    assert s1.header["records_by_kind"] == {"finished": 6, "step": 10, "step_average": 4} and s1.header["records_before_sampling"] == kinds
+    assert [r["path"] for r in s1.records] == [r["path"] for r in s2.records] and (np.asarray(s1.weights) == np.asarray(s2.weights)).all()
+    assert sorted(r["step"] for r in s1.records if r["kind"] == "step") == [3] * 5 + [10] * 5
+    assert not (tmp_path / "s1" / "turns.all.tmp").exists() and (tmp_path / "s1" / "turns.bin").stat().st_size == 20 * 6 * 1326 * 4
+    one = next(r for r in s1.records if r["kind"] == "finished")
+    a, b = s1.range_values(one["n"])
+    assert abs(a + b - one["pot_bb"]) < 1e-3 * one["pot_bb"] and 0 < one["pick_weight"] <= 1
     # a spot the export is not for is refused with the reason
     with pytest.raises(pontiac.SolverError, match="start on the flop"):
         pontiac.solve({**spot, "board": "Ks8s3d2c"}, export_turns=tmp_path / "no")

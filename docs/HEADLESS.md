@@ -404,6 +404,6 @@ Claude Code: `claude mcp add pontiac -- python -m pontiac mcp`.
 
 - **Samples** (in `examples/` and inside the package, see `pontiac.examples()`): `river_quick` (solves in milliseconds; expected output in `examples/expected/`), `hu_sng_flop_20bb`, `three_way_river`, `speed_three_way_flop`, `icm_bubble_river`.
 - **Self-test:** `python -m pontiac selftest [--full]` or `pontiac.selftest(full=False)`.
-- **Turn export (experimental):** `pontiac solve spot.json --export-turns FOLDER [--export-steps 3,10,30]` writes turn-start training examples from a two-player flop solve, and `pontiac label-turns FOLDER` solves the ones without values. Layout, conventions and the Python reader are in `docs/TURN_EXPORT.md`.
+- **Turn export (experimental):** `pontiac solve spot.json --export-turns FOLDER [--export-steps 3,10,30] [--export-keep 60]` writes turn-start training examples from a two-player flop solve, and `pontiac label-turns FOLDER` solves them as turn starts to give every hand a value. Layout, conventions and the Python reader are in `docs/TURN_EXPORT.md`.
 - **Version string:** in every result, every saved solve and every query answer.
 - **Reproducibility:** the solver uses no random numbers. The same spot file, program version and thread count give the same result; the smoke tests check this. Different thread counts can differ in the last decimals.

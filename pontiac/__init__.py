@@ -52,7 +52,7 @@ def _spot_file(spot):
     return f.name, True
 
 
-def solve(spot, save=None, timeout=None, progress=False, library=None, export_turns=None, export_steps=None):
+def solve(spot, save=None, timeout=None, progress=False, library=None, export_turns=None, export_steps=None, export_keep=None, export_seed=None):
     """Solves a spot. `save`: file to keep the full solve in, for `query`.
     `library`: also write a library file (two-player flop spots): the flop strategy and values
     only, a few tens of kilobytes; `query` on it solves a turn again when a path asks for one.
@@ -61,7 +61,8 @@ def solve(spot, save=None, timeout=None, progress=False, library=None, export_tu
     `progress`: show the solver's progress lines.
     `export_turns`: a folder for turn-start training examples (two-player flop spots; see
     docs/TURN_EXPORT.md and `read_turn_export`). `export_steps`: True for steps 3, 10 and 30,
-    or a list of step numbers, to also write the ranges at those steps of the solve."""
+    or a list of step numbers, to also write the ranges at those steps of the solve.
+    `export_keep`: keep only this many records, chosen at random (`export_seed`)."""
     path, temp = _spot_file(spot)
     try:
         args = ["solve", path]
@@ -71,6 +72,10 @@ def solve(spot, save=None, timeout=None, progress=False, library=None, export_tu
                 args += ["--export-steps"]
             elif export_steps:
                 args += ["--export-steps", ",".join(str(int(x)) for x in export_steps)]
+            if export_keep:
+                args += ["--export-keep", str(int(export_keep))]
+            if export_seed is not None:
+                args += ["--export-seed", str(int(export_seed))]
         if save:
             args += ["--save", str(save)]
         if library:
@@ -215,11 +220,14 @@ class TurnExport:
 
     ``header``   the index without its records: the spot, the solve, the conventions in words
     ``records``  one dict per record (board, path, pot_bb, behind_bb, first_to_act, line_reach,
-                 kind, step, has_values, and ``label`` once ``label-turns`` has solved it)
+                 kind, step, has_values, labelled, and ``label`` once ``label-turns`` has solved it)
     ``weights``  numpy array, shape (records, 2, 1326): each player's range arriving at the record,
                  player 0 the one out of position
-    ``values``   same shape: each hand's value in big blinds, NaN where there is none
-    ``hands``    the 1,326 hand names in the files' fixed order, e.g. "3c2c"
+    ``values``   same shape: the flop solve's own value of each hand in big blinds (finished
+                 records only), NaN where there is none. See ``trusted``.
+    ``labels``   same shape: each hand's value from ``label-turns``, NaN until labelled
+    ``start_weights``  shape (2, 1326): both ranges at the start of the spot
+    ``hands``    the 1,326 hand names in the files' fixed order, e.g. "2d2c"
     """
 
     def __init__(self, folder, writable=False):
@@ -227,8 +235,8 @@ class TurnExport:
 
         folder = Path(folder)
         index = json.loads((folder / "index.json").read_text())
-        if index.get("format") != "pontiac-turn-export-1":
-            raise SolverError(f"{folder} is not a pontiac turn export")
+        if index.get("format") != "pontiac-turn-export-2":
+            raise SolverError(f"{folder} is not a pontiac turn export this version reads (pontiac-turn-export-2)")
         self.folder = folder
         self.records = index.pop("records")
         self.header = index
@@ -243,14 +251,15 @@ class TurnExport:
                 labels[row.get("n")] = row
         for r in self.records:
             lab = labels.get(r["n"])
+            r["labelled"] = lab is not None and "error" not in lab
             if lab is not None:
                 r["label"] = lab
-                if "error" not in lab:
-                    r["has_values"] = True
         n = len(self.records)
-        data = np.memmap(folder / "turns.bin", dtype="<f4", mode="r+" if writable else "r", shape=(n, 4, 1326))
+        data = np.memmap(folder / "turns.bin", dtype="<f4", mode="r+" if writable else "r", shape=(n, 6, 1326))
         self.weights = data[:, 0:2, :]
         self.values = data[:, 2:4, :]
+        self.labels = data[:, 4:6, :]
+        self.start_weights = np.fromfile(folder / "start.bin", dtype="<f4").reshape(2, 1326)
         ranks, suits = "23456789TJQKA", "cdhs"
         card = lambda c: ranks[c // 4] + suits[c % 4]
         self.hands = [card(hi) + card(lo) for lo in range(52) for hi in range(lo + 1, 52)]
@@ -273,13 +282,25 @@ class TurnExport:
             out[p] = o.sum() - per_card[lo] - per_card[hi] + o
         return out, float((w[0] * out[0]).sum())
 
-    def range_values(self, n):
-        """The two players' range-weighted values at record ``n`` in big blinds (NaN if not labelled).
-        With no rake they add up to the record's ``pot_bb``."""
+    def trusted(self, n, share=0.05):
+        """For a finished record: which hands' own values can be believed, shape (2, 1326) of
+        True and False. A hand is trusted when its weight here is at least ``share`` of its
+        starting weight; a hand that hardly ever takes the line has no real play after it in
+        the flop solve, so its value there means little."""
         import numpy as np
 
         w = np.asarray(self.weights[n], dtype=np.float64)
-        v = np.asarray(self.values[n], dtype=np.float64)
+        s = np.asarray(self.start_weights, dtype=np.float64)
+        return (s > 0) & (w >= share * s) & np.isfinite(np.asarray(self.values[n]))
+
+    def range_values(self, n, labels=False):
+        """The two players' range-weighted values at record ``n`` in big blinds: the flop solve's
+        own, or with ``labels=True`` the labelled ones (NaN if there are none). With no rake
+        they add up to the record's ``pot_bb``."""
+        import numpy as np
+
+        w = np.asarray(self.weights[n], dtype=np.float64)
+        v = np.asarray((self.labels if labels else self.values)[n], dtype=np.float64)
         f, mass = self.facing(n)
         if not mass > 0:
             return [float("nan")] * 2
@@ -306,12 +327,15 @@ def read_turn_export(folder):
     return TurnExport(folder)
 
 
-def label_turns(folder, kinds=None, jobs=None, accuracy=0.3, limit=None, timeout=None, progress=False):
-    """Solves the records of a turn export that have no values, as turn starts, and writes the values in.
+def label_turns(folder, kinds=None, jobs=None, accuracy=0.3, limit=None, floor=0.002, timeout=None, progress=False):
+    """Solves records of a turn export as turn starts and writes each hand's value in as a label,
+    beside any values the record already has.
 
-    One single-threaded solve per core, ``jobs`` at a time (default: every core). Safe to stop
-    and start again. Returns the run's summary."""
-    args = ["label-turns", str(folder), "--accuracy", str(accuracy)]
+    ``kinds``: "step", "step_average", "finished" or "all" (the default). ``floor``: every hand
+    that shares no card with the board gets at least this share of the range's mean weight, so
+    every hand has a value (0 for none). One single-threaded solve per core, ``jobs`` at a time
+    (default: every core). Safe to stop and start again. Returns the run's summary."""
+    args = ["label-turns", str(folder), "--accuracy", str(accuracy), "--floor", str(floor)]
     if kinds:
         args += ["--kinds", kinds if isinstance(kinds, str) else ",".join(kinds)]
     if jobs:

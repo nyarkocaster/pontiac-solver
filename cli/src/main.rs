@@ -714,7 +714,7 @@ fn three_players(raw: &Value) -> Option<Vec<String>> {
 fn solve(spot_path: &str, out_path: Option<&str>, save_path: Option<&str>, lib_path: Option<&str>, bits: u8) -> Result<Value, String> { solve_export(spot_path, out_path, save_path, lib_path, bits, None) }
 
 /// `export`: the folder for `--export-turns`, the `--export-steps` list if one was typed, and whether `--export-steps` was given at all.
-fn solve_export(spot_path: &str, out_path: Option<&str>, save_path: Option<&str>, lib_path: Option<&str>, bits: u8, export: Option<(&str, Option<&str>, bool)>) -> Result<Value, String> {
+fn solve_export(spot_path: &str, out_path: Option<&str>, save_path: Option<&str>, lib_path: Option<&str>, bits: u8, export: Option<(&str, Option<&str>, bool, Option<&str>, Option<&str>)>) -> Result<Value, String> {
     let text = std::fs::read_to_string(spot_path).map_err(|e| format!("cannot read {spot_path}: {e}"))?;
     let raw: Value = serde_json::from_str(&text).map_err(|e| format!("{spot_path} is not valid JSON: {e}"))?;
     if let Some(three) = three_players(&raw) {
@@ -742,7 +742,7 @@ fn solve_export(spot_path: &str, out_path: Option<&str>, save_path: Option<&str>
         if icm.is_some() { return Err("--library is not available with icm yet".into()); }
         if spot.tree.initial_state != BoardState::Flop { return Err("--library is for flop spots (a 3-card board); turn and river solves are small enough to keep whole with --save".into()); }
     }
-    let mut exporter = match export { Some((dir, steps, with_steps)) => { turns::check_spot(&spot, &raw)?; Some(turns::Export::new(dir, steps, with_steps)?) } None => None };
+    let mut exporter = match export { Some((dir, steps, with_steps, keep, seed)) => { turns::check_spot(&spot, &raw)?; Some(turns::Export::new(dir, steps, with_steps, keep, seed)?) } None => None };
     let mut game = build(&spot)?;
     let (mem_full, mem_small) = game.memory_usage();
     // 16-bit storage halves memory for a small loss of precision; used automatically for big trees
@@ -928,7 +928,7 @@ fn query(save: &str, node: &str, only: Option<&str>, detail: &str, normal: bool,
 }
 
 fn usage() -> String {
-    format!("{}\n\nusage:\n  pontiac solve <spot.json> [-o result.json] [--save solved.pontiac] [--library spot.plib] [--export-turns <folder> [--export-steps 3,10,30]]\n  pontiac label-turns <folder> [--kinds step] [--jobs N] [--accuracy 0.3] [--limit N]\n  pontiac query <solved.pontiac | spot.plib> --node <path> [--hand AhKd | --hand AKs] [--detail class|combo] [--normal]\n      on a library file: [--accuracy 0.1] [--max-seconds 60] [--save-turn turn.pontiac]\n  pontiac sweep <spot.json> --flops <all | number | list | file> --out-dir <folder> [--seed 1] [--fresh] [--rows] [--list]\n  pontiac pack <solved.pontiac> -o spot.plib\n  pontiac info <spot.plib>\n  pontiac estimate <spot.json>\n  pontiac pushfold --stack 10 [--sb 0.5] [--ante 0]\n  pontiac pushfold --stacks 12,8,15 [--payouts 50,30,20] [--others 6] [--sb 0.5] [--ante 0] [--bb-ante 1]\n  pontiac icm --stacks 5000,3000,2000 --payouts 50,30,20\n  pontiac version\n\nNode paths look like: flop/BB_check/SB_bet0.33/BB_call/turn=7h/BB_check", version_string())
+    format!("{}\n\nusage:\n  pontiac solve <spot.json> [-o result.json] [--save solved.pontiac] [--library spot.plib] [--export-turns <folder> [--export-steps 3,10,30] [--export-keep 60] [--export-seed 1]]\n  pontiac label-turns <folder> [--kinds step|step_average|finished|all] [--floor 0.002] [--jobs N] [--accuracy 0.3] [--limit N]\n  pontiac query <solved.pontiac | spot.plib> --node <path> [--hand AhKd | --hand AKs] [--detail class|combo] [--normal]\n      on a library file: [--accuracy 0.1] [--max-seconds 60] [--save-turn turn.pontiac]\n  pontiac sweep <spot.json> --flops <all | number | list | file> --out-dir <folder> [--seed 1] [--fresh] [--rows] [--list]\n  pontiac pack <solved.pontiac> -o spot.plib\n  pontiac info <spot.plib>\n  pontiac estimate <spot.json>\n  pontiac pushfold --stack 10 [--sb 0.5] [--ante 0]\n  pontiac pushfold --stacks 12,8,15 [--payouts 50,30,20] [--others 6] [--sb 0.5] [--ante 0] [--bb-ante 1]\n  pontiac icm --stacks 5000,3000,2000 --payouts 50,30,20\n  pontiac version\n\nNode paths look like: flop/BB_check/SB_bet0.33/BB_call/turn=7h/BB_check", version_string())
 }
 
 fn main() {
@@ -943,12 +943,13 @@ fn main() {
     let bits = || -> Result<u8, String> { match flag("--strategy-bits") { None => Ok(8), Some("8") => Ok(8), Some("16") => Ok(16), Some(_) => Err("--strategy-bits is 8 or 16".to_string()) } };
     let res: Result<Value, String> = match args.first().map(|s| s.as_str()) {
         Some("version") | Some("--version") | Some("-V") => { println!("{}", version_string()); return; }
-        Some("label-turns") if args.len() >= 2 => turns::label_turns(&args[1], flag("--kinds"), flag("--jobs"), flag("--accuracy"), flag("--limit"), flag("--max-steps")),
-        Some("strip-turns") if args.len() >= 3 => turns::strip_copy(&args[1], &args[2], flag("--count"), flag("--min-reach")),
+        Some("label-turns") if args.len() >= 2 => turns::label_turns(&args[1], flag("--kinds"), flag("--jobs"), flag("--accuracy"), flag("--limit"), flag("--max-steps"), flag("--floor")),
+        Some("copy-turns") if args.len() >= 3 => turns::copy_records(&args[1], &args[2], flag("--kinds"), flag("--count"), flag("--min-reach")),
         Some("solve") if args.len() >= 2 => bits().and_then(|b| {
             let steps_given = args.iter().any(|a| a == "--export-steps");
             if steps_given && flag("--export-turns").is_none() { return Err("--export-steps goes with --export-turns <folder>".to_string()); }
-            let export = flag("--export-turns").map(|d| (d, flag("--export-steps").filter(|x| !x.starts_with('-')), steps_given));
+            if (flag("--export-keep").is_some() || flag("--export-seed").is_some()) && flag("--export-turns").is_none() { return Err("--export-keep and --export-seed go with --export-turns <folder>".to_string()); }
+            let export = flag("--export-turns").map(|d| (d, flag("--export-steps").filter(|x| !x.starts_with('-')), steps_given, flag("--export-keep"), flag("--export-seed")));
             solve_export(&args[1], flag("-o").or(flag("--out")), flag("--save"), flag("--library"), b, export)
         }).map(|v| if flag("-o").or(flag("--out")).is_some() {
             json!({"ok": true, "written": flag("-o").or(flag("--out")), "exploitability_pct": v["exploitability_pct"], "runtime_seconds": v["total_seconds"], "saved_to": v.get("saved_to"), "library": v.get("library"), "turn_export": v.get("turn_export")}) } else { v }),
