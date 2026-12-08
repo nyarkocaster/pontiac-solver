@@ -25,7 +25,7 @@ export const seatsFor = (size: number) => SEAT_ORDER[size] ?? SEAT_ORDER[9];
 export type TypeId = "solid" | "rec" | "station" | "nit" | "maniac";
 export const PLAYER_TYPES: { id: TypeId; label: string; help: string; open: number; call: number; reraise: number; profile: string | null }[] = [
   { id: "solid", label: "Solid regular", help: "Disciplined ranges. Use for players you respect, and for yourself.", open: 1, call: 1, reraise: 1, profile: null },
-  { id: "rec", label: "Loose recreational", help: "Plays too many hands, calls more than raises.", open: 1.15, call: 1.6, reraise: 0.6, profile: "austin" },
+  { id: "rec", label: "Loose recreational", help: "Plays too many hands, calls more than raises.", open: 1.15, call: 1.6, reraise: 0.6, profile: "loose_rec" },
   { id: "station", label: "Calling station", help: "Calls with almost anything, rarely raises.", open: 1.1, call: 2.0, reraise: 0.5, profile: "station" },
   { id: "nit", label: "Tight player (nit)", help: "Few hands, and only strong ones.", open: 0.7, call: 0.7, reraise: 0.6, profile: "nit" },
   { id: "maniac", label: "Very aggressive", help: "Raises and re-raises far more than normal.", open: 1.6, call: 1.3, reraise: 2.0, profile: "maniac" },
@@ -160,6 +160,10 @@ export function buildPreflop(table: TableSetup, inputs: SeatInput[], hero: strin
 
   // order of play after the flop: blinds first, then around to the button
   const post = headsUp ? ["BB", "BTN"] : [...order.filter((s) => s === "SB" || s === "BB"), ...order.filter((s) => s !== "SB" && s !== "BB")];
+  // The result is read from one seat's side. A hypothetical spot needs nobody marked: without a marked seat in the
+  // hand it is read from the seat that acts last, and no seat is called "You".
+  const marked = post.some((s) => inHand[s] && s === hero);
+  const viewFrom = marked ? hero : [...post].reverse().find((s) => inHand[s]) ?? "";
   const players: FlopPlayer[] = post.filter((s) => inHand[s]).map((s) => {
     const st = seats.find((x) => x.seat === s)!;
     const anteCost = perAnte + (s === "BB" && table.ante === "bb" ? bb : 0);
@@ -168,7 +172,7 @@ export function buildPreflop(table: TableSetup, inputs: SeatInput[], hero: strin
     if (behind <= 0) errors.push(`${name} would be all-in before the flop. For all-in spots use the Push / Fold tab.`);
     const { text, rk } = rangeFor(st);
     return {
-      seat: s, name: s === hero ? `You (${name})` : name, hero: s === hero, type: st.type, role: role[s] ?? "", rangeKind: rk,
+      seat: s, name: s === hero ? `You (${name})` : name, hero: s === viewFrom, type: st.type, role: role[s] ?? "", rangeKind: rk,
       range: text, rangePct: rangePercent(parseRange(text)), put: put[s], behind, raisedLast: s === lastRaiserSeat, score: 0, why: "",
     };
   });
@@ -204,7 +208,6 @@ export interface Route {
 export function routeFor(p: Preflop): Route {
   const n = p.players.length; const hero = p.players.find((x) => x.hero);
   if (n < 2) return { kind: "none", title: "Nobody to play against yet", text: ["Give at least two players an action that takes them to the flop."], keep: [] };
-  if (!hero) return { kind: "none", title: "You are not in the hand", text: ["Mark your own seat with \"This is me\" and give it an action that sees the flop."], keep: [] };
   if (n === 2) return { kind: "two", title: "Two players: exact solve", text: ["Solved with every turn and river card. Usually well under a minute to a few minutes."], keep: [] };
   if (n === 3) return { kind: "three", title: "Three players: three-way solve", text: ["Solved with the three-player engine. Flops take minutes and deal a balanced sample of later cards; any turn card can be solved exactly afterwards."], keep: [] };
   const opp = p.players.filter((x) => !x.hero).sort((a, b) => b.score - a.score);

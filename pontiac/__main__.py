@@ -1,5 +1,6 @@
 """`python -m pontiac ...` or the `pontiac` command: passes straight through to the solver program.
-Three extra words are handled here: `selftest [--full]`, `guide` and `examples`."""
+Four extra words are handled here: `selftest [--full]`, `guide`, `examples`, and `mcp` (serve the
+solver to an AI assistant over the Model Context Protocol)."""
 import json
 import subprocess
 import sys
@@ -21,6 +22,10 @@ def main():
     if args[:1] == ["examples"]:
         import pontiac
         print(json.dumps(pontiac.examples()))
+        return
+    if args[:1] == ["mcp"]:
+        from .mcp import serve
+        serve()
         return
     sys.exit(subprocess.call([binary(), *args]))
 

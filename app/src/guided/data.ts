@@ -1,35 +1,36 @@
 import { topPercent, without } from "./rangeTools";
-// Guided Study data: range library, scenarios, sizing presets, leak presets.
-// Hero ranges = Chris's Austin Stage 1 charts (retooled for the $15 open).
-// Rec ranges = CLP "for-fun rec" profile + Claude estimates (slowplay weights).
+// Built-in ranges, scenarios, sizing presets and habit presets.
+// The "tight" ranges are conservative starting ranges for a full-ring live cash game. The
+// recreational ranges are estimates of a loose player who calls too much and slow-plays big pairs.
+// All of them are starting points, not solved ranges.
 
 export const RANGES: Record<string, { label: string; range: string; source: string }> = {
-  hero_open_UTG: { label: "My UTG open (5.6%)", range: "66+,AKs,AKo,AQs", source: "Stage 1" },
-  hero_open_UTG1: { label: "My UTG+1 open (7.5%)", range: "55+,AKs,AKo,AQs,AQo,AJs,KQs", source: "Stage 1" },
-  hero_open_UTG2: { label: "My UTG+2 open (9.7%)", range: "55+,AKs,AKo,AQs,AQo,AJs,AJo,ATs,KQs,KQo", source: "Stage 1" },
-  hero_open_LJ: { label: "My LJ open (12.5%)", range: "44+,ATs+,ATo+,A9s,KQs,KQo,KJs,KTs,QJs,JTs", source: "Stage 1" },
-  hero_open_HJ: { label: "My HJ open (14.5%)", range: "33+,A8s+,A5s,A4s,ATo+,KTs+,KQo,QTs+,JTs,T9s", source: "Stage 1" },
-  hero_open_CO: { label: "My CO open (18.6%)", range: "22+,A4s+,ATo+,K9s+,KJo+,QTs+,QJo,J9s+,T9s,98s,87s", source: "Stage 1" },
-  hero_open_BTN: { label: "My BTN open (21.6%)", range: "22+,A2s+,A9o+,K8s+,KJo+,Q9s+,QJo,J9s+,T8s+,97s+,87s,76s", source: "Stage 1" },
-  hero_open_SB: { label: "My SB open (13.0%)", range: "55+,A9s+,A5s,A4s,ATo+,KTs+,KQo,QTs+,JTs", source: "Stage 1" },
-  hero_btnflat_EP: { label: "My BTN flat vs EP", range: "JJ-77,AQs-AJs", source: "Stage 1" },
-  hero_btnflat_MP: { label: "My BTN flat vs MP", range: "TT-66,AJs-ATs,KQs,QJs", source: "Stage 1" },
-  hero_btnflat_CO: { label: "My BTN flat vs CO", range: "99-66,AJs-ATs,KQs-KJs,QJs,JTs,T9s", source: "Stage 1" },
-  hero_bbflat_EP: { label: "My BB flat vs EP", range: "JJ-88,AQs", source: "Stage 1" },
-  hero_bbflat_MP: { label: "My BB flat vs MP", range: "TT-66,AJs,ATs,KQs", source: "Stage 1" },
-  hero_bbflat_CO: { label: "My BB flat vs CO", range: "99-55,AJs-ATs,KQs-KJs,QJs", source: "Stage 1" },
-  hero_bbflat_BTN: { label: "My BB flat vs BTN", range: "99-55,ATs-A5s,KJs-KTs,QJs-QTs,JTs,AJo,ATo,KQo,KJo", source: "Stage 1" },
-  hero_bbflat_SB: { label: "My BB flat vs SB", range: "99-22,ATs-A2s,KJs-K9s,QJs-QTs,JTs,T9s,AJo-A9o,KQo-KTo", source: "Stage 1 (widened)" },
-  rec_open: { label: "Rec's open", range: "TT+,ATs+,ATo+,KJs+,KJo+,QJs,QJo,JTs,JTo", source: "CLP for-fun rec" },
+  hero_open_UTG: { label: "Tight open: under the gun (5.6%)", range: "66+,AKs,AKo,AQs", source: "Tight live-cash starting range" },
+  hero_open_UTG1: { label: "Tight open: under the gun +1 (7.5%)", range: "55+,AKs,AKo,AQs,AQo,AJs,KQs", source: "Tight live-cash starting range" },
+  hero_open_UTG2: { label: "Tight open: under the gun +2 (9.7%)", range: "55+,AKs,AKo,AQs,AQo,AJs,AJo,ATs,KQs,KQo", source: "Tight live-cash starting range" },
+  hero_open_LJ: { label: "Tight open: lojack (12.5%)", range: "44+,ATs+,ATo+,A9s,KQs,KQo,KJs,KTs,QJs,JTs", source: "Tight live-cash starting range" },
+  hero_open_HJ: { label: "Tight open: hijack (14.5%)", range: "33+,A8s+,A5s,A4s,ATo+,KTs+,KQo,QTs+,JTs,T9s", source: "Tight live-cash starting range" },
+  hero_open_CO: { label: "Tight open: cutoff (18.6%)", range: "22+,A4s+,ATo+,K9s+,KJo+,QTs+,QJo,J9s+,T9s,98s,87s", source: "Tight live-cash starting range" },
+  hero_open_BTN: { label: "Tight open: button (21.6%)", range: "22+,A2s+,A9o+,K8s+,KJo+,Q9s+,QJo,J9s+,T8s+,97s+,87s,76s", source: "Tight live-cash starting range" },
+  hero_open_SB: { label: "Tight open: small blind (13.0%)", range: "55+,A9s+,A5s,A4s,ATo+,KTs+,KQo,QTs+,JTs", source: "Tight live-cash starting range" },
+  hero_btnflat_EP: { label: "Tight: button calls an early open", range: "JJ-77,AQs-AJs", source: "Tight live-cash starting range" },
+  hero_btnflat_MP: { label: "Tight: button calls a middle open", range: "TT-66,AJs-ATs,KQs,QJs", source: "Tight live-cash starting range" },
+  hero_btnflat_CO: { label: "Tight: button calls a cutoff open", range: "99-66,AJs-ATs,KQs-KJs,QJs,JTs,T9s", source: "Tight live-cash starting range" },
+  hero_bbflat_EP: { label: "Tight: big blind calls an early open", range: "JJ-88,AQs", source: "Tight live-cash starting range" },
+  hero_bbflat_MP: { label: "Tight: big blind calls a middle open", range: "TT-66,AJs,ATs,KQs", source: "Tight live-cash starting range" },
+  hero_bbflat_CO: { label: "Tight: big blind calls a cutoff open", range: "99-55,AJs-ATs,KQs-KJs,QJs", source: "Tight live-cash starting range" },
+  hero_bbflat_BTN: { label: "Tight: big blind calls a button open", range: "99-55,ATs-A5s,KJs-KTs,QJs-QTs,JTs,AJo,ATo,KQo,KJo", source: "Tight live-cash starting range" },
+  hero_bbflat_SB: { label: "Tight: big blind calls a small-blind open", range: "99-22,ATs-A2s,KJs-K9s,QJs-QTs,JTs,T9s,AJo-A9o,KQo-KTo", source: "Tight live-cash starting range" },
+  rec_open: { label: "Loose recreational: open", range: "TT+,ATs+,ATo+,KJs+,KJo+,QJs,QJo,JTs,JTo", source: "Estimate of a loose recreational player" },
   rec_coldcall: {
-    label: "Rec's cold-call",
+    label: "Loose recreational: calls an open",
     range: "AA:0.25,KK:0.5,QQ-22,AKs:0.5,AQs-A2s,AKo:0.5,AQo-ATo,KQs-K9s,KQo-KTo,QJs-Q9s,QJo-QTo,JTs-J9s,JTo,T9s-T8s,98s-97s,87s-86s,76s-75s,65s-64s,54s",
-    source: "Claude estimate",
+    source: "Estimate of a loose recreational player",
   },
   rec_bbdefend: {
-    label: "Rec's BB defend",
+    label: "Loose recreational: big blind calls",
     range: "AA:0.25,KK:0.5,QQ-22,AKs:0.5,AQs-A2s,AKo:0.5,AQo-A7o,KQs-K5s,KQo-K9o,QJs-Q7s,QJo-Q9o,JTs-J7s,JTo-J9o,T9s-T7s,T9o,98s-96s,98o,87s-85s,76s-74s,65s-63s,54s-53s,43s",
-    source: "Claude estimate",
+    source: "Estimate of a loose recreational player",
   },
   hu_btn_raise: {
     label: "HU button min-raise (approx.)",
@@ -74,7 +75,7 @@ Object.assign(RANGES, TOURNEY_RANGES);
 
 export interface Opponent { id: string; label: string; help: string }
 export const OPPONENTS: Opponent[] = [
-  { id: "rec", label: "Austin rec", help: "Plays the loose, wide ranges CLP describes for a for-fun recreational player." },
+  { id: "rec", label: "Loose recreational", help: "Plays loose, wide ranges and calls more than raises." },
   { id: "solid", label: "Solid player", help: "Plays the same disciplined ranges you do. Good for learning baseline strategy." },
 ];
 
@@ -201,8 +202,8 @@ export const SCENARIOS: Scenario[] = [
 export interface SizingPreset { id: string; label: string; help: string; pfrFlop: string; callerFlop: string; turn: string; river: string; raise: string }
 export const SIZINGS: Record<"live" | "hu", SizingPreset[]> = {
   live: [
-    { id: "clp", label: "Simple — CLP default", help: "Flop 33% or 66%, turn 75%, river 75%. Small/big sizing like your CLP notes.", pfrFlop: "33%, 66%", callerFlop: "33%", turn: "75%", river: "75%", raise: "3x" },
-    { id: "pot", label: "Pot-size test", help: "Flop 33% or a full pot bet. Tests CLP's 'bet pot in heads-up pots' advice.", pfrFlop: "33%, 100%", callerFlop: "33%", turn: "75%", river: "75%", raise: "3x" },
+    { id: "simple", label: "Simple: small or big", help: "Flop 33% or 66%, turn 75%, river 75%.", pfrFlop: "33%, 66%", callerFlop: "33%", turn: "75%", river: "75%", raise: "3x" },
+    { id: "pot", label: "Pot-size test", help: "Flop 33% or a full pot bet. Shows when a pot-sized bet beats a small one.", pfrFlop: "33%, 100%", callerFlop: "33%", turn: "75%", river: "75%", raise: "3x" },
     { id: "one", label: "One size per street (fastest)", help: "Flop 33%, turn 66%, river 75%. Fastest solves, simplest to learn from.", pfrFlop: "33%", callerFlop: "33%", turn: "66%", river: "75%", raise: "3x" },
   ],
   hu: [
@@ -235,7 +236,7 @@ export const STRENGTHS = [
 ];
 
 export const PROFILES: { id: string; label: string; help: string; leaks: Record<string, number> }[] = [
-  { id: "austin", label: "Typical Austin rec", help: "Calls too much, pays off rivers, rarely raises, bets mean strength.", leaks: { calls_too_much: 0.3, calls_river: 0.6, never_raises: 0.6, no_bluffs: 0.3 } },
+  { id: "loose_rec", label: "Typical recreational player", help: "Calls too much, pays off rivers, rarely raises, bets mean strength.", leaks: { calls_too_much: 0.3, calls_river: 0.6, never_raises: 0.6, no_bluffs: 0.3 } },
   { id: "station", label: "Calling station", help: "Almost never folds, almost never raises.", leaks: { calls_too_much: 0.6, never_raises: 0.6 } },
   { id: "nit", label: "Nit", help: "Folds a lot and only bets with the goods.", leaks: { folds_too_much: 0.6, no_bluffs: 0.6 } },
   { id: "maniac", label: "Maniac", help: "Bets every time you check.", leaks: { bets_too_much: 0.6 } },

@@ -1,6 +1,6 @@
 # Pontiac Solver: headless interface
 
-For running the solver with nobody at the keyboard: a JSON spot file goes in, a JSON result comes out. Written for the HU SNG coaching loop, section by section against its request.
+For running the solver with nobody at the keyboard: a JSON spot file goes in, a JSON result comes out. It is meant for scripts, study pipelines and AI assistants that need solver answers without a screen.
 
 ## 1. Access
 
@@ -14,7 +14,7 @@ For running the solver with nobody at the keyboard: a JSON spot file goes in, a 
 
   `selftest` solves a river spot and compares it with a stored answer, saves and queries it, and checks push/fold and prize-money values. It prints JSON with `"ok": true` when the solver is working on this machine. From Python: `pontiac.selftest()`.
 - **What gets installed:** a small Python package, `pontiac`, with a prebuilt solver program for Linux x86-64 (3 MB, no dependencies beyond glibc), the sample spots (`pontiac.examples()`, `pontiac.example("hu_sng_flop_20bb")` returns one as a dict to edit) and this guide (`pontiac.guide()`). On Windows or a Mac, download the command-line program for your machine from the project's Releases page and set the environment variable `PONTIAC_BIN` to its path; with Rust installed and a clone of the repository, the package builds it instead.
-- **Working on the code:** clone the repository, then `pip install -e ".[test]" && pytest` (20 tests, about a minute).
+- **Working on the code:** clone the repository, then `pip install -e ".[test]" && pytest` (30 tests, about two minutes).
 - **Where the code lives:** `github.com/nyarkocaster/pontiac-solver` (public). Saved solves (`*.pontiac`) are large and are git-ignored.
 - **How far to trust it** (details in the project notes for 2026-11-20): on a heads-up flop spot, range EVs matched GTO Wizard to the third decimal and responses to a bet within one or two points, with and without a node lock and with prize money; three-handed all-in-or-fold with prize money matched within about one point on all six decisions. Three players after the flop has only internal checks (a full count of showdowns, and agreement between the two engines when one player has folded). Preflop beyond all-in-or-fold is an estimate, not a solution.
 
@@ -33,7 +33,7 @@ pontiac.version()
 
 `solve` and `estimate` take a dict or a file path. Problems raise `pontiac.SolverError` with a message that says what to change. `solve(..., timeout=seconds)` stops waiting after that long (prefer `max_seconds` in the spot, which keeps the result so far); `progress=True` lets the solver's progress lines through to stderr.
 
-A typical coaching call:
+A typical call:
 
 ```python
 spot = pontiac.example("hu_sng_flop_20bb")          # 18 bb behind, 4 bb pot, both ranges, two sizes per street
@@ -48,8 +48,12 @@ pontiac.query("t72.pontiac", "flop/BB_check/SB_bet0.33/BB_call/turn=Ah", hand="Q
 ### Command line
 
 ```
-pontiac solve spot.json [-o result.json] [--save solved.pontiac]
-pontiac query solved.pontiac --node <path> [--hand AhKd | --hand AKs] [--detail class|combo]
+pontiac solve spot.json [-o result.json] [--save solved.pontiac] [--library spot.plib]
+pontiac query solved.pontiac --node <path> [--hand AhKd | --hand AKs] [--detail class|combo] [--normal]
+pontiac query spot.plib --node <path> [--accuracy 0.1] [--max-seconds 60] [--save-turn turn.pontiac]
+pontiac pack solved.pontiac -o spot.plib
+pontiac sweep spot.json --flops 50 --out-dir folder [--seed 1] [--fresh] [--rows] [--list]
+pontiac info spot.plib
 pontiac estimate spot.json
 pontiac pushfold --stack 10 [--sb 0.5] [--ante 0]
 pontiac pushfold --stacks 12,8,15 [--payouts 50,30,20]
@@ -91,7 +95,9 @@ pontiac version
 | `board` | 3 cards (flop, turn and river are solved), 4 (turn and river) or 5 (river only). |
 | `ranges` | Per player. `AA`, `TT+`, `99-66`, `AKs`, `A5s+`, `KJo`, exact hands `AhKd`, and weights `QQ:0.5`. |
 | `bet_tree` | Per street: `bet` as shares of the pot, `raise` as multiples of the bet being raised (strings such as `"60%"` or `"a"` for all-in pass straight to the engine). Optional `donk` on turn and river (the ordinary bet sizes are used when it is left out). Also optional in `bet_tree`: `force_allin_threshold` (default 0.15: a bet becomes all-in when calling it would leave less than this share of the pot behind) and `merging_threshold` (default 0.1: sizes within 10% of each other are merged). `allin_threshold`: all-in is added when a bet would leave less than this share of the pot behind (default 0.67). For different trees per player, nest them: `{"SB": {"flop": ...}, "BB": {"flop": ...}}`. A street with no sizes is check/call only. |
+| `auto_sizes` | Optional, two-player spots. `true`, or `{"candidates": [0.25, 0.33, 0.5, 0.75, 1.0, 1.5], "keep": 2, "rough_exploitability_pct": 0.5}`. A rough first solve offers every candidate as a bet size on the street the spot starts on (with one size on later streets, so it stays small) and keeps the `keep` sizes each player uses most the first time they can bet; a size carrying under a twentieth of that player's betting is dropped even if it ranks. The real solve then uses the kept sizes on that street and the listed sizes on later streets. The result gains an `auto_sizes` section (`offered`, `use`, `chosen`, `rough_solve`), and `spot` in the result holds the bet tree that was actually solved, per player. The rough solve may use up to 40% of `max_seconds`. Not available together with `node_locks` (a lock's path names sizes): solve once, read `chosen`, then list those sizes and lock. |
 | `rake` | `0`, or `{"rate": 0.05, "cap_bb": 3}`. |
+| `min_bet_bb` | Optional. The smallest opening bet the rules allow, in big blinds (default 1). A size that works out smaller, such as a third of a 2 bb limped pot, is raised to it; all-in for less is always allowed. `0` switches the rule off (results made before 0.15.0 had none). Two and three players. |
 | `target_exploitability_pct` | Stop when the solution is this close, as a percent of the starting pot (default 0.5). |
 | `max_seconds` | Time limit (default 600). The result reached so far is kept and `stopped_because` says `max_seconds`. With locks that need two solves, the limit covers both. |
 | `max_iterations`, `threads`, `max_memory_mb`, `compress` | Optional limits. `compress` forces 16-bit storage on or off; by default it switches on above 1.5 GB and halves memory. |
@@ -116,7 +122,7 @@ Top level:
 | `nodes` | Map from node path to node report: every decision on the starting street, plus `report_nodes`. |
 | `spot` | The input, echoed. |
 
-Node report:
+Node report (when play reaches the point less than 0.5% of the time, it also carries `"rare_line": true` and a `warning`, and a library file's `turn_solve` leaves out the comparison with the stored figures; nothing at such a point is reliable in any solver):
 
 ```json
 {
@@ -135,6 +141,20 @@ Node report:
 - `weight` (by combo) and `combos` (by class): how much of the hand is still in range here.
 - `kind: "deal"` nodes list `next_paths`, one per card that can come. `kind: "terminal"` means the hand is over.
 
+### What each action is worth to a hand
+
+Every hand class in `by_class`, and every exact hand in `by_combo`, carries two more tables beside `freqs` (two-player solves, whole or library files):
+
+- `action_ev_bb`: the hand's value if it takes that action now and both players follow the solve afterwards.
+- `action_cost_bb`: how much that action gives up against the hand's best action. The best action is 0.
+
+```python
+q = pontiac.query("spot.pontiac", "river/BB_check/SB_bet0.5", hand="Q9s")
+q["by_class"]["Q9s"]["action_cost_bb"]     # {"allin": 0.0, "call": 0.068, "fold": 2.871}
+```
+
+So folding Q9s there costs 2.87 bb, where the frequencies only say the solver never folds it. How to read small numbers: actions a hand mixes between are worth the same in a finished solve, so the gap between two mixed actions (0.07 bb above) is the solve's own inaccuracy, and any cost of that size or smaller means "no real difference". A cost is against this opponent strategy; against a player who does not play like the solve it can be larger or smaller, which is what node locks are for. Values of actions on lines the solve reaches under 1% of the time are rough. Three-player results do not carry these tables yet.
+
 ### Node paths
 
 ```
@@ -151,6 +171,28 @@ flop/BB_check/SB_bet0.33/BB_call/turn=7h/BB_check/SB_bet0.5/BB_call/river=2c
 ### Query without re-solving
 
 `pontiac.query(saved, node, hand=None, detail="class")` loads a saved solve and reports one node. `hand` narrows it to one exact hand (`"AhKd"`, either card order) or one class (`"AKs"`). A query takes a few seconds, nearly all of it loading the file. Saved solves are big: the 20 bb flop example is about 1 GB on disk.
+
+Three-player solves save and query the same way. When the spot had a lock or habit the file holds both solves: `query` reports the locked one, and `pontiac.query(..., normal=True)` (command line: `--normal`) reports the normal one. The answer carries `"solve": "locked" | "normal" | "only"`. A reopened solve gives exactly the figures of the original. The file keeps the finished strategies only, so it is smaller than the solve's memory (a three-way turn spot with one size is under 1 MB; a wide flop solve is hundreds of MB).
+
+### Library files: a flop solve small enough to share
+
+```python
+r = pontiac.solve(spot, library="q8h3.plib")            # or pontiac.pack("q8h3.pontiac", "q8h3.plib") from a whole solve
+pontiac.query("q8h3.plib", "flop/BB_check")             # answered from the file, 0.15 s
+t = pontiac.query("q8h3.plib", "flop/BB_check/SB_bet0.33/BB_call/turn=7d/BB_check")   # solves the 7d turn first
+t["turn_solve"]                                          # seconds, exploitability_pct, ev_bb, whole_solve_ev_bb ...
+pontiac.info("q8h3.plib")                                # the spot and bet tree, without unpacking
+```
+
+A library file holds the flop only: both players' strategy at every flop decision and what each action is worth to each hand. The 20 bb flop example is 44 KB as a library file against 1 GB whole. Flop nodes read as from the whole solve (range frequencies within 0.001, hand values within 0.001 bb on average).
+
+A path that goes past a turn card solves that turn, with its rivers, from the ranges the stored flop strategy leaves each player. On the example that takes about 1 second on average and 7 at most on 2 cores, at the default accuracy of 0.1% of the pot. The answer gains `turn_solve`, which sets the new solve beside what the whole solve said about the same card (`whole_solve_ev_bb`, `whole_solve_first_bet_frequency`), so a turn that came out differently can be spotted. A node where the turn card is dealt lists `cards`: per card, both ranges' value and chance to win and how often the first player bets, as the whole solve had them, with nothing solved.
+
+Each `query` is a separate program run, so each turn question solves that turn again. To ask several questions about one turn, pass `save_turn="turn.pontiac"` (command line `--save-turn`) once and query that file: it is an ordinary saved solve that starts on the turn, with paths beginning `turn/...`.
+
+How close a re-solved turn is to the whole solve's own turn: on the example, 33 turn spots weighted by how often they come up, range frequencies differed by 1.2 points on average (7 at worst) and each hand's strategy by 3.9 points; range value by 0.04% of the pot (0.4% at worst). Two solves of the same turn to different accuracy differ from each other by about as much, so this is the ordinary noise between two solves, not something lost in the file. On lines the flop solve takes under 1% of the time the gap can be several times larger: a whole solve spends little effort there.
+
+Limits: two players, a spot that starts on the flop, a normal solve (no `node_locks`, `habits` or `icm`), no separate turn lead sizes (`donk` on the turn). The layout is in [LIBRARY_FILES.md](LIBRARY_FILES.md).
 
 ## 3. Node locking
 
@@ -169,7 +211,7 @@ flop/BB_check/SB_bet0.33/BB_call/turn=7h/BB_check/SB_bet0.5/BB_call/river=2c
 
 Limit worth knowing: a hand is either locked or free. The engine cannot fix one action's frequency for a hand and re-optimise that same hand's other actions; the proportional split above is the stand-in.
 
-Examples from the request:
+Examples:
 
 - *Never bluffs with air on the turn:* lock the turn betting node with `hands` set to the air hands and `{"check": 1.0}`, or use the habit below, which finds the weak hands itself.
 - *3-bet jams 40% at 20 bb:* that is a preflop frequency, and this solver starts on the flop. Model it in the ranges you pass in.
@@ -206,8 +248,8 @@ Tendencies applied across the whole tree, as in the app:
 
   Three sizes per street was not measured; expect more than double the two-size figures. A lock that needs a normal solve first doubles the time. Turn and river spots take seconds. Use `pontiac.estimate` to check memory before solving.
 
-  Accuracy does not always fall smoothly: a two-size flop solve can sit near 0.5% for several minutes and briefly rise before settling. For coaching answers 0.5% is enough (range EVs are already right to about 0.01 bb); set `max_seconds` rather than chasing 0.3%. A long solve started in the background of a chat can be stopped when the reply ends, so run it and wait for it within one turn.
-- **Three players: yes**, with the same `solve` call (section 5). No `save`/`query` for three players yet: the result itself lists the first street's nodes.
+  Accuracy does not always fall smoothly: a two-size flop solve can sit near 0.5% for several minutes and briefly rise before settling. For study answers 0.5% is enough (range EVs are already right to about 0.01 bb); set `max_seconds` rather than chasing 0.3%. A long solve started in the background of a chat can be stopped when the reply ends, so run it and wait for it within one turn.
+- **Three players: yes**, with the same `solve` call (section 5). `save` and `query` work as for two players, so later streets can be read without solving again.
 
 ## Heads-up preflop with limps and raises
 
@@ -311,11 +353,54 @@ Add an `icm` block to a two-player spot file and every result of the hand is val
 - A win, a loss and a split are each valued with the Independent Chip Model from the stacks they leave. Because the players sitting out gain when the two in the pot clash, the game is no longer zero-sum: the two players' `ev_bb` add up to less than the pot.
 - `ev_bb`, the EVs in node reports and `exploitability_pct` are then in chip-sized units of prize money (prize pool divided by chips in play, per chip), so they read like big blinds. The result gains `icm.prize_pool_share_pct` (each player's expected share of the prize pool after the spot), `icm.if_pot_were_split_pct` and `icm.if_player_gave_up_the_pot_pct` for comparison.
 - Checked: with one prize and no other players the answer equals the chip solve; on a bubble the player at risk calls an all-in less often (both in the smoke tests). `examples/icm_bubble_river.json` is a sample.
-- **Three players:** add `"icm": {"payouts": [50, 30, 20], "others_bb": [30, 12]}` to a three-player spot; the three stacks are the spot's `stacks_bb`. Every finishing order of a showdown is valued, side pots included, and a player who has folded keeps a stake in how the other two finish (someone busting moves them up). Showdown weights are exact, checked against a count of every pair of opposing hands. With one of the three folded from the start, the answer matches the two-player engine's (in the smoke tests). Prize-money steps cost about six times a chip step, so start with river and turn spots. A player folded before the spot starts is reported at their value if the pot were shared, not solved for.
-- In the app: Study a spot, Tournament, a two-player pot, then tick "Play for prize money, not chips" beside the Solve button. The stacks of the players who folded are taken from the table you set up.
+- **Three players:** add `"icm": {"payouts": [50, 30, 20], "others_bb": [30, 12]}` to a three-player spot; the three stacks are the spot's `stacks_bb`. Every finishing order of a showdown is valued, side pots included, and a player who has folded keeps a stake in how the other two finish (someone busting moves them up). Showdown weights are exact, checked against a count of every pair of opposing hands. With one of the three folded from the start, the answer matches the two-player engine's (in the smoke tests). Prize-money steps cost about one and a half times a chip step. A player folded before the spot starts is reported at their value if the pot were shared, not solved for.
+- In the app: Study a spot, Tournament, a two-player or three-player pot, then tick "Play for prize money, not chips" beside the Solve button. The stacks of the players who folded are taken from the table you set up.
 - Limits for now: no rake, no `--save` from the command line (the app's library does keep prize-money solves), and node locks and habits work but their reports are in the same prize-money units.
 
-## 7. Extras
+## 7. Studies across many flops, and use by an AI assistant
+
+### Sweep: one spot over a list of flops
+
+```python
+s = pontiac.sweep(spot, flops=50, out_dir="btn_vs_bb")      # or flops="all", or ["Qh8c3h", "Ts7s2d"]
+s["all_flops"]                       # averages over the flops, weighted by how often each comes
+s["by_kind_of_flop"]["suits"]        # the same, split by rainbow / two-tone / one suit (also height, pairing, connected)
+s["rows"][0]                         # one flop: see below
+pontiac.query("btn_vs_bb/Qh8c3h.plib", "flop/BB_check", hand="AKs")   # every flop is a library file
+pontiac.sweep_flops(50)              # which flops a choice means, without solving
+```
+
+Command line: `pontiac sweep spot.json --flops 50 --out-dir btn_vs_bb [--seed 1] [--fresh] [--rows] [--list]`. `--flops` also takes the folder of a finished sweep.
+
+- **Which flops.** `"all"` is every flop that differs once suits are renamed: 1,755, each with a `weight` saying how many of the 22,100 real flops it stands for. A number takes that many, spread over all flops in proportion to how often each comes (17% paired, 55% two-tone and so on), so every row has weight 1 and plain averages stand for all flops; `seed` shifts the pick. A list or a file of flops is solved as given.
+- **Each row:** `flop`, `texture` (`high_card`, `height`, `pairing`, `suits`, `connected`, `straights_possible`: how many straights two hole cards can already make), and per player `equity`, `ev_bb`, `share_at_75_equity_or_more` (the "nut advantage" figure: how much of the range is far ahead), `share_at_50_to_75`, `share_under_33`. `first_to_act` gives the first player's action mix and `bets` (1 minus checks); `after_a_check` gives the other player's. Then `exploitability_pct`, `seconds`, `stopped_because` and the file name.
+- **Files in the folder:** one `.plib` per flop, `summary.json` (everything above), `summary.csv` (one line per flop, for a spreadsheet), `rows.jsonl` (written as each flop finishes).
+- **Stopping and carrying on.** A sweep that is stopped keeps its finished flops. Running it again with the same spot and folder solves only what is missing; asking for more flops adds to it. A different spot in the same folder is refused; `fresh=True` starts over.
+- **Time** is the number of flops times one solve. The spot's `max_seconds` and target apply to each flop, and `stopped_before_target` lists flops that ran out of time. Three-bet pots with narrow ranges take seconds a flop; wide single-raised pots take minutes and gigabytes, so try three flops first.
+- **Habits and node locks.** A spot with `habits` or `node_locks` is solved twice on every flop: normally, then with the locks read off that solve, as a single solve does. Each row gains `with_locks`: `players` (equity, `ev_bb` and the shares, with the locks in place), `first_to_act`, `after_a_check`, `locked_decisions`, and `ev_change_bb` per player (that solve's `ev_bb` minus the normal solve's, so a positive figure is what the habit hands that player). `all_flops` and every group in `by_kind_of_flop` gain `with_locks` with the averages, and `summary.csv` gains four columns. The library file of each flop is the normal solve. A lock whose path does not exist on some flop is reported in that row as `with_locks_error` and listed in `with_locks_failed`; the sweep goes on. The time is twice a normal sweep: `max_seconds` is shared between the two solves of a flop.
+- **The same flops for two sweeps.** Give `flops` the folder of a finished sweep and the new sweep solves exactly those flops with the same weights, so the two can be set side by side: the same spot at another stack depth, with another habit, or with other bet sizes. A number with the same `seed` also gives the same flops; the folder form works for any list.
+- **Limits:** two players, a flop spot, no prize money.
+
+### MCP server: the solver as tools for an AI assistant
+
+`python -m pontiac mcp` serves the solver over the Model Context Protocol on stdin and stdout, so an assistant such as Claude can run studies on this computer: build a spot, sweep it over flops, read the table, look into single flops, and write up what it finds. No extra packages are needed.
+
+Claude Desktop, in `claude_desktop_config.json`:
+
+```json
+{"mcpServers": {"pontiac": {"command": "python", "args": ["-m", "pontiac", "mcp"], "env": {"PONTIAC_WORK": "C:\\Users\\you\\pontiac-studies"}}}}
+```
+
+Claude Code: `claude mcp add pontiac -- python -m pontiac mcp`.
+
+- **Tools:** `guide`, `example_spot`, `estimate`, `solve_start`, `sweep_flops`, `sweep_start`, `job_status`, `job_stop`, `sweep_summary`, `query`, `list_files`, `pushfold`, `icm`, `study_prompts`, `version`.
+- **Long jobs run in the background.** `solve_start` and `sweep_start` answer at once with a job id; `job_status` reports progress (flops finished, the solver's last lines) and the result when done, and can wait up to 50 seconds per call. Jobs stop when the assistant's program closes the server; a sweep carries on from its finished flops next time.
+- **Work folder.** Everything is read and written under one folder: `PONTIAC_WORK`, or `pontiac-studies` in the home folder. File names from the assistant cannot point outside it.
+- **Study plans.** `study_prompts` (also offered as MCP prompts) holds four ready-made plans: continuation betting by flop, one flop in depth, adjusting to a habit, and testing a change of range across flops.
+- **Protocol.** JSON-RPC 2.0, one message per line; the handshake revisions of the protocol from 2024-11-05 to 2025-11-25. Tools and prompts only.
+- On Windows or a Mac the package needs the solver program from the Releases page and `PONTIAC_BIN` set to it (section 1).
+
+## 8. Extras
 
 - **Samples** (in `examples/` and inside the package, see `pontiac.examples()`): `river_quick` (solves in milliseconds; expected output in `examples/expected/`), `hu_sng_flop_20bb`, `three_way_river`, `speed_three_way_flop`, `icm_bubble_river`.
 - **Self-test:** `python -m pontiac selftest [--full]` or `pontiac.selftest(full=False)`.

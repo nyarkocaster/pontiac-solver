@@ -144,6 +144,9 @@ pub struct ActionTree {
     removed_lines: Vec<Vec<Action>>,
     root: Box<MutexLike<ActionTreeNode>>,
     history: Vec<Action>,
+    /// The smallest legal opening bet in chips (the big blind), or 0 for none. Not part of
+    /// [`TreeConfig`] so that saved files keep their format; a saved game stores its built tree.
+    min_bet: i32,
 }
 
 #[derive(Default)]
@@ -186,6 +189,26 @@ impl ActionTree {
     }
 
     /// Obtains the configuration of the game tree.
+    /// As [`ActionTree::new`], with the table's minimum bet: an opening bet is never smaller than
+    /// `min_bet` chips (the big blind), so a third of a small pot becomes one big blind. A raise
+    /// was already held to the size of the bet it raises.
+    pub fn new_with_min_bet(config: TreeConfig, min_bet: i32) -> Result<Self, String> {
+        Self::check_config(&config)?;
+        let mut ret = Self {
+            config,
+            min_bet: min_bet.max(0),
+            ..Default::default()
+        };
+        ret.build_tree();
+        Ok(ret)
+    }
+
+    /// The minimum opening bet this tree was built with (0 for none).
+    #[inline]
+    pub fn min_bet(&self) -> i32 {
+        self.min_bet
+    }
+
     #[inline]
     pub fn config(&self) -> &TreeConfig {
         &self.config
@@ -534,7 +557,13 @@ impl ActionTree {
 
         let pot = self.config.starting_pot + 2 * (node.amount + to_call);
         let max_amount = opponent_stack + prev_amount;
-        let min_amount = (prev_amount + to_call).clamp(1, max_amount);
+        // the least that may be put in: a raise at least matches the bet it raises, and an opening
+        // bet is at least the table's minimum bet (all-in for less is always allowed)
+        let min_amount = if prev_amount + to_call == 0 {
+            self.min_bet.clamp(1, max_amount)
+        } else {
+            (prev_amount + to_call).clamp(1, max_amount)
+        };
 
         let spr_after_call = opponent_stack as f64 / pot as f64;
         let compute_geometric = |num_streets: i32, max_ratio: f64| {
@@ -819,7 +848,12 @@ impl ActionTree {
         let to_call = player_stack - opponent_stack;
 
         let max_amount = opponent_stack + prev_amount;
-        let min_amount = (prev_amount + to_call).clamp(1, max_amount);
+        // the same floor as in `push_actions`: an opening bet is at least the minimum bet
+        let min_amount = if prev_amount + to_call == 0 {
+            self.min_bet.clamp(1, max_amount)
+        } else {
+            (prev_amount + to_call).clamp(1, max_amount)
+        };
 
         let mut is_replaced = false;
         let action = match action {

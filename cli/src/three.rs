@@ -100,6 +100,8 @@ pub fn spec_from(raw: &Value, players: &[String]) -> Result<(Spec3, [String; 3])
     }
     let spec = Spec3 {
         folded,
+        // sizes are in big blinds, so the minimum bet is one unless "min_bet_bb" says otherwise
+        min_bet: raw.get("min_bet_bb").and_then(|x| x.as_f64()).unwrap_or(1.0).max(0.0) * CHIPS,
         ranges: [range(&names[0])?, range(&names[1])?, range(&names[2])?], board, pot: pot * CHIPS, stack: stacks[0], stacks: Some(stacks),
         flop_bet_sizes: pct_list(st("flop").get("bet"), "bet_tree.flop.bet")?, turn_bet_sizes: pct_list(st("turn").get("bet"), "bet_tree.turn.bet")?,
         bet_sizes: pct_list(st("river").get("bet"), "bet_tree.river.bet")?,
@@ -109,7 +111,7 @@ pub fn spec_from(raw: &Value, players: &[String]) -> Result<(Spec3, [String; 3])
         accuracy_pct: num("target_exploitability_pct").unwrap_or(0.5), max_iter: num("max_iterations").unwrap_or([400.0, 300.0, 600.0][cards.clamp(3, 5) - 3]) as u32,
         max_seconds: num("max_seconds").unwrap_or(600.0), threads: num("threads").unwrap_or(0.0) as usize,
         turn_cards, river_cards, rake_rate, rake_cap, leaks, node_locks, names: Some(names.clone()), chips_per_bb: CHIPS,
-        icm_payouts, icm_others,
+        icm_payouts, icm_others, removed_lines: vec![], added_sizes: vec![],
     };
     // the engine needs explicit sizes on the street the spot starts on or later; an empty street is check/call only
     Ok((spec, names))
@@ -190,6 +192,7 @@ pub fn estimate3(raw: &Value, players: &[String]) -> Result<Value, String> {
 }
 
 pub fn solve(raw: &Value, players: &[String], save: Option<&str>) -> Result<Value, String> {
+    if !matches!(raw.get("auto_sizes"), None | Some(Value::Null) | Some(Value::Bool(false))) { return Err("auto_sizes is for two-player spots; a three-player spot solves the sizes listed".into()); }
     let (spec, names) = spec_from(raw, players)?;
     let est = estimate(&spec)?;
     if let Some(cap) = raw.get("max_memory_mb").and_then(|x| x.as_f64()) { if est.memory_mb > cap { return Err(format!("this spot needs about {:.0} MB, over max_memory_mb = {cap}", est.memory_mb)); } }
@@ -204,7 +207,10 @@ pub fn solve(raw: &Value, players: &[String], save: Option<&str>) -> Result<Valu
             std::thread::sleep(std::time::Duration::from_millis(500));
             let now = (p2.phase.load(Ordering::Relaxed), p2.iter.load(Ordering::Relaxed));
             if now != last && now.1 % 10 == 0 && now.1 > 0 {
-                eprintln!("[{}] step {}: {:.2}% of the pot, {:.0}s", if now.0 == 2 { "locked" } else { "normal" }, now.1, p2.gain_milli_pct.load(Ordering::Relaxed) as f64 / 1000.0, t0.elapsed().as_secs_f64());
+                // the accuracy is measured at widening intervals, so say which step the figure belongs to when it is not this one
+                let (at, gap) = (p2.gain_iter.load(Ordering::Relaxed), p2.gain_milli_pct.load(Ordering::Relaxed) as f64 / 1000.0);
+                let when = if at == 0 { "not measured yet".to_string() } else if at == now.1 { format!("{gap:.2}% of the pot") } else { format!("{gap:.2}% of the pot when last measured, at step {at}") };
+                eprintln!("[{}] step {}: {when}, {:.0}s", if now.0 == 2 { "locked" } else { "normal" }, now.1, t0.elapsed().as_secs_f64());
                 last = now;
             }
         }
@@ -249,6 +255,44 @@ pub fn solve(raw: &Value, players: &[String], save: Option<&str>) -> Result<Valu
     }
     result.insert("nodes".into(), nodes_of(s.locked)?);
     result.insert("total_seconds".into(), json!(round(t0.elapsed().as_secs_f64(), 2)));
-    if save.is_some() { result.insert("note".into(), json!("three-player solves cannot be saved yet; list deeper nodes in \"report_nodes\" to include them in this result")); }
+    if let Some(path) = save {
+        let memo = json!({"version": version_string(), "names": names, "spot": raw}).to_string();
+        multiway::save::save_file(&st, &memo, path)?;
+        result.insert("saved_to".into(), json!(path));
+    }
     Ok(Value::Object(result))
+}
+
+/// One node of a saved three-player solve. With a lock or habit the file holds two solves:
+/// the locked one is reported unless `normal` is set.
+pub fn query(save: &str, node: &str, only: Option<&str>, detail: &str, normal: bool) -> Result<Value, String> {
+    let (st, memo) = multiway::save::load_file(save)?;
+    let m: Value = serde_json::from_str(&memo).map_err(|_| "this file was not saved by pontiac".to_string())?;
+    let name = |i: usize| m["names"][i].as_str().map(|s| s.to_string()).ok_or("this file was not saved by pontiac".to_string());
+    let names: [String; 3] = [name(0)?, name(1)?, name(2)?];
+    let locked = st.locked.is_some() && !normal;
+    if normal && st.locked.is_none() { return Err("this solve has no locks or habits, so there is no separate normal solve in the file".into()); }
+    let g = if locked { st.locked.as_ref().unwrap() } else { st.base.as_ref().unwrap() };
+    let start = match g.start_len() { 3 => "flop", 4 => "turn", _ => "river" };
+    let node = if node.trim_matches('/').is_empty() { start } else { node };
+    let (hist, _) = resolve_path(g, &names, node, CHIPS)?;
+    let v = st.view(locked, &hist, true)?;
+    let mut r = node_json(&v, &names, node.trim_matches('/'), if only.is_some() { "combo" } else { detail });
+    if let Some(want) = only {
+        // narrow to one exact hand ("AhKd", either order) or one class ("AKs")
+        let o = r.as_object_mut().unwrap();
+        let alt = if want.len() == 4 { format!("{}{}", &want[2..4], &want[0..2]) } else { String::new() };
+        let mut found = false;
+        if let Some(Value::Object(c)) = o.get_mut("by_combo") {
+            let class_of = |hand: &str| -> Option<String> { v.combos.iter().find(|x| x.hand == hand).map(|x| class_of_cell(x.cell)) };
+            c.retain(|k, _| k.eq_ignore_ascii_case(want) || k.eq_ignore_ascii_case(&alt) || class_of(k).map_or(false, |cn| cn.eq_ignore_ascii_case(want)));
+            found = !c.is_empty();
+            let keep: std::collections::HashSet<String> = c.keys().filter_map(|k| class_of(k)).collect();
+            if let Some(Value::Object(bc)) = o.get_mut("by_class") { bc.retain(|k, _| keep.contains(k)); }
+        }
+        if o.get("kind").and_then(|x| x.as_str()) == Some("decision") && !found { return Err(format!("'{want}' is not in {}'s range at this node", names[v.player])); }
+    }
+    r["version"] = m["version"].clone();
+    r["solve"] = json!(if locked { "locked" } else if st.locked.is_some() { "normal" } else { "only" });
+    Ok(r)
 }

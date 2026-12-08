@@ -560,10 +560,11 @@ dependencies = [
 
 [[package]]
 name = "desktop-postflop"
-version = "0.2.7"
+version = "0.15.0"
 dependencies = [
  "indexmap 1.9.3",
  "multiway",
+ "plib",
  "postflop-solver",
  "pushfold",
  "rayon",
@@ -1808,6 +1809,8 @@ version = "0.2.0"
 dependencies = [
  "rayon",
  "serde",
+ "serde_json",
+ "zstd",
 ]
 
 [[package]]
@@ -2164,6 +2167,16 @@ name = "pkg-config"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
+
+[[package]]
+name = "plib"
+version = "0.1.0"
+dependencies = [
+ "bincode_derive",
+ "postflop-solver",
+ "serde_json",
+ "zstd",
+]
 
 [[package]]
 name = "plist"

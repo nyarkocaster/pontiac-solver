@@ -1,0 +1,107 @@
+import asyncio, sys
+from playwright.async_api import async_playwright
+W, H = int(sys.argv[1]) if len(sys.argv) > 1 else 1366, int(sys.argv[2]) if len(sys.argv) > 2 else 768
+async def main():
+    async with async_playwright() as p:
+        b = await p.chromium.launch(executable_path="/usr/bin/google-chrome", args=["--no-sandbox"])
+        pg = await b.new_page(viewport={"width": W, "height": H})
+        logs = []
+        pg.on("pageerror", lambda e: logs.append("PAGEERROR " + str(e)))
+        pg.on("console", lambda m: logs.append("CONSOLE " + m.text) if m.type == "error" else None)
+        await pg.goto("http://127.0.0.1:5173/"); await pg.wait_for_timeout(2000)
+        async def pagescroll(tag):
+            r = await pg.evaluate("() => { const e=[...document.querySelectorAll('.bg-paper')].find(x => x.offsetParent !== null && x.parentElement.parentElement.id === 'app' || x.offsetParent !== null && x.classList.contains('h-full')); return e ? [e.scrollHeight, e.clientHeight, e.scrollWidth, e.clientWidth] : [0,0,0,0]; }")
+            print(f"[{tag}] page content {r[0]} vs window {r[1]}; width {r[2]} vs {r[3]} ->", "NO PAGE SCROLL" if r[0] <= r[1] + 1 and r[2] <= r[3] + 1 else "PAGE SCROLLS")
+        await pagescroll("setup")
+        await pg.screenshot(path=f"/tmp/s1_setup_{W}.png")
+        # three players: do the cards overflow?
+        await pg.get_by_role("button", name="Raise, two callers").click(); await pg.wait_for_timeout(800)
+        over = await pg.evaluate("""() => { const out=[]; document.querySelectorAll('section.panel .rounded-lg.border.p-3').forEach(c => { const r=c.getBoundingClientRect(); c.querySelectorAll('*').forEach(e => { const q=e.getBoundingClientRect(); if (q.width && q.right > r.right + 1) out.push(e.tagName+':'+(e.textContent||'').trim().slice(0,20)+':'+Math.round(q.right-r.right)); }); }); return out.slice(0,8); }""")
+        print("3-player cards, elements sticking out:", over)
+        el = pg.locator("h2", has_text="Who sees the flop"); await el.scroll_into_view_if_needed(); await pg.wait_for_timeout(300)
+        await pg.screenshot(path=f"/tmp/s2_three_{W}.png")
+        await pg.get_by_role("button", name="Raise and one call").click(); await pg.wait_for_timeout(800)
+        # paint
+        ta = pg.locator("textarea[aria-label$=' range']").first
+        before = await ta.input_value()
+        await pg.locator("button.mini", has_text="Edit on the grid").first.click(); await pg.wait_for_timeout(400)
+        dlg = pg.locator("[role=dialog]")
+        print("paint dialog open:", await dlg.count() == 1)
+        c72 = dlg.get_by_role("button", name="72o", exact=False).first
+        await c72.click(); await pg.wait_for_timeout(200)
+        after = await ta.input_value(); print("72o added by click:", "72o" in after and "72o" not in before)
+        await c72.click(); await pg.wait_for_timeout(200)
+        print("72o removed by second click:", "72o" not in await ta.input_value())
+        # drag across the bottom row 32o..: from A2o cell to 32o cell
+        a = await dlg.locator("button.cell", has_text="A2o").bounding_box(); z = await dlg.locator("button.cell", has_text="32o").bounding_box()
+        await pg.mouse.move(a["x"]+5, a["y"]+5); await pg.mouse.down(); await pg.mouse.move(z["x"]+5, z["y"]+5, steps=14); await pg.mouse.up(); await pg.wait_for_timeout(200)
+        v = await ta.input_value(); print("drag painted the 2x offsuit row:", all(h in v or "A2o" in v for h in ["32o"]), "| text tail:", v[-60:])
+        await dlg.get_by_role("button", name="50%").click(); await dlg.locator("button.cell", has_text="K2o").click(); await pg.wait_for_timeout(200)
+        print("half weight written:", "K2o:0.5" in await ta.input_value())
+        await pg.screenshot(path=f"/tmp/s3_paint_{W}.png")
+        await dlg.get_by_role("button", name="Undo").click(); await dlg.get_by_role("button", name="Undo").click(); await pg.wait_for_timeout(200)
+        print("undo restores:", (await ta.input_value()) == before or "32o" not in await ta.input_value())
+        await dlg.get_by_role("button", name="Done").click(); await pg.wait_for_timeout(300)
+        # board: river for speed
+        await pg.get_by_role("button", name="Clear", exact=True).click()
+        for c in ["K♠", "7♥", "2♦"]:
+            await pg.get_by_role("button", name=c, exact=True).click()
+        await pg.wait_for_timeout(1500)
+        st = await pg.evaluate("() => { const e=document.querySelector('.deck-on'); const s=getComputedStyle(e); return [s.backgroundColor, s.color]; }")
+        print("picked card style (bg, text):", st)
+        el = pg.locator("h2", has_text="The board"); await el.scroll_into_view_if_needed(); await pg.wait_for_timeout(300)
+        await pg.screenshot(path=f"/tmp/s4_board_{W}.png")
+        await pg.get_by_role("button", name="Solve this spot").click()
+        await pg.wait_for_selector("button.action-row:visible", timeout=500000); await pg.wait_for_timeout(1000)
+        await pagescroll("result")
+        await pg.screenshot(path=f"/tmp/s5_result_{W}.png")
+        rows = lambda: pg.locator("button.action-row:visible")
+        name0 = await pg.locator("h2.font-display:visible").first.inner_text()
+        await rows().nth(1).click(); await pg.wait_for_timeout(900)
+        name1 = await pg.locator("h2.font-display:visible").first.inner_text()
+        tiles = pg.locator("nav.action-bar button.tile")
+        print("tiles:", await tiles.all_inner_texts())
+        await tiles.nth(1).click(); await pg.wait_for_timeout(900)
+        name2 = await pg.locator("h2.font-display:visible").first.inner_text()
+        print("actor before:", name0.split('\\n')[0], "| after an action:", name1.split('\\n')[0], "| after clicking that player's tile:", name2.split('\\n')[0], "->", "BACK AT THEIR DECISION" if name2 == name0 else "WRONG")
+        # locks
+        await pg.locator("summary", has_text="node lock").click(); await pg.wait_for_timeout(400)
+        inputs = pg.locator("details input[type=number]:visible"); n = await inputs.count()
+        for i in range(n): await inputs.nth(i).fill("100" if i == 0 else "0")
+        await pg.get_by_role("button", name="Add this lock").click(); await pg.wait_for_timeout(300)
+        await pg.get_by_role("button", name="Solve again with 1 lock").click()
+        await pg.wait_for_selector(".set-on:has-text('Lock set')", timeout=120000); await pg.wait_for_timeout(1200)
+        print("locked solve on screen:", await pg.locator(".set-on", has_text="Lock set").count() > 0)
+        await pg.screenshot(path=f"/tmp/s6_locked_{W}.png")
+        # untick -> back to normal
+        await pg.locator("details ul input[type=checkbox]").first.click(); await pg.wait_for_timeout(1500)
+        t = await pg.inner_text("body")
+        print("unticked: normal solve back:", "the normal solve is back on screen" in t, "| toggle gone:", await pg.locator(".set-on", has_text="Lock set").count() == 0, "| lock still listed:", await pg.locator("details ul li").count())
+        # tick again -> needs a solve; solve; then Remove -> back to normal
+        await pg.locator("details ul input[type=checkbox]").first.click(); await pg.wait_for_timeout(500)
+        await pg.get_by_role("button", name="Solve again with 1 lock").click()
+        await pg.wait_for_selector(".set-on:has-text('Lock set')", timeout=120000); await pg.wait_for_timeout(1000)
+        await pg.locator("details ul button", has_text="Remove").first.click(); await pg.wait_for_timeout(1500)
+        t = await pg.inner_text("body")
+        print("removed: normal solve back:", "the normal solve is back on screen" in t, "| toggle gone:", await pg.locator(".set-on", has_text="Lock set").count() == 0, "| locks listed:", await pg.locator("details ul li").count())
+        # tabs
+        for name in ["Range details", "Every hand", "Overview"]:
+            await pg.get_by_role("tab", name=name).click(); await pg.wait_for_timeout(500)
+            await pagescroll("tab " + name)
+        await pg.get_by_role("tab", name="Every hand").click(); await pg.wait_for_timeout(400); await pg.screenshot(path=f"/tmp/s7_hands_{W}.png")
+        # pro mode
+        vis = lambda: pg.evaluate("() => [...document.querySelectorAll('.hint')].filter(e => e.offsetParent !== null).length")
+        h0 = await vis()
+        await pg.get_by_role("button", name="Pro").click(); await pg.wait_for_timeout(400)
+        h1 = await vis(); print("visible explanations, normal vs pro:", h0, h1)
+        await pg.get_by_role("tab", name="Overview").click(); await pg.wait_for_timeout(300)
+        await pg.screenshot(path=f"/tmp/s8_pro_{W}.png")
+        await pg.get_by_role("button", name="Study a spot").first.click(); await pg.wait_for_timeout(500); await pg.screenshot(path=f"/tmp/s9_setup_pro_{W}.png")
+        await pg.get_by_role("button", name="Pro").click()
+        await pg.get_by_role("button", name="About").click(); await pg.wait_for_timeout(500); await pagescroll("about"); await pg.screenshot(path=f"/tmp/s10_about_{W}.png")
+        await pg.get_by_role("button", name="Memory and speed").click(); await pg.wait_for_timeout(900); print("guide nav marks section:", await pg.locator("nav:not(.action-bar) button.font-bold:visible").first.inner_text())
+        await pg.get_by_role("button", name="Library").first.click(); await pg.wait_for_timeout(500); await pagescroll("library")
+        await pg.get_by_role("button", name="Tools").first.click(); await pg.wait_for_timeout(500); await pagescroll("preflop")
+        print("errors:", logs[:5])
+        await b.close()
+asyncio.run(main())

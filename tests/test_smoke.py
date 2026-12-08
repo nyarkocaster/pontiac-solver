@@ -75,6 +75,35 @@ def test_errors_are_readable():
         pontiac.solve({**SPOT, "ranges": {"SB": "AA"}})
 
 
+def test_auto_sizes_keeps_the_most_used_sizes():
+    offered = [0.33, 0.66, 1.0, 1.5]
+    r = pontiac.solve({**SPOT, "auto_sizes": {"candidates": offered, "keep": 2}})
+    a = r["auto_sizes"]
+    assert a["street"] == "river" and a["offered"] == offered
+    for i, who in enumerate(("BB", "SB")):
+        kept = a["chosen"][who]
+        assert 1 <= len(kept) <= 2 and set(kept) <= set(offered)
+        # the kept sizes are the most used ones in the rough solve, and are what the final solve offers
+        use = {float(k[3:]): v for k, v in a["use"][who].items() if k.startswith("bet")}
+        assert max(use, key=use.get) in kept
+        node = r["nodes"]["river" if i == 0 else "river/BB_check"]
+        assert {float(n[3:]) for n in freqs(node) if n.startswith("bet")} == set(kept)
+        assert r["spot"]["bet_tree"][who]["river"]["bet"] == kept
+    assert "auto_sizes" not in r["spot"] and r["stopped_because"] == "target_reached"
+    assert abs(sum(r["ev_bb"].values()) - SPOT["pot_bb"]) < 0.05
+    # plain true uses the standard menu
+    assert pontiac.solve({**SPOT, "auto_sizes": True})["auto_sizes"]["offered"] == [0.25, 0.33, 0.5, 0.75, 1.0, 1.5]
+
+
+def test_auto_sizes_errors_are_readable():
+    with pytest.raises(pontiac.SolverError, match="cannot be combined with node_locks"):
+        pontiac.solve({**SPOT, "auto_sizes": True, "node_locks": [{"node": NODE, "lock": {"action_freqs": {"fold": 1}}}]})
+    with pytest.raises(pontiac.SolverError, match="more candidates"):
+        pontiac.solve({**SPOT, "auto_sizes": {"candidates": [0.5, 1.0], "keep": 2}})
+    with pytest.raises(pontiac.SolverError, match="two-player spots"):
+        pontiac.solve({**THREE, "auto_sizes": True})
+
+
 # ---- three players ----
 
 THREE = json.loads((Path(__file__).parent.parent / "examples" / "three_way_river.json").read_text())
@@ -107,6 +136,27 @@ def test_three_players_habit_reports_normal_play_too():
     assert "normal" in r and r["gain_pct_by_player"]["BTN"] == 0.0
     # the others profit from the mistake
     assert r["ev_bb"]["BTN"] < r["normal"]["ev_bb"]["BTN"]
+
+
+def test_three_players_save_and_query(tmp_path):
+    path = str(tmp_path / "three.pontiac")
+    spot = dict(THREE, node_locks=[{"node": "river", "player": "BB", "action_freqs": {"check": 0.5}}])
+    r = pontiac.solve(spot, save=path)
+    assert r["saved_to"] == path and "normal" in r
+    # every reported node reads back exactly, from the locked solve and from the normal one
+    for node, want in list(r["nodes"].items())[:6]:
+        got = pontiac.query(path, node, detail="combo")
+        assert got["solve"] == "locked"
+        assert {k: v for k, v in got.items() if k not in ("version", "solve")} == want
+    first = next(iter(r["normal"]["nodes"]))
+    got = pontiac.query(path, first, detail="combo", normal=True)
+    assert got["solve"] == "normal" and got["actions"] == r["normal"]["nodes"][first]["actions"]
+    # one hand class
+    cls = next(iter(r["nodes"]["river"]["by_class"]))
+    one = pontiac.query(path, "river", hand=cls)
+    assert list(one["by_class"]) == [cls] and one["by_combo"]
+    with pytest.raises(pontiac.SolverError, match="not available here"):
+        pontiac.query(path, "river/BB_bet99")
 
 
 # ---- push/fold ----
@@ -274,3 +324,236 @@ def test_package_carries_examples_guide_and_selftest():
         pontiac.example("no_such_spot")
     r = pontiac.selftest()
     assert r["ok"], r
+
+
+FLOP_SPOT = {
+    "players": ["SB", "BB"], "effective_stack_bb": 18, "pot_bb": 4, "board": "Ks7d2c",
+    "ranges": {"SB": "AA,KK,77,AKs,KQs,KJs,QJs,JTs,T9s,98s,A5s,AKo,KQo", "BB": "QQ-88,22,KTs,K9s,QTs,J9s,T8s,97s,87s,A7s,KJo,KTo"},
+    "bet_tree": {"flop": {"bet": [0.5], "raise": [2.5]}, "turn": {"bet": [0.66], "raise": [2.5]}, "river": {"bet": [0.66], "raise": [2.5]}, "allin_threshold": 0.67},
+    "target_exploitability_pct": 0.1, "max_seconds": 120, "detail": "class",
+}
+
+
+def test_library_file_keeps_the_flop_and_solves_turns_again(tmp_path):
+    whole, lib = tmp_path / "flop.pontiac", tmp_path / "flop.plib"
+    r = pontiac.solve(FLOP_SPOT, save=whole, library=lib)
+    assert r["library"]["saved_to"] == str(lib)
+    # a fraction of a percent of the whole solve's size
+    assert lib.stat().st_size < 60_000 and lib.stat().st_size * 200 < whole.stat().st_size
+    head = pontiac.info(lib)
+    assert head["format"] == 1 and head["names"] == ["BB", "SB"] and head["spot"]["board"] == "Ks7d2c"
+    assert head["solve"]["exploitability_pct"] == r["exploitability_pct"]
+
+    # every flop decision reads the same from the small file as from the whole solve
+    todo, deals, seen = ["flop"], [], 0
+    while todo:
+        path = todo.pop()
+        a = pontiac.query(whole, path, detail="combo")
+        if a["kind"] == "terminal":
+            continue
+        b = pontiac.query(lib, path, detail="combo")
+        assert b["kind"] == a["kind"] and b["source"] == "library file"
+        if a["kind"] == "deal":
+            assert sorted(a["next_paths"]) == sorted(b["next_paths"]) and len(b["cards"]) == len(b["next_paths"])
+            deals.append((path, a["next_paths"]))
+            continue
+        seen += 1
+        assert [x["name"] for x in a["actions"]] == [x["name"] for x in b["actions"]]
+        if not a["reached"]:
+            continue
+        for x, y in zip(a["actions"], b["actions"]):
+            assert abs(x["frequency"] - y["frequency"]) < 0.01, path
+            todo.append(x["path"])
+        assert abs(a["range_ev_bb"] - b["range_ev_bb"]) < 0.02 and abs(a["range_equity"] - b["range_equity"]) < 0.002, path
+        for hand, x in a["by_combo"].items():
+            if x["weight"] < 0.01:
+                continue
+            y = b["by_combo"][hand]
+            assert abs(x["ev_bb"] - y["ev_bb"]) < 0.02 and abs(x["equity"] - y["equity"]) < 0.002, (path, hand)
+            assert all(abs(x["freqs"][k] - y["freqs"][k]) < 0.01 for k in x["freqs"]), (path, hand)
+    assert seen >= 4 and deals
+
+    # the most common way to see a turn: a turn card is solved on the spot and agrees with the whole solve
+    path, cards = max(deals, key=lambda d: pontiac.query(whole, d[1][0])["line_frequency"])
+    turn = next(c for c in cards if c.endswith("=9h"))
+    a = pontiac.query(whole, turn)
+    kept = tmp_path / "turn.pontiac"
+    b = pontiac.query(lib, turn, accuracy=0.05, save_turn=kept)
+    t = b["turn_solve"]
+    assert t["card"] == "9h" and t["exploitability_pct"] <= 0.05 and t["stopped_because"] == "target_reached"
+    assert b["board"] == a["board"] and b["pot_bb"] == a["pot_bb"] and b["player"] == a["player"]
+    assert [x["name"] for x in a["actions"]] == [x["name"] for x in b["actions"]]
+    assert t["ev_difference_pct_of_pot"] < 1.0
+    assert abs(a["range_ev_bb"] - b["range_ev_bb"]) < 0.01 * a["pot_bb"]
+    for x, y in zip(a["actions"], b["actions"]):
+        assert abs(x["frequency"] - y["frequency"]) < 0.08
+    # the kept turn is an ordinary saved solve that starts on the turn
+    again = pontiac.query(kept, "turn")
+    assert again["board"] == b["board"] and freqs(again) == freqs(b)
+    # further down the same turn: a river
+    river = pontiac.query(lib, turn + "/BB_check/SB_check/river=2s", accuracy=0.05)
+    assert river["street"] == "river" and river["kind"] == "decision" and river["pot_bb"] == a["pot_bb"]
+
+    # a whole solve saved earlier packs to the same thing
+    lib2 = tmp_path / "packed.plib"
+    assert pontiac.pack(whole, lib2)["flop_nodes"] == r["library"]["flop_nodes"]
+    assert freqs(pontiac.query(lib2, "flop/BB_check")) == freqs(pontiac.query(lib, "flop/BB_check"))
+
+
+def test_library_file_errors_are_readable(tmp_path):
+    with pytest.raises(pontiac.SolverError, match="flop spots"):
+        pontiac.solve(SPOT, library=tmp_path / "x.plib")
+    with pytest.raises(pontiac.SolverError, match="node_locks"):
+        pontiac.solve({**FLOP_SPOT, "node_locks": [{"node": "flop", "action_freqs": {"check": 1.0}}]}, library=tmp_path / "x.plib")
+    lib = tmp_path / "flop.plib"
+    pontiac.solve({**FLOP_SPOT, "target_exploitability_pct": 2.0}, library=lib)
+    with pytest.raises(pontiac.SolverError, match="cannot come here"):
+        pontiac.query(lib, "flop/BB_check/SB_check/turn=Ks")
+    bad = tmp_path / "cut.plib"
+    bad.write_bytes(lib.read_bytes()[:-200])
+    with pytest.raises(pontiac.SolverError, match="cut short or damaged"):
+        pontiac.query(bad, "flop")
+
+
+SWEEP_SPOT = {"players": ["BTN", "BB"], "effective_stack_bb": 20, "pot_bb": 6, "board": "Qh8c3h",
+              "ranges": {"BTN": "TT+,AQs+,AKo,KQs", "BB": "99-66,AJs-ATs,KJs,QJs,JTs"},
+              "bet_tree": {"flop": {"bet": [0.5], "raise": []}, "turn": {"bet": [0.75], "raise": []}, "river": {"bet": [0.75], "raise": []}, "allin_threshold": 0.67},
+              "rake": 0, "target_exploitability_pct": 1.0, "max_seconds": 30}
+
+
+def test_sweep_flop_lists():
+    every = pontiac.sweep_flops("all")
+    assert every["flops"] == 1755 and sum(x["weight"] for x in every["list"]) == 22100
+    some = pontiac.sweep_flops(50)
+    assert some["flops"] == 50 and len({x["flop"] for x in some["list"]}) == 50
+    paired = sum(1 for x in some["list"] if x["texture"]["pairing"] == "paired") / 50
+    assert 0.12 <= paired <= 0.22  # 17% of all flops are paired
+    with pytest.raises(pontiac.SolverError):
+        pontiac.sweep_flops("Qh8c")
+
+
+def test_sweep_with_a_habit_solves_each_flop_twice(tmp_path):
+    # the big blind folds too little: the button should gain from it on every flop
+    spot = dict(SWEEP_SPOT, habits=[{"player": "BB", "effect": "fold_less", "strength": 0.6, "street": "all"}])
+    out = tmp_path / "habit"
+    r = pontiac.sweep(spot, flops=["KcTd2h", "8c7c5d"], out_dir=out)
+    assert r["locked"] is True and r["flops"] == 2 and r["with_locks_failed"] == []
+    for x in r["rows"]:
+        w = x["with_locks"]
+        assert w["locked_decisions"] > 0
+        # both solves split the same pot
+        assert abs(sum(p["ev_bb"] for p in w["players"].values()) - 6) < 0.05
+        assert abs(sum(w["ev_change_bb"].values())) < 0.1
+        assert abs(w["ev_change_bb"]["BTN"] - (w["players"]["BTN"]["ev_bb"] - x["players"]["BTN"]["ev_bb"])) < 0.002
+        assert w["ev_change_bb"]["BTN"] > -0.05, "a player who can adjust does not lose to a habit"
+    a = r["all_flops"]["with_locks"]
+    assert a["flops"] == 2 and abs(a["ev_change_bb"]["BTN"] + a["ev_change_bb"]["BB"]) < 0.1
+    assert abs(a["ev_change_bb"]["BTN"] - sum(x["with_locks"]["ev_change_bb"]["BTN"] for x in r["rows"]) / 2) < 0.002
+    assert "with_locks" in r["by_kind_of_flop"]["suits"]["rainbow"]
+    head = (out / "summary.csv").read_text().splitlines()[0]
+    assert head.endswith("BB_ev_bb_with_locks,BTN_ev_bb_with_locks,BB_ev_change_bb,BTN_ev_change_bb")  # out of position first
+    assert len((out / "summary.csv").read_text().splitlines()[1].split(",")) == len(head.split(","))
+    # the library files are the normal solves, and a normal sweep in the same folder is a different spot
+    assert (out / "KcTd2h.plib").is_file()
+    with pytest.raises(pontiac.SolverError):
+        pontiac.sweep(SWEEP_SPOT, flops=["KcTd2h"], out_dir=out)
+    # a second sweep takes its flops from the first one's folder: same flops, same weights
+    plain = pontiac.sweep(SWEEP_SPOT, flops=str(out), out_dir=tmp_path / "plain")
+    assert [(x["flop"], x["weight"]) for x in plain["rows"]] == [(x["flop"], x["weight"]) for x in r["rows"]]
+    assert plain["locked"] is False and "with_locks" not in plain["rows"][0] and "with_locks" not in plain["all_flops"]
+    with pytest.raises(pontiac.SolverError):
+        pontiac.sweep(SWEEP_SPOT, flops=str(tmp_path), out_dir=tmp_path / "none")
+
+
+def test_sweep_solves_keeps_files_and_resumes(tmp_path):
+    out = tmp_path / "study"
+    r = pontiac.sweep(SWEEP_SPOT, flops=["KcTd2h", "8c7c5d"], out_dir=out)
+    assert r["flops"] == 2 and r["solved_now"] == 2 and r["stopped_before_target"] == []
+    rows = {x["flop"]: x for x in r["rows"]}
+    assert rows["8c7c5d"]["texture"]["straights_possible"] == 2 and rows["KcTd2h"]["texture"]["suits"] == "rainbow"
+    for x in rows.values():
+        assert abs(sum(p["ev_bb"] for p in x["players"].values()) - 6) < 0.05
+        assert abs(sum(p["equity"] for p in x["players"].values()) - 1) < 0.01
+        assert abs(sum(x["first_to_act"]["actions"].values()) - 1) < 1e-3
+    # the button holds the big pairs: far more of its range is far ahead on a dry king-high flop
+    k = rows["KcTd2h"]["players"]
+    assert k["BTN"]["share_at_75_equity_or_more"] > 0.5 > k["BB"]["share_at_75_equity_or_more"]
+    assert r["all_flops"]["flops"] == 2 and (out / "summary.csv").read_text().count("\n") == 3
+    # each flop is a library file that answers questions, and its numbers match the row
+    q = pontiac.query(out / "KcTd2h.plib", "flop/BB_check")
+    assert abs(1 - freqs(q)["check"] - rows["KcTd2h"]["after_a_check"]["bets"]) < 0.01
+    # asking again solves only what is missing
+    again = pontiac.sweep(SWEEP_SPOT, flops=["KcTd2h", "8c7c5d", "Qc5c4c"], out_dir=out)
+    assert again["solved_now"] == 1 and again["kept_from_before"] == 2
+    # a different spot must not be mixed into the same folder
+    other = dict(SWEEP_SPOT, pot_bb=8)
+    with pytest.raises(pontiac.SolverError):
+        pontiac.sweep(other, flops=["KcTd2h"], out_dir=out)
+
+
+def test_mcp_server_runs_a_small_study(tmp_path):
+    """Drives `python -m pontiac mcp` the way an assistant's client does: one JSON message per line."""
+    import os
+    import subprocess
+    import sys
+    env = dict(os.environ, PONTIAC_WORK=str(tmp_path))
+    p = subprocess.Popen([sys.executable, "-m", "pontiac", "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=env, cwd=Path(__file__).parent.parent)
+    n = [0]
+
+    def rpc(method, params=None):
+        n[0] += 1
+        p.stdin.write(json.dumps({"jsonrpc": "2.0", "id": n[0], "method": method, "params": params or {}}) + "\n")
+        p.stdin.flush()
+        r = json.loads(p.stdout.readline())
+        assert r["id"] == n[0] and "error" not in r, r
+        return r["result"]
+
+    def tool(name, **args):
+        r = rpc("tools/call", {"name": name, "arguments": args})
+        text = r["content"][0]["text"]
+        return r["isError"], (json.loads(text) if text[:1] in "{[" else text)
+
+    try:
+        init = rpc("initialize", {"protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": {"name": "test", "version": "0"}})
+        assert init["protocolVersion"] == "2025-03-26" and init["serverInfo"]["name"] == "pontiac-solver"
+        p.stdin.write(json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}) + "\n")  # no answer expected
+        names = {t["name"] for t in rpc("tools/list")["tools"]}
+        assert {"guide", "solve_start", "sweep_start", "job_status", "sweep_summary", "query"} <= names
+        assert len(rpc("prompts/list")["prompts"]) >= 3
+        err, guide = tool("guide")
+        assert not err and "Spot file" in guide
+        err, started = tool("sweep_start", spot=SWEEP_SPOT, flops=["KcTd2h", "8c7c5d"], folder="study")
+        assert not err
+        for _ in range(12):
+            err, st = tool("job_status", job=started["job"], wait_seconds=20)
+            assert not err
+            if not st["running"]:
+                break
+        assert not st["running"] and st["flops_finished"] == 2 and "error" not in st
+        err, summary = tool("sweep_summary", folder="study")
+        assert not err and len(summary["rows"]) == 2 and summary["all_flops"]["flops"] == 2
+        err, q = tool("query", file="study/KcTd2h.plib", node="flop/BB_check", hand="AA")
+        assert not err and q["player"] == "BTN"
+        # mistakes come back as a message the assistant can act on, and names cannot leave the work folder
+        err, msg = tool("query", file="../outside.plib", node="flop")
+        assert err and "outside the work folder" in msg
+        err, msg = tool("sweep_summary", folder="nothing-here")
+        assert err
+    finally:
+        p.stdin.close()
+        p.wait(timeout=20)
+
+
+def test_each_action_is_priced_per_hand(tmp_path):
+    save = tmp_path / "spot.pontiac"
+    pontiac.solve(SPOT, save=save)
+    q = pontiac.query(save, NODE, hand="Q9s")
+    for row in [q["by_class"]["Q9s"], *q["by_combo"].values()]:
+        ev, cost, fr = row["action_ev_bb"], row["action_cost_bb"], row["freqs"]
+        assert set(ev) == set(cost) == set(fr)
+        assert min(cost.values()) == 0 and all(c >= 0 for c in cost.values())
+        assert abs(max(ev.values()) - ev[min(cost, key=cost.get)]) < 1e-9
+        # the hand's value is its actions' values weighted by how often it takes each
+        assert abs(sum(ev[a] * fr[a] for a in ev) - row["ev_bb"]) < 0.01
+        # folding gives up everything the hand was worth; an action it takes often costs next to nothing
+        assert cost["fold"] > 2 and cost[max(fr, key=fr.get)] < 0.1

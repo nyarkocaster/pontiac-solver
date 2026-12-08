@@ -96,7 +96,13 @@ input.input-error {
   --danger: 255 138 128; --suit-h: 255 107 122; --suit-d: 110 168 255; --suit-c: 95 201 128;
   color-scheme: dark;
 }
+/* Everything is sized in rem, so this one figure sets how dense the whole app is. 15px (the browser's own default is
+   16) fits about a seventh more on a screen; Pro mode hides the explanations on top of that. */
+html { font-size: 15px; }
 html, body { background: rgb(var(--paper)); }
+/* colour-blind-safe suits: vermilion hearts, blue diamonds, green clubs, chosen to stay apart without red against green */
+html.cb { --suit-h: 190 84 0; --suit-d: 0 114 178; --suit-c: 0 135 98; }
+html.cb.dark { --suit-h: 240 130 40; --suit-d: 86 180 233; --suit-c: 40 190 150; }
 .suit-h { color: rgb(var(--suit-h)); } .suit-d { color: rgb(var(--suit-d)); } .suit-c { color: rgb(var(--suit-c)); }
 /* dark panels get a faint sheen and a bright top edge, like polished trim */
 .dark .bg-paper .panel, .dark .bg-paper section.bg-surface, .dark .bg-paper aside .bg-surface { background-image: linear-gradient(180deg, rgb(255 255 255 / 0.04), rgb(255 255 255 / 0) 40%); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.07), 0 8px 24px rgb(0 0 0 / 0.28); }
@@ -113,3 +119,50 @@ html, body { background: rgb(var(--paper)); }
 .bg-paper ::selection { background: rgb(var(--felt) / 0.35); }
 .bg-paper * { scrollbar-color: rgb(var(--rule)) transparent; }
 .bg-paper .step-num.step-num { background: linear-gradient(180deg, rgb(var(--felt-hi)), rgb(var(--felt-dark))); color: #fff; box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.25); }
+
+/* a picked board card: a tinted square with a clear edge; the rank and suit stay readable */
+.bg-paper .deck-btn.deck-on { background: rgb(var(--felt) / 0.2); border-color: rgb(var(--felt-hi)); box-shadow: inset 0 0 0 1px rgb(var(--felt-hi)); }
+/* pro mode: explanations go, facts stay (class "fact"), panels pack tighter */
+.pro .hint:not(.fact), .pro .explain { display: none !important; }
+.pro .bg-paper .panel { padding: 0.625rem 0.75rem; }
+
+/* Tools pages: what you set on the left, what comes out on the right; each side scrolls on its own, the page never does */
+.tools-two { height: 100%; display: grid; gap: 1.25rem; grid-template-columns: 340px minmax(0, 1fr); }
+.tools-side, .tools-main { min-height: 0; overflow-y: auto; padding-right: 0.25rem; }
+
+/* ---- feedback: every press answers at once, and work in progress is always in sight ---- */
+button, [role="tab"], summary, select, a {
+  transition: background-color 0.12s, border-color 0.12s, color 0.12s, opacity 0.12s, box-shadow 0.12s, transform 0.05s, filter 0.05s;
+}
+button:not(:disabled):active, [role="tab"]:active { transform: translateY(1px); filter: brightness(0.9); }
+button:disabled { cursor: not-allowed; }
+button:focus-visible, [role="tab"]:focus-visible, summary:focus-visible, a:focus-visible { outline: 2px solid rgb(var(--felt)); outline-offset: 2px; }
+
+/* the line under the menu bar while the backend is working: thin and slow, a sign and not a show */
+.busy-bar { position: absolute; left: 0; right: 0; bottom: -2px; height: 2px; overflow: hidden; opacity: 0; transition: opacity 0.3s; pointer-events: none; }
+.busy-bar.on { opacity: 0.7; }
+.busy-bar::before { content: ""; position: absolute; top: 0; bottom: 0; width: 22%; background: linear-gradient(90deg, transparent, rgb(var(--felt)), transparent); animation: busy-slide 2.2s ease-in-out infinite; }
+@keyframes busy-slide { from { left: -22%; } to { left: 100%; } }
+html.is-busy, html.is-busy button:not(:disabled) { cursor: progress; }
+
+/* a progress bar that visibly moves even while its length stands still */
+.bar-live { background-image: linear-gradient(110deg, transparent 35%, rgb(255 255 255 / 0.35) 50%, transparent 65%); background-size: 200% 100%; animation: bar-sheen 1.4s linear infinite; }
+@keyframes bar-sheen { from { background-position: 200% 0; } to { background-position: 0 0; } }
+
+/* "thinking": three red lights that come on one after another and go out together, like the start of a race */
+.thinking { display: inline-flex; align-items: center; gap: 3px; height: 14px; vertical-align: middle; }
+.thinking i { width: 7px; height: 7px; border-radius: 50%; background: #5a1118; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.35); animation: start-light 2s linear infinite; }
+.thinking i:nth-child(2) { animation-name: start-light-2; }
+.thinking i:nth-child(3) { animation-name: start-light-3; }
+@keyframes start-light { 0%, 8% { background: #5a1118; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.35); } 12%, 88% { background: #ff2a3a; box-shadow: 0 0 5px 1px rgb(255 42 58 / 0.7); } 92%, 100% { background: #5a1118; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.35); } }
+@keyframes start-light-2 { 0%, 33% { background: #5a1118; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.35); } 37%, 88% { background: #ff2a3a; box-shadow: 0 0 5px 1px rgb(255 42 58 / 0.7); } 92%, 100% { background: #5a1118; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.35); } }
+@keyframes start-light-3 { 0%, 58% { background: #5a1118; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.35); } 62%, 88% { background: #ff2a3a; box-shadow: 0 0 5px 1px rgb(255 42 58 / 0.7); } 92%, 100% { background: #5a1118; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.35); } }
+
+/* content being replaced: held, slightly dimmed, not clickable */
+.stale { opacity: 0.55; pointer-events: none; transition: opacity 0.15s; }
+
+@media (prefers-reduced-motion: reduce) {
+  .busy-bar::before, .bar-live { animation-duration: 4s; }
+  .thinking i { animation: none; background: #ff2a3a; }
+  button:not(:disabled):active { transform: none; }
+}

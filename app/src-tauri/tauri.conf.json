@@ -8,13 +8,14 @@
   },
   "package": {
     "productName": "Pontiac Solver",
-    "version": "0.13.3"
+    "version": "0.15.0"
   },
   "tauri": {
     "allowlist": {
       "dialog": { "open": true, "save": true },
       "fs": { "readFile": true, "writeFile": true },
-      "shell": { "open": "^https://github.com/" }
+      "shell": { "open": "^https://github.com/" },
+      "window": { "requestUserAttention": true }
     },
     "bundle": {
       "active": true,

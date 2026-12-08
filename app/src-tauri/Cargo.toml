@@ -1,6 +1,6 @@
 [package]
 name = "desktop-postflop"
-version = "0.13.3"
+version = "0.15.0"
 description = "Pontiac Solver: free no-limit hold'em solver with node locking"
 authors = ["Wataru Inariba"]
 license = "AGPL-3.0-or-later"
@@ -14,15 +14,18 @@ rust-version = "1.65"
 tauri-build = { version = "1.5.0", features = [] }
 
 [dependencies]
+# the same allocator the headless program uses: solves ask for many short-lived blocks from many threads at once
+mimalloc = { version = "0.1", default-features = false }
 serde_json = "1.0.107"
 serde = { version = "1.0.188", features = ["derive"] }
-tauri = { version = "1.5.0", features = ["dialog-open", "dialog-save", "fs-read-file", "fs-write-file", "shell-open"] }
+tauri = { version = "1.5.0", features = ["dialog-open", "dialog-save", "fs-read-file", "fs-write-file", "shell-open", "window-request-user-attention"] }
 # NOTE(nodelock dev branch): switched to local engine clone so engine patches apply.
 # Revert to the git dependency before merging upstream. For a fresh clone of this fork use:
 #   postflop-solver = { git = "https://github.com/tonyet/postflop-solver", branch = "nodelock", features = ["custom-alloc"] }
 postflop-solver = { path = "../../engine", features = ["custom-alloc"] }
 multiway = { path = "../../multiway" }
 pushfold = { path = "../../pushfold" }
+plib = { path = "../../library" }
 rayon = "1.8.0"
 sysinfo = "0.29.10"
 indexmap1 = { package = "indexmap", version = "1", features = ["std"] }

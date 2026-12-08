@@ -71,7 +71,7 @@ use multiway::study::*;
 
 fn spec(leaks: Vec<Leak3>) -> Spec3 {
     Spec3 {
-        ranges: [
+        min_bet: 0.0, ranges: [
             "99-22,A9s-A2s,K9s-K2s,Q9s+,J9s+,T8s+,97s+,86s+,75s+,65s,54s,ATo-A8o,KTo+,QTo+,JTo".into(),
             "TT-22,AJs-A2s,KTs+,QTs+,JTs,T9s,98s,87s,76s,AQo-ATo,KQo,KJo".into(),
             "AA-22,AKs-A2s,K9s+,Q9s+,J9s+,T8s+,98s,87s,76s,65s,AKo-ATo,KJo+,QJo".into(),

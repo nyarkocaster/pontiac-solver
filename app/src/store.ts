@@ -1,7 +1,7 @@
 import { defineStore } from "pinia";
 import { sanitizeBetString } from "./utils";
 
-export type NavView = "builder" | "library" | "guided" | "threeway" | "pushfold" | "solver" | "results";
+export type NavView = "builder" | "library" | "guided" | "threeway" | "pushfold" | "about" | "solver" | "results";
 
 export type SideView =
   | "oop-range"
@@ -209,9 +209,28 @@ export const useStore = defineStore("app", {
     /** a heads-up preflop line handed to Study a spot */
     preflopLine: null as null | { stack: number; ante: number; path: string; button: string; bigBlind: string },
     /** "dark" or "light"; remembered between sessions when the browser allows it */
+    /** A chime when a long solve finishes. */
+    soundOn: ((() => { try { return localStorage.getItem("pontiac-sound") !== "off"; } catch { return true; } })()) as boolean,
+    /** the sound a finished long solve makes; "on" from earlier versions means the chime */
+    soundKind: ((() => { try { const v = localStorage.getItem("pontiac-sound"); return v === "off" ? "off" : v === "engine" ? "engine" : "chime"; } catch { return "chime"; } })()) as "chime" | "engine" | "off",
+    /** Pro mode: explanations hidden and panels packed tighter, for people who know the screens. */
+    proMode: ((() => { try { return localStorage.getItem("pontiac-pro") === "on"; } catch { return false; } })()) as boolean,
     theme: ((() => { try { return localStorage.getItem("pontiac-theme") || "dark"; } catch { return "dark"; } })()) as "dark" | "light",
     /** which screen holds the result of the last solve started from the builder */
     lastResult: "" as "" | "guided" | "threeway",
+    /** two-player results open as tabs; each has its own solve in the backend, numbered by `id` */
+    /** `win`: which of the two side-by-side windows the tab lives in (0 = left, the only one in a single view; 1 = right) */
+    tabs: [] as { id: number; title: string; /** the long description, shown as the tooltip */ full?: string; ready: boolean; kind: "two" | "three"; win: 0 | 1 }[],
+    /** the tab on screen in each window (0 = none), and which window the keyboard belongs to */
+    shown: [0, 0] as [number, number],
+    focusWin: 0 as 0 | 1,
+    /** kept in step with `shown` and `focusWin`: the result that has the keyboard… */
+    activeTab: 0,
+    /** …and the one beside it, or 0 for a single view */
+    splitTab: 0,
+    nextTab: 1,
+    /** a three-player result is open (it has one place of its own beside the tabs) */
+    threeOpen: false,
     /** Set by the node-lock editor to ask RunSolver to re-init + re-solve with locks. */
     nodelockResolveRequested: false,
     sideView: "oop-range" as SideView,

@@ -43,6 +43,10 @@ jobs:
             cli_out: pontiac-linux-x64
             tauri_args: ""
     runs-on: ${{ matrix.os }}
+    # Nobody on the project can test the macOS build, so it never holds up the others: if it fails or is cancelled,
+    # the run still counts as passed and a release is published with the Windows and Linux files.
+    continue-on-error: ${{ matrix.name == 'macos-universal' }}
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
 
@@ -106,6 +110,7 @@ jobs:
         run: |
           (cd multiway && cargo test --release && cargo run --release --bin mwcheck)
           (cd pushfold && cargo test --release accurate_mode_resumes_exactly)
+          (cd checks && cargo run --release --bin review_check)
 
       # ---- desktop app ----
       - name: Build the desktop app
@@ -113,6 +118,9 @@ jobs:
         shell: bash
         run: |
           npm ci
+          node scripts/test_hand_formats.mjs
+          node scripts/test_hand_formats.mjs tests/leaks.test.ts
+          node scripts/test_hand_formats.mjs tests/activity.test.ts
           npm run tauri build -- ${{ matrix.tauri_args }}
 
       - name: Collect the files
@@ -136,7 +144,9 @@ jobs:
 
   publish:
     needs: build
-    if: startsWith(github.ref, 'refs/tags/v')
+    # Runs even when a build job was cancelled (the macOS job often never gets a machine and is cancelled waiting),
+    # so a release is not held up by it; the Windows files must be there, checked below.
+    if: ${{ always() && startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -144,6 +154,8 @@ jobs:
         with:
           path: out
           merge-multiple: true
+      - name: The Windows files are present
+        run: ls out && ls out | grep -i -E '\.(msi|exe)$'
       - name: Checksums
         run: cd out && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
       - uses: softprops/action-gh-release@v2

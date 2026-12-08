@@ -5,6 +5,7 @@
       <div class="seg" role="group" aria-label="How many flops">
         <button v-for="n in [8, 24, 49, 95]" :key="n" :class="count === n ? 'seg-on' : ''" :disabled="busy" @click="count = n">{{ n }} flops</button>
       </div>
+      <label class="flex items-center gap-1 text-sm" :title="`Any number from 1 to ${MOST}. The four buttons are sizes that keep the kinds of flop in proportion; time grows in step with the number.`">or <input v-model.number="typed" type="number" min="1" :max="MOST" class="input !py-1 !px-2 !w-24" :disabled="busy" aria-label="How many flops, any number" /></label>
       <button v-if="!busy" class="btn-quiet" :disabled="disabled" @click="run">{{ rows.length ? "Run again" : "Run the flop report" }}</button>
       <button v-else class="btn-quiet" @click="stop">Stop and keep these</button>
       <button v-if="rows.length && !busy" class="text-xs text-felt font-bold underline" @click="download">Download as a spreadsheet file</button>
@@ -21,7 +22,13 @@
     <p v-if="error" class="mt-2 text-sm font-bold text-danger">{{ error }}</p>
 
     <template v-if="rows.length">
-      <div class="overflow-x-auto mt-3">
+      <div class="flex flex-wrap items-center gap-1.5 mt-3 text-sm" role="group" aria-label="Show only these kinds of flop">
+        <span class="text-xs text-muted mr-1">Show only</span>
+        <button v-for="t in TEXTURES" :key="t.id" class="chip" :class="want.has(t.id) ? 'chip-on' : ''" :aria-pressed="want.has(t.id)" @click="toggle(t.id)">{{ t.label }} <span class="text-xs opacity-70">{{ rows.filter(t.test).length }}</span></button>
+        <button v-if="want.size" class="text-xs underline text-muted ml-1" @click="want = new Set()">All flops</button>
+      </div>
+      <p v-if="want.size && !shown.length" class="text-sm text-muted mt-2">None of the {{ rows.length }} flops is of that kind.</p>
+      <div class="overflow-x-auto mt-2">
         <table class="w-full text-sm tabular-nums">
           <thead>
             <tr class="text-left text-xs text-muted">
@@ -43,7 +50,12 @@
               <td class="text-right text-xs">{{ r.ipSize }}</td>
             </tr>
             <tr class="border-t-2 border-rule font-bold">
-              <td class="py-1" title="Weighted by how often each kind of flop is dealt">Average of {{ rows.length }}</td>
+              <td class="py-1" title="Weighted by how often each kind of flop is dealt">Average of {{ shown.length }}{{ want.size ? " shown" : "" }}</td>
+              <td class="text-right pr-2">{{ pc(avg((r) => r.heroEq, shown)) }}</td><td class="text-right pr-2">{{ pc(avg((r) => r.heroEv, shown)) }}</td>
+              <td class="text-right pr-2">{{ pc(avg((r) => r.oopBet, shown)) }}</td><td class="text-right pr-2">{{ pc(avg((r) => r.ipBet, shown)) }}</td><td></td>
+            </tr>
+            <tr v-if="want.size" class="text-muted">
+              <td class="py-1">Average of all {{ rows.length }}</td>
               <td class="text-right pr-2">{{ pc(avg((r) => r.heroEq)) }}</td><td class="text-right pr-2">{{ pc(avg((r) => r.heroEv)) }}</td>
               <td class="text-right pr-2">{{ pc(avg((r) => r.oopBet)) }}</td><td class="text-right pr-2">{{ pc(avg((r) => r.ipBet)) }}</td><td></td>
             </tr>
@@ -109,7 +121,10 @@ function describe(f: string) {
   return { ways, high, suits, paired, joined, kind: [paired ? "paired" : joined ? "connected" : "", ns === 1 ? "one suit" : ns === 2 ? "two-tone" : "rainbow"].filter(Boolean).join(", ") };
 }
 
-const count = ref(8); const rows = ref<Row[]>([]); const busy = ref(false); const error = ref("");
+const MOST = spread(100000).length; // every kind of flop the list can make
+const count = ref(8);
+const typed = computed({ get: () => count.value, set: (v: number | string) => { const n = Math.round(Number(v)); if (n >= 1) count.value = Math.min(MOST, n); } });
+ const rows = ref<Row[]>([]); const busy = ref(false); const error = ref("");
 const nowFlop = ref(""); const elapsed = ref(0); const perFlop = ref(0);
 let token = 0; let timer = 0;
 async function run() {
@@ -142,9 +157,30 @@ type ColId = (typeof COLS)[number]["id"];
 const label = (id: ColId) => ({ flop: "Flop", heroEq: `${props.hero} wins`, heroEv: `${props.hero}'s share of the pot`, oopBet: `${props.oop} bets first`, ipBet: `${props.ip} bets when checked to`, ipSize: "Favourite size" })[id];
 const sortBy = ref<ColId>("flop"); const sortDown = ref(true);
 const sort = (id: ColId) => { if (sortBy.value === id) sortDown.value = !sortDown.value; else { sortBy.value = id; sortDown.value = true; } };
+// kinds of flop to show; within one line (suits, pairing, height) picks widen, across lines they narrow
+const TEXTURES: { id: string; group: string; label: string; test: (r: Row) => boolean }[] = [
+  { id: "paired", group: "shape", label: "Paired", test: (r) => r.paired },
+  { id: "connected", group: "shape", label: "Connected", test: (r) => r.joined },
+  { id: "dry", group: "shape", label: "Unpaired, not connected", test: (r) => !r.paired && !r.joined },
+  { id: "mono", group: "suits", label: "One suit", test: (r) => r.suits === "One suit" },
+  { id: "two", group: "suits", label: "Two-tone", test: (r) => r.suits === "Two of a suit" },
+  { id: "rainbow", group: "suits", label: "Rainbow", test: (r) => r.suits === "Three suits" },
+  { id: "ace", group: "high", label: "Ace high", test: (r) => r.high === "Ace high" },
+  { id: "kq", group: "high", label: "King or queen high", test: (r) => r.high === "King or queen high" },
+  { id: "jt", group: "high", label: "Jack or ten high", test: (r) => r.high === "Jack or ten high" },
+  { id: "low", group: "high", label: "Nine high or lower", test: (r) => r.high === "Nine high or lower" },
+];
+const want = ref(new Set<string>());
+function toggle(id: string) { const n = new Set(want.value); if (n.has(id)) n.delete(id); else n.add(id); want.value = n; }
+const shown = computed(() => {
+  if (!want.value.size) return rows.value;
+  const groups = new Map<string, ((r: Row) => boolean)[]>();
+  for (const t of TEXTURES) if (want.value.has(t.id)) groups.set(t.group, [...(groups.get(t.group) ?? []), t.test]);
+  return rows.value.filter((r) => [...groups.values()].every((tests) => tests.some((f) => f(r))));
+});
 const sorted = computed(() => {
-  const id = sortBy.value; if (id === "flop" || id === "ipSize") return sortDown.value ? rows.value : [...rows.value].reverse();
-  return [...rows.value].sort((a, b) => (sortDown.value ? b[id] - a[id] : a[id] - b[id]));
+  const id = sortBy.value; if (id === "flop" || id === "ipSize") return sortDown.value ? shown.value : [...shown.value].reverse();
+  return [...shown.value].sort((a, b) => (sortDown.value ? b[id] - a[id] : a[id] - b[id]));
 });
 const pc = (v: number) => Math.round(v * 100) + "%";
 const avg = (f: (r: Row) => number, list: Row[] = rows.value) => { const w = list.reduce((a, r) => a + r.ways, 0); return w ? list.reduce((a, r) => a + f(r) * r.ways, 0) / w : 0; };
@@ -170,6 +206,8 @@ const notes = computed(() => {
 </script>
 
 <style scoped>
+.chip { @apply px-2 py-0.5 rounded-full border border-rule bg-surface hover:border-felt; }
+.chip-on { @apply border-felt bg-felt text-white; }
 .hint { @apply text-xs text-muted; }
 .btn-quiet { @apply px-3 py-1.5 rounded-lg border border-rule bg-surface text-sm font-bold hover:border-felt disabled:opacity-50; }
 .seg { @apply inline-flex rounded-lg border border-rule overflow-hidden text-xs font-bold; }

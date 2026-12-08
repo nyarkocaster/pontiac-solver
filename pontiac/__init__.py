@@ -16,8 +16,8 @@ from pathlib import Path
 
 from ._binary import binary
 
-__version__ = "0.13.3"
-__all__ = ["solve", "query", "estimate", "pushfold", "pushfold3", "preflop", "icm", "version", "SolverError", "binary",
+__version__ = "0.15.0"
+__all__ = ["solve", "sweep", "sweep_flops", "query", "pack", "info", "estimate", "pushfold", "pushfold3", "preflop", "icm", "version", "SolverError", "binary",
            "example", "examples", "guide", "selftest"]
 
 
@@ -52,8 +52,10 @@ def _spot_file(spot):
     return f.name, True
 
 
-def solve(spot, save=None, timeout=None, progress=False):
+def solve(spot, save=None, timeout=None, progress=False, library=None):
     """Solves a spot. `save`: file to keep the full solve in, for `query`.
+    `library`: also write a library file (two-player flop spots): the flop strategy and values
+    only, a few tens of kilobytes; `query` on it solves a turn again when a path asks for one.
     `timeout`: hard limit in seconds for the whole call (the spot's own `max_seconds`
     is the normal way to bound a solve; it keeps the result reached so far).
     `progress`: show the solver's progress lines."""
@@ -62,20 +64,84 @@ def solve(spot, save=None, timeout=None, progress=False):
         args = ["solve", path]
         if save:
             args += ["--save", str(save)]
+        if library:
+            args += ["--library", str(library)]
         return _run(args, timeout=timeout, progress=progress)
     finally:
         if temp:
             os.unlink(path)
 
 
-def query(saved, node, hand=None, detail="class"):
+def query(saved, node, hand=None, detail="class", normal=False, accuracy=None, max_seconds=None, save_turn=None):
     """One node of a saved solve. `node` is a path such as
     "flop/BB_check/SB_bet0.33/BB_call/turn=7h". `hand` narrows the answer to one
-    exact hand ("AhKd") or one hand class ("AKs"). `detail="combo"` lists every exact hand."""
+    exact hand ("AhKd") or one hand class ("AKs"). `detail="combo"` lists every exact hand.
+    `normal=True`: for a three-player solve saved with a lock or habit, read the
+    normal solve instead of the locked one.
+
+    `saved` may be a library file. A path on the flop is answered from the file. A path that goes
+    past a turn card solves that turn (and its rivers) first, from the ranges the stored flop
+    strategy leaves each player, and the answer gains `turn_solve`. `accuracy` (percent of the pot,
+    default 0.1) and `max_seconds` (default 60) bound that solve; `save_turn` keeps it as an
+    ordinary saved solve that starts on the turn, so further questions about it need no solving."""
     args = ["query", str(saved), "--node", node, "--detail", detail]
+    if accuracy is not None:
+        args += ["--accuracy", str(accuracy)]
+    if max_seconds is not None:
+        args += ["--max-seconds", str(max_seconds)]
+    if save_turn:
+        args += ["--save-turn", str(save_turn)]
     if hand:
         args += ["--hand", hand]
+    if normal:
+        args += ["--normal"]
     return _run(args)
+
+
+def sweep(spot, flops=25, out_dir="sweep", seed=1, fresh=False, timeout=None, progress=False):
+    """Solves one two-player flop spot over many flops. Each flop is kept as a library file in
+    `out_dir` (for `query`), with `summary.json`, `summary.csv` and one row per flop.
+    `flops`: "all" (every different flop, 1,755), a number (that many, spread over all flops in
+    proportion to how often each comes), a list of flops, a file holding a list, or the folder
+    of a finished sweep (the same flops and weights, to set two sweeps side by side). The spot's
+    own `board` is ignored; its `max_seconds` and target apply to each flop. A spot with `habits`
+    or `node_locks` is solved twice per flop, and each row gains `with_locks` (see HEADLESS.md).
+    A sweep that was stopped carries on from the flops already in `out_dir`; `fresh=True`
+    starts over. Returns the summary, with every row under "rows"."""
+    path, temp = _spot_file(spot)
+    try:
+        if not isinstance(flops, (str, int, os.PathLike)):
+            flops = ",".join(flops)
+        args = ["sweep", path, "--flops", str(flops), "--out-dir", str(out_dir), "--seed", str(seed), "--rows"]
+        if fresh:
+            args.append("--fresh")
+        return _run(args, timeout=timeout, progress=progress)
+    finally:
+        if temp:
+            os.unlink(path)
+
+
+def sweep_flops(flops=25, seed=1):
+    """The flops `sweep` would solve for this choice, with what kind of flop each is. Solves nothing."""
+    if not isinstance(flops, (str, int, os.PathLike)):
+        flops = ",".join(flops)
+    f = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False)
+    json.dump({"players": ["A", "B"]}, f)
+    f.close()
+    try:
+        return _run(["sweep", f.name, "--flops", str(flops), "--seed", str(seed), "--list"])
+    finally:
+        os.unlink(f.name)
+
+
+def pack(saved, library):
+    """Makes a library file from a whole two-player flop solve saved earlier with `save`."""
+    return _run(["pack", str(saved), "-o", str(library)])
+
+
+def info(library):
+    """What a library file holds (the spot, the bet tree, how it was solved), without unpacking it."""
+    return _run(["info", str(library)])
 
 
 def estimate(spot):
@@ -211,10 +277,15 @@ def selftest(full=False):
 
     def three_players():
         spot = example("three_way_river")
-        r = solve(spot)
-        if r["exploitability_pct"] > spot["target_exploitability_pct"]:
-            raise AssertionError(f"reached only {r['exploitability_pct']}%")
-        return f"EVs {r['ev_bb']}"
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "three.pontiac")
+            r = solve(spot, save=path)
+            if r["exploitability_pct"] > spot["target_exploitability_pct"]:
+                raise AssertionError(f"reached only {r['exploitability_pct']}%")
+            first = next(iter(r["nodes"]))
+            q = query(path, first)
+            near(q["range_ev_bb"], r["nodes"][first]["range_ev_bb"], 0.001, "queried EV")
+        return f"EVs {r['ev_bb']}; saved and read back"
 
     def prize_money_postflop():
         spot = example("icm_bubble_river")

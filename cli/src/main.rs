@@ -4,11 +4,19 @@
 #[path = "../../app/src-tauri/src/study_core.rs"]
 mod study_core;
 mod three;
+mod sweep;
 
 use postflop_solver::*;
 use serde_json::{json, Map, Value};
 use std::time::Instant;
+use plib::Solved;
 use study_core::{collect_locks, Leak};
+
+// Every visit to a point in the tree asks for a few short-lived blocks of memory. With many threads the system's own
+// allocator can become the queue they all wait in (Windows' most of all); this one keeps a pool per thread.
+#[cfg(feature = "fast-alloc")]
+#[global_allocator]
+static ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Chips per big blind inside the engine (it works in whole chips).
@@ -33,7 +41,7 @@ fn parse_card(s: &str) -> Option<u8> {
     let r = RANKS.find(b[0].to_ascii_uppercase())?; let su = SUITS.find(b[1].to_ascii_lowercase())?;
     Some((r * 4 + su) as u8)
 }
-pub fn round(x: f64, d: i32) -> f64 { if !x.is_finite() { return f64::NAN; } let m = 10f64.powi(d); (x * m).round() / m }
+pub fn round(x: f64, d: i32) -> f64 { if !x.is_finite() { return f64::NAN; } let m = 10f64.powi(d); let r = (x * m).round() / m; if r == 0.0 { 0.0 } else { r } }
 
 // ------------------------------------------------------------------ spot file
 
@@ -42,6 +50,8 @@ struct Spot {
     raw: Value,
     card: CardConfig,
     tree: TreeConfig,
+    /// the smallest legal opening bet in chips: one big blind unless "min_bet_bb" says otherwise
+    min_bet: i32,
     target_pct: f64,
     max_seconds: f64,
     max_iterations: u32,
@@ -135,6 +145,7 @@ fn parse_spot(raw: &Value) -> Result<Spot, String> {
     Ok(Spot {
         card: CardConfig { range: [range(&names[0])?, range(&names[1])?], flop, turn, river },
         tree, names, raw: raw.clone(),
+        min_bet: (num("min_bet_bb").unwrap_or(1.0).max(0.0) * CHIPS).round() as i32,
         target_pct: num("target_exploitability_pct").unwrap_or(0.5),
         max_seconds: num("max_seconds").unwrap_or(600.0),
         max_iterations: num("max_iterations").unwrap_or(2000.0) as u32,
@@ -143,7 +154,7 @@ fn parse_spot(raw: &Value) -> Result<Spot, String> {
 }
 
 fn build(spot: &Spot) -> Result<PostFlopGame, String> {
-    let tree = ActionTree::new(spot.tree.clone())?;
+    let tree = ActionTree::new_with_min_bet(spot.tree.clone(), spot.min_bet)?;
     let mut game = PostFlopGame::with_config(spot.card.clone(), tree)?;
     if let Some(icm) = icm_setup(spot)? { game.set_custom_payoffs(icm.table(&game.terminal_amounts()))?; }
     Ok(game)
@@ -175,11 +186,11 @@ fn icm_setup(spot: &Spot) -> Result<Option<Icm>, String> {
 /// Where a path leads, plus what is needed to name actions there.
 struct Cursor { history: Vec<usize>, street_start: [i32; 2] }
 
-fn pot_now(game: &PostFlopGame) -> i32 { let t = game.total_bet_amount(); game.tree_config().starting_pot + t[0] + t[1] }
+fn pot_now<G: Solved>(game: &G) -> i32 { let t = game.total_bet_amount(); game.starting_pot() + t[0] + t[1] }
 
 /// Canonical action names at the current node: check, fold, call, allin, bet0.33 (share of the
 /// pot), raise2.5 (multiple of the bet being raised). Ties get the amount appended.
-fn action_names(game: &PostFlopGame, street_start: [i32; 2]) -> Vec<String> {
+fn action_names<G: Solved>(game: &G, street_start: [i32; 2]) -> Vec<String> {
     let acts = game.available_actions();
     let t = game.total_bet_amount();
     let me = game.current_player();
@@ -204,7 +215,7 @@ fn action_amount(a: &Action) -> f64 { match a { Action::Bet(x) | Action::Raise(x
 
 /// Walks a path like "flop/BB_check/SB_bet0.33/BB_call/turn=7h/BB_check". Street words and
 /// player prefixes are optional; a bet or raise matches the closest available size.
-fn walk(game: &mut PostFlopGame, names: &[String; 2], path: &str) -> Result<Cursor, String> {
+fn walk<G: Solved>(game: &mut G, names: &[String; 2], path: &str) -> Result<Cursor, String> {
     game.back_to_root();
     let mut cur = Cursor { history: vec![], street_start: [0, 0] };
     for tok in path.split('/').map(|t| t.trim()).filter(|t| !t.is_empty()) {
@@ -215,6 +226,7 @@ fn walk(game: &mut PostFlopGame, names: &[String; 2], path: &str) -> Result<Curs
             let cs = low.split(['=', ':']).last().unwrap_or("");
             let card = parse_card(cs).ok_or(format!("path '{path}': expected a card such as turn=7h, got '{tok}'"))?;
             if game.possible_cards() & (1u64 << card) == 0 { return Err(format!("path '{path}': card {cs} cannot come here")); }
+            game.prepare_card(card as usize)?;
             game.play(card as usize); cur.history.push(card as usize);
             cur.street_start = game.total_bet_amount();
             continue;
@@ -267,10 +279,10 @@ fn walk(game: &mut PostFlopGame, names: &[String; 2], path: &str) -> Result<Curs
 
 // ------------------------------------------------------------------ reports
 
-fn street_of(game: &PostFlopGame) -> &'static str { match game.current_board().len() { 3 => "flop", 4 => "turn", _ => "river" } }
+fn street_of<G: Solved>(game: &G) -> &'static str { match game.current_board().len() { 3 => "flop", 4 => "turn", _ => "river" } }
 
 /// Everything known about the current node. `detail`: "combo" adds every exact hand.
-fn report(game: &mut PostFlopGame, names: &[String; 2], cur: &Cursor, path: &str, detail: &str, only: Option<&str>) -> Value {
+fn report<G: Solved>(game: &mut G, names: &[String; 2], cur: &Cursor, path: &str, detail: &str, only: Option<&str>) -> Value {
     let board: Vec<String> = game.current_board().iter().map(|&c| card_name(c)).collect();
     let pot = pot_now(game) as f64 / CHIPS;
     let mut o = Map::new();
@@ -300,9 +312,11 @@ fn report(game: &mut PostFlopGame, names: &[String; 2], cur: &Cursor, path: &str
     if !reached { w = rawr.clone(); }
     let eq = game.equity(me);
     let ev = game.expected_values(me);
+    // what each action is worth to each hand (actions x hands), for pricing a play the solver does not make
+    let aev = game.expected_values_detail(me);
     let total: f64 = w.iter().map(|&x| x as f64).sum();
     o.insert("kind".into(), json!("decision")); o.insert("player".into(), json!(names[me]));
-    o.insert("locked".into(), json!(game.current_locking_strategy().is_some()));
+    o.insert("locked".into(), json!(game.is_locked()));
     o.insert("reached".into(), json!(reached));
     let mut freq = vec![0f64; na]; let (mut evs, mut eqs) = (0f64, 0f64);
     for h in 0..n { let x = w[h] as f64; evs += x * ev[h] as f64; eqs += x * eq[h] as f64; for a in 0..na { freq[a] += x * strat[a * n + h] as f64; } }
@@ -313,7 +327,12 @@ fn report(game: &mut PostFlopGame, names: &[String; 2], cur: &Cursor, path: &str
     o.insert("range_equity".into(), json!(round(if total > 0.0 { eqs / total } else { 0.0 }, 4)));
     o.insert("range_combos".into(), json!(round(rawr.iter().map(|&x| x as f64).sum(), 2)));
     // by hand class (AKs, 77, T9o ...) and optionally by exact hand
-    let mut classes: std::collections::BTreeMap<String, (f64, f64, Vec<f64>, f64, f64)> = Default::default();
+    let mut classes: std::collections::BTreeMap<String, (f64, f64, Vec<f64>, f64, f64, Vec<f64>)> = Default::default();
+    // per action: its value, and what taking it gives up against the best action
+    let priced = |v: &[f64]| -> (Map<String, Value>, Map<String, Value>) {
+        let best = v.iter().cloned().fold(f64::MIN, f64::max);
+        ((0..na).map(|a| (canon[a].clone(), json!(round(v[a] / CHIPS, 3)))).collect(), (0..na).map(|a| (canon[a].clone(), json!(round((best - v[a]) / CHIPS, 3)))).collect())
+    };
     let mut combos = Map::new();
     let want = only.map(|s| s.to_string());
     for h in 0..n {
@@ -324,28 +343,38 @@ fn report(game: &mut PostFlopGame, names: &[String; 2], cur: &Cursor, path: &str
             if !wt.eq_ignore_ascii_case(&cn) && !wt.eq_ignore_ascii_case(&hn) && !wt.eq_ignore_ascii_case(&alt) { continue; }
         }
         let x = w[h] as f64;
-        let e = classes.entry(cn).or_insert((0.0, 0.0, vec![0.0; na], 0.0, 0.0));
+        let e = classes.entry(cn).or_insert((0.0, 0.0, vec![0.0; na], 0.0, 0.0, vec![0.0; na]));
         e.0 += x; e.1 += rawr[h] as f64; e.3 += x * ev[h] as f64; e.4 += x * eq[h] as f64;
-        for a in 0..na { e.2[a] += x * strat[a * n + h] as f64; }
+        for a in 0..na { e.2[a] += x * strat[a * n + h] as f64; e.5[a] += x * aev[a * n + h] as f64; }
         if detail == "combo" || want.is_some() {
             let fr: Map<String, Value> = (0..na).map(|a| (canon[a].clone(), json!(round(strat[a * n + h] as f64, 4)))).collect();
-            combos.insert(hn, json!({"weight": round(rawr[h] as f64, 4), "freqs": fr, "ev_bb": round(ev[h] as f64 / CHIPS, 3), "equity": round(eq[h] as f64, 4)}));
+            let (av, cost) = priced(&(0..na).map(|a| aev[a * n + h] as f64).collect::<Vec<_>>());
+            combos.insert(hn, json!({"weight": round(rawr[h] as f64, 4), "freqs": fr, "ev_bb": round(ev[h] as f64 / CHIPS, 3), "equity": round(eq[h] as f64, 4), "action_ev_bb": av, "action_cost_bb": cost}));
         }
     }
     let by_class: Map<String, Value> = classes.into_iter().map(|(k, v)| {
         let d = if v.0 > 0.0 { v.0 } else { 1.0 };
         let fr: Map<String, Value> = (0..na).map(|a| (canon[a].clone(), json!(round(v.2[a] / d, 4)))).collect();
-        (k, json!({"combos": round(v.1, 3), "freqs": fr, "ev_bb": round(v.3 / d / CHIPS, 3), "equity": round(v.4 / d, 4)}))
+        let mut j = json!({"combos": round(v.1, 3), "freqs": fr, "ev_bb": round(v.3 / d / CHIPS, 3), "equity": round(v.4 / d, 4)});
+        if v.0 > 0.0 { let (av, cost) = priced(&v.5.iter().map(|x| x / d).collect::<Vec<_>>()); j["action_ev_bb"] = Value::Object(av); j["action_cost_bb"] = Value::Object(cost); }
+        (k, j)
     }).collect();
     o.insert("by_class".into(), Value::Object(by_class));
     if !combos.is_empty() { o.insert("by_combo".into(), Value::Object(combos)); }
     let lf = line_frequency(game, &cur.history);
     o.insert("line_frequency".into(), json!(round(lf, 5)));
+    if lf < RARE_LINE {
+        o.insert("rare_line".into(), json!(true));
+        o.insert("warning".into(), json!(format!("Play reaches this point {} of the time. A solver puts almost no effort into a line that is hardly ever taken, and the ranges arriving here are tiny, so the strategy and values at this point are not reliable.", if lf < 0.0001 { "less than 0.01%".to_string() } else { format!("about {:.2}%", lf * 100.0) })));
+    }
     Value::Object(o)
 }
 
+/// Below this share of play a line counts as hardly ever taken.
+const RARE_LINE: f64 = 0.005;
+
 /// How often play reaches the node: the product of the range-wide frequency of each action taken.
-fn line_frequency(game: &mut PostFlopGame, history: &[usize]) -> f64 {
+fn line_frequency<G: Solved>(game: &mut G, history: &[usize]) -> f64 {
     game.back_to_root();
     let mut p = 1.0f64;
     for &h in history {
@@ -364,7 +393,7 @@ fn line_frequency(game: &mut PostFlopGame, history: &[usize]) -> f64 {
 }
 
 /// Canonical paths of every decision on the starting street (stops where a card is dealt).
-fn first_street_paths(game: &mut PostFlopGame, names: &[String; 2], limit: usize) -> Vec<String> {
+fn first_street_paths<G: Solved>(game: &mut G, names: &[String; 2], limit: usize) -> Vec<String> {
     let start = street_of(game).to_string();
     let mut out = vec![];
     let mut stack: Vec<(Vec<usize>, String)> = vec![(vec![], start)];
@@ -383,9 +412,9 @@ fn first_street_paths(game: &mut PostFlopGame, names: &[String; 2], limit: usize
 
 // ------------------------------------------------------------------ solving
 
-struct Solved { iterations: u32, exploit: f32, seconds: f64, stopped: &'static str }
+struct Ran { iterations: u32, exploit: f32, seconds: f64, stopped: &'static str }
 
-fn run(game: &mut PostFlopGame, spot: &Spot, budget: f64, label: &str) -> Solved {
+fn run(game: &mut PostFlopGame, spot: &Spot, budget: f64, label: &str) -> Ran {
     let t0 = Instant::now();
     let pot = spot.tree.starting_pot as f32;
     let target = pot * spot.target_pct as f32 / 100.0;
@@ -400,7 +429,7 @@ fn run(game: &mut PostFlopGame, spot: &Spot, budget: f64, label: &str) -> Solved
         if t0.elapsed().as_secs_f64() >= budget { stopped = "max_seconds"; if it % 10 != 0 { expl = compute_exploitability(game); } break; }
     }
     finalize(game);
-    Solved { iterations: it, exploit: expl, seconds: t0.elapsed().as_secs_f64(), stopped }
+    Ran { iterations: it, exploit: expl, seconds: t0.elapsed().as_secs_f64(), stopped }
 }
 
 fn root_evs(game: &mut PostFlopGame) -> [f64; 2] {
@@ -483,6 +512,38 @@ fn game_street_start(game: &mut PostFlopGame) -> [i32; 2] {
     start
 }
 
+/// The locks a spot's habits and node locks come to, read off the normal solve in `game`: each is a
+/// line and the fixed strategy at its end. Shared by a single solve and by sweeps.
+fn planned_locks(game: &mut PostFlopGame, spot: &Spot, habits: &[Value], locks: &[Value]) -> Result<Vec<(Vec<usize>, Vec<f32>)>, String> {
+    let raw = &spot.raw;
+    let mut planned: Vec<(Vec<usize>, Vec<f32>)> = vec![];
+    if !habits.is_empty() {
+        let leaks: Vec<Leak> = habits.iter().map(|h| {
+            let name = h.get("player").and_then(|x| x.as_str()).unwrap_or("");
+            let player = spot.names.iter().position(|n| n == name).ok_or(format!("habits: player '{name}' is not in this spot"))?;
+            Ok(Leak { player, street: h.get("street").and_then(|x| x.as_str()).unwrap_or("all").to_string(),
+                effect: h.get("effect").and_then(|x| x.as_str()).ok_or("habits: each habit needs an \"effect\"")?.to_string(),
+                strength: h.get("strength").and_then(|x| x.as_f64()).unwrap_or(0.6) as f32 })
+        }).collect::<Result<_, String>>()?;
+        let freeze = raw.get("freeze_rest").and_then(|x| x.as_bool()).unwrap_or(true);
+        collect_locks(game, &leaks, freeze, |h, st| planned.push((h.to_vec(), st.to_vec())));
+    }
+    for l in locks {
+        let node = l.get("node").and_then(|x| x.as_str()).ok_or("node_locks: each lock needs a \"node\" path")?;
+        let cur = walk(game, &spot.names, node)?;
+        if game.is_terminal_node() || game.is_chance_node() { return Err(format!("node_locks: '{node}' is not a decision")); }
+        let base = game.strategy();
+        let st = lock_strategy(game, &spot.names, l, Some(&base))?;
+        game.apply_history(&cur.history);
+        // an explicit lock overrides a habit at the same node, hand by hand
+        if let Some(p) = planned.iter_mut().find(|p| p.0 == cur.history) {
+            let n = game.private_cards(game.current_player()).len(); let na = st.len() / n;
+            for h in 0..n { if (0..na).any(|a| st[a * n + h] > 0.0) { for a in 0..na { p.1[a * n + h] = st[a * n + h]; } } }
+        } else { planned.push((cur.history, st)); }
+    }
+    Ok(planned)
+}
+
 /// Two solves are needed when the locks depend on the normal solve: habits, or a lock that
 /// leaves some actions unlisted (those keep the normal solve's proportions).
 fn needs_baseline(spot: &Spot, game: &mut PostFlopGame) -> Result<bool, String> {
@@ -503,7 +564,7 @@ fn needs_baseline(spot: &Spot, game: &mut PostFlopGame) -> Result<bool, String> 
     Ok(two)
 }
 
-fn summary(spot: &Spot, game: &mut PostFlopGame, s: &Solved) -> Value {
+fn summary(spot: &Spot, game: &mut PostFlopGame, s: &Ran) -> Value {
     let pot = spot.tree.starting_pot as f32;
     let ev = root_evs(game);
     let unres = compute_exploitability_unrestricted(game);
@@ -530,28 +591,148 @@ fn nodes_report(spot: &Spot, game: &mut PostFlopGame) -> Result<Value, String> {
     Ok(Value::Object(out))
 }
 
+// ------------------------------------------------------------------ choosing bet sizes
+
+/// `"auto_sizes"`: offer a wide menu of bet sizes on the spot's first street, solve that roughly,
+/// and keep the sizes each player uses most. Returns the spot rewritten with the kept sizes, and a
+/// report of what was offered, how much each size was used and what was kept.
+fn pick_sizes(raw: &Value, threads: usize) -> Result<(Value, Value), String> {
+    let cfg = raw.get("auto_sizes").cloned().unwrap_or(Value::Null);
+    if raw.get("node_locks").and_then(|x| x.as_array()).map_or(false, |a| !a.is_empty()) {
+        return Err("auto_sizes cannot be combined with node_locks: a lock's path names bet sizes, and the sizes are not known until they are chosen. Solve once with auto_sizes, read the chosen sizes from the result, then lock with those sizes listed.".into());
+    }
+    let keep = cfg.get("keep").and_then(|x| x.as_u64()).unwrap_or(2).clamp(1, 4) as usize;
+    let offered: Vec<f64> = match cfg.get("candidates").and_then(|x| x.as_array()) {
+        Some(a) => a.iter().filter_map(|x| x.as_f64()).filter(|x| *x > 0.0).collect(),
+        None => vec![0.25, 0.33, 0.5, 0.75, 1.0, 1.5],
+    };
+    if offered.len() <= keep { return Err(format!("auto_sizes: give more candidates ({}) than sizes to keep ({keep})", offered.len())); }
+    let spot0 = parse_spot(raw)?;
+    let names = spot0.names.clone();
+    let streets = ["flop", "turn", "river"];
+    let first = match spot0.tree.initial_state { BoardState::Flop => 0, BoardState::Turn => 1, _ => 2 };
+    let bt = raw.get("bet_tree").cloned().unwrap_or(json!({}));
+    let own = |i: usize| -> Value { bt.get(&names[i]).cloned().unwrap_or(bt.clone()) };
+    // the tree written per player, keeping whatever else sits at the top of bet_tree (the thresholds)
+    let nested = |trees: [Value; 2]| -> Value {
+        let mut m = Map::new();
+        if let Some(o) = bt.as_object() { for (k, v) in o { if !streets.contains(&k.as_str()) && !names.contains(k) { m.insert(k.clone(), v.clone()); } } }
+        m.insert(names[0].clone(), trees[0].clone()); m.insert(names[1].clone(), trees[1].clone());
+        Value::Object(m)
+    };
+    let with_bets = |tree: &Value, street: &str, bets: &[f64]| -> Value {
+        let mut t = tree.clone();
+        if !t.is_object() { t = json!({}); }
+        let st = t.as_object_mut().unwrap().entry(street.to_string()).or_insert(json!({}));
+        if !st.is_object() { *st = json!({}); }
+        st["bet"] = json!(bets);
+        if st.get("raise").is_none() { st["raise"] = json!([2.5]); }
+        t
+    };
+    // the rough solve: every candidate on the first street, one size on later streets to keep it small
+    let scout_tree = |i: usize| -> Value {
+        let mut t = with_bets(&own(i), streets[first], &offered);
+        for s in &streets[first + 1..] {
+            let listed: Vec<Value> = t.get(*s).and_then(|x| x.get("bet")).and_then(|x| x.as_array()).cloned().unwrap_or_default();
+            if listed.len() > 1 { t[*s]["bet"] = json!([listed[listed.len() / 2].clone()]); }
+        }
+        t
+    };
+    let budget = raw.get("max_seconds").and_then(|x| x.as_f64()).unwrap_or(600.0);
+    let target = raw.get("target_exploitability_pct").and_then(|x| x.as_f64()).unwrap_or(0.5);
+    let mut scout = raw.clone();
+    { let o = scout.as_object_mut().ok_or("the spot must be a JSON object")?;
+      o.remove("auto_sizes"); o.remove("habits");
+      o.insert("bet_tree".into(), nested([scout_tree(0), scout_tree(1)]));
+      o.insert("target_exploitability_pct".into(), json!(cfg.get("rough_exploitability_pct").and_then(|x| x.as_f64()).unwrap_or((target * 2.0).max(0.5))));
+      o.insert("max_seconds".into(), json!(budget * 0.4)); }
+    let sspot = parse_spot(&scout)?;
+    let mut game = build(&sspot)?;
+    let (mem_full, mem_small) = game.memory_usage();
+    let compress = match raw.get("compress") { Some(Value::Bool(b)) => *b, _ => mem_full as f64 / 1048576.0 > 1500.0 };
+    let mem_mb = if compress { mem_small } else { mem_full } as f64 / 1048576.0;
+    if let Some(cap) = raw.get("max_memory_mb").and_then(|x| x.as_f64()) { if mem_mb > cap { return Err(format!("auto_sizes: the rough solve with {} bet sizes needs about {:.0} MB, over max_memory_mb = {cap}. Give fewer candidates.", offered.len(), mem_mb)); } }
+    game.allocate_memory(compress);
+    eprintln!("choosing bet sizes on the {}: {} offered, keeping {keep} per player | {:.0} MB", streets[first], offered.len(), mem_mb);
+    let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().map_err(|e| e.to_string())?;
+    let s = pool.install(|| run(&mut game, &sspot, budget * 0.4, "sizes"));
+    // how much each player uses each size the first time they can bet: first to act at the start, the other after a check
+    let paths = [streets[first].to_string(), format!("{}/{}_check", streets[first], names[0])];
+    let mut used = Map::new(); let mut chosen: [Vec<f64>; 2] = [vec![], vec![]];
+    for i in 0..2 {
+        let cur = walk(&mut game, &names, &paths[i])?;
+        let rep = report(&mut game, &names, &cur, &paths[i], "class", None);
+        let mut sizes: Vec<(f64, f64)> = vec![]; let mut rec = Map::new();
+        for a in rep.get("actions").and_then(|x| x.as_array()).cloned().unwrap_or_default() {
+            let (name, f) = (a.get("name").and_then(|x| x.as_str()).unwrap_or("").to_string(), a.get("frequency").and_then(|x| x.as_f64()).unwrap_or(0.0));
+            rec.insert(name.clone(), json!(round(f, 4)));
+            if let Some(x) = name.strip_prefix("bet").and_then(|x| x.parse::<f64>().ok()) {
+                let near = offered.iter().copied().min_by(|a, b| (a - x).abs().total_cmp(&(b - x).abs())).unwrap();
+                sizes.push((if (near - x).abs() <= 0.03 { near } else { x }, f));
+            }
+        }
+        used.insert(names[i].clone(), Value::Object(rec));
+        sizes.sort_by(|a, b| b.1.total_cmp(&a.1));
+        let total: f64 = sizes.iter().map(|x| x.1).sum();
+        // keep the most used; a size carrying under a twentieth of the player's betting is not worth its cost
+        let mut kept: Vec<f64> = sizes.iter().enumerate().filter(|(k, x)| *k == 0 || (*k < keep && x.1 >= total * 0.05)).map(|(_, x)| x.0).collect();
+        if kept.is_empty() { kept = vec![offered[offered.len() / 2]]; }
+        kept.sort_by(|a, b| a.total_cmp(b));
+        chosen[i] = kept;
+    }
+    game.back_to_root();
+    let ev = root_evs(&mut game);
+    drop(game);
+    let mut out = raw.clone();
+    { let o = out.as_object_mut().unwrap();
+      o.remove("auto_sizes");
+      o.insert("bet_tree".into(), nested([with_bets(&own(0), streets[first], &chosen[0]), with_bets(&own(1), streets[first], &chosen[1])]));
+      o.insert("max_seconds".into(), json!((budget - s.seconds).max(budget * 0.25))); }
+    let rep = json!({
+        "street": streets[first], "offered": offered, "keep": keep,
+        "chosen": {names[0].clone(): chosen[0].clone(), names[1].clone(): chosen[1].clone()},
+        "use": Value::Object(used),
+        "rough_solve": {"seconds": round(s.seconds, 1), "iterations": s.iterations, "memory_mb": round(mem_mb, 1),
+            "exploitability_pct": round((s.exploit / sspot.tree.starting_pot as f32 * 100.0) as f64, 3),
+            "ev_bb": {names[0].clone(): round(ev[0], 3), names[1].clone(): round(ev[1], 3)}},
+        "note": "Sizes were chosen on the first street only, from how often each player used them the first time they could bet. Later streets use the sizes listed. \"spot\" in this result holds the bet tree that was solved.",
+    });
+    Ok((out, rep))
+}
+
 /// The player names when the spot has three players.
 fn three_players(raw: &Value) -> Option<Vec<String>> {
     let p: Vec<String> = raw.get("players")?.as_array()?.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect();
     if p.len() == 3 && p[0] != p[1] && p[1] != p[2] && p[0] != p[2] { Some(p) } else { None }
 }
 
-fn solve(spot_path: &str, out_path: Option<&str>, save_path: Option<&str>) -> Result<Value, String> {
+fn solve(spot_path: &str, out_path: Option<&str>, save_path: Option<&str>, lib_path: Option<&str>, bits: u8) -> Result<Value, String> {
     let text = std::fs::read_to_string(spot_path).map_err(|e| format!("cannot read {spot_path}: {e}"))?;
     let raw: Value = serde_json::from_str(&text).map_err(|e| format!("{spot_path} is not valid JSON: {e}"))?;
     if let Some(three) = three_players(&raw) {
+        if lib_path.is_some() { return Err("--library is for two-player flop spots".into()); }
         let v = three::solve(&raw, &three, save_path)?;
         if let Some(p) = out_path { std::fs::write(p, serde_json::to_string_pretty(&v).unwrap()).map_err(|e| format!("cannot write {p}: {e}"))?; }
         return Ok(v);
     }
+    let t_all = Instant::now();
+    let auto = match raw.get("auto_sizes") { None | Some(Value::Null) | Some(Value::Bool(false)) => false, _ => true };
+    let (raw, sizes_report) = if auto {
+        let th = raw.get("threads").and_then(|x| x.as_u64()).filter(|x| *x > 0).map(|x| x as usize).unwrap_or_else(|| std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2));
+        let (r, rep) = pick_sizes(&raw, th)?; (r, Some(rep))
+    } else { (raw, None) };
     let spot = parse_spot(&raw)?;
     let threads = if spot.threads > 0 { spot.threads } else { std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2) };
     let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().map_err(|e| e.to_string())?;
-    let t_all = Instant::now();
     let locks: Vec<Value> = raw.get("node_locks").and_then(|x| x.as_array()).cloned().unwrap_or_default();
     let habits: Vec<Value> = raw.get("habits").and_then(|x| x.as_array()).cloned().unwrap_or_default();
     let icm = icm_setup(&spot)?;
     if icm.is_some() && save_path.is_some() { return Err("--save is not available with icm yet (the prize-money payoffs are not stored in the file)".into()); }
+    if lib_path.is_some() {
+        if !locks.is_empty() || !habits.is_empty() { return Err("--library keeps a normal solve: remove node_locks and habits".into()); }
+        if icm.is_some() { return Err("--library is not available with icm yet".into()); }
+        if spot.tree.initial_state != BoardState::Flop { return Err("--library is for flop spots (a 3-card board); turn and river solves are small enough to keep whole with --save".into()); }
+    }
     let mut game = build(&spot)?;
     let (mem_full, mem_small) = game.memory_usage();
     // 16-bit storage halves memory for a small loss of precision; used automatically for big trees
@@ -564,6 +745,7 @@ fn solve(spot_path: &str, out_path: Option<&str>, save_path: Option<&str>) -> Re
     let mut result = Map::new();
     result.insert("version".into(), json!(version_string()));
     result.insert("spot".into(), raw.clone());
+    if let Some(r) = sizes_report { result.insert("auto_sizes".into(), r); }
     result.insert("out_of_position".into(), json!(spot.names[0])); result.insert("in_position".into(), json!(spot.names[1]));
     result.insert("memory_mb".into(), json!(round(mem_mb, 1))); result.insert("compressed".into(), json!(compress)); result.insert("threads".into(), json!(threads));
     result.insert("units".into(), json!("EVs and amounts in big blinds; ev_bb counts the pot at the start of the spot, so the two players' EVs add up to pot_bb when there is no rake; frequencies and equity are 0-1"));
@@ -573,31 +755,7 @@ fn solve(spot_path: &str, out_path: Option<&str>, save_path: Option<&str>) -> Re
         let s = pool.install(|| run(&mut game, &spot, spot.max_seconds * 0.45, "normal"));
         let mut base_sum = summary(&spot, &mut game, &s);
         if raw.get("baseline_nodes").and_then(|x| x.as_bool()).unwrap_or(true) { base_sum["nodes"] = nodes_report(&spot, &mut game)?; }
-        let mut planned: Vec<(Vec<usize>, Vec<f32>)> = vec![];
-        if !habits.is_empty() {
-            let leaks: Vec<Leak> = habits.iter().map(|h| {
-                let name = h.get("player").and_then(|x| x.as_str()).unwrap_or("");
-                let player = spot.names.iter().position(|n| n == name).ok_or(format!("habits: player '{name}' is not in this spot"))?;
-                Ok(Leak { player, street: h.get("street").and_then(|x| x.as_str()).unwrap_or("all").to_string(),
-                    effect: h.get("effect").and_then(|x| x.as_str()).ok_or("habits: each habit needs an \"effect\"")?.to_string(),
-                    strength: h.get("strength").and_then(|x| x.as_f64()).unwrap_or(0.6) as f32 })
-            }).collect::<Result<_, String>>()?;
-            let freeze = raw.get("freeze_rest").and_then(|x| x.as_bool()).unwrap_or(true);
-            collect_locks(&mut game, &leaks, freeze, |h, st| planned.push((h.to_vec(), st.to_vec())));
-        }
-        for l in &locks {
-            let node = l.get("node").and_then(|x| x.as_str()).ok_or("node_locks: each lock needs a \"node\" path")?;
-            let cur = walk(&mut game, &spot.names, node)?;
-            if game.is_terminal_node() || game.is_chance_node() { return Err(format!("node_locks: '{node}' is not a decision")); }
-            let base = game.strategy();
-            let st = lock_strategy(&mut game, &spot.names, l, Some(&base))?;
-            game.apply_history(&cur.history);
-            // an explicit lock overrides a habit at the same node, hand by hand
-            if let Some(p) = planned.iter_mut().find(|p| p.0 == cur.history) {
-                let n = game.private_cards(game.current_player()).len(); let na = st.len() / n;
-                for h in 0..n { if (0..na).any(|a| st[a * n + h] > 0.0) { for a in 0..na { p.1[a * n + h] = st[a * n + h]; } } }
-            } else { planned.push((cur.history, st)); }
-        }
+        let planned = planned_locks(&mut game, &spot, &habits, &locks)?;
         result.insert("normal".into(), base_sum);
         drop(game);
         game = build(&spot)?;
@@ -647,12 +805,95 @@ fn solve(spot_path: &str, out_path: Option<&str>, save_path: Option<&str>) -> Re
         save_data_to_file(&game, &memo, p, None)?;
         result.insert("saved_to".into(), json!(p));
     }
+    if let Some(p) = lib_path {
+        let solve_info = json!({"exploitability_pct": result.get("exploitability_pct"), "iterations": result.get("iterations"), "runtime_seconds": result.get("runtime_seconds"), "ev_bb": result.get("ev_bb"), "stopped_because": result.get("stopped_because")});
+        result.insert("library".into(), write_library(&mut game, &spot.names, &raw, solve_info, p, bits)?);
+    }
     let v = Value::Object(result);
     if let Some(p) = out_path { std::fs::write(p, serde_json::to_string_pretty(&v).unwrap()).map_err(|e| format!("cannot write {p}: {e}"))?; }
     Ok(v)
 }
 
-fn query(save: &str, node: &str, only: Option<&str>, detail: &str) -> Result<Value, String> {
+// ------------------------------------------------------------------ library files
+
+/// Writes the flop of a finished solve as a library file and reports its size.
+fn write_library(game: &mut PostFlopGame, names: &[String; 2], raw: &Value, solve_info: Value, path: &str, bits: u8) -> Result<Value, String> {
+    let created = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let min_bet = (raw.get("min_bet_bb").and_then(|x| x.as_f64()).unwrap_or(1.0).max(0.0) * CHIPS).round() as i32;
+    let header = json!({"made_by": version_string(), "names": names, "chips_per_bb": CHIPS, "min_bet": min_bet, "spot": raw, "solve": solve_info, "created": created});
+    let file = plib::pack(game, header)?;
+    let bytes = file.save(path, bits)?;
+    Ok(json!({"saved_to": path, "bytes": bytes, "flop_nodes": file.nodes.len(), "strategy_bits": bits,
+        "note": "Holds the flop strategy and values. Turn and river are solved again when a turn card is asked for: pontiac query <file> --node \"flop/.../turn=7h\""}))
+}
+
+/// Makes a library file from a whole flop solve saved earlier with --save.
+fn pack_saved(save: &str, out: &str, bits: u8) -> Result<Value, String> {
+    let (mut game, memo): (PostFlopGame, String) = load_data_from_file(save, None)?;
+    let m: Value = serde_json::from_str(&memo).map_err(|_| "this file was not saved by pontiac".to_string())?;
+    let names: [String; 2] = [m["names"][0].as_str().unwrap_or("OOP").to_string(), m["names"][1].as_str().unwrap_or("IP").to_string()];
+    let spot = m.get("spot").cloned().unwrap_or(Value::Null);
+    for k in ["node_locks", "habits"] { if spot.get(k).and_then(|x| x.as_array()).map_or(false, |a| !a.is_empty()) { return Err("a library file keeps a normal solve: this one was made with node_locks or habits".into()); } }
+    let mut r = write_library(&mut game, &names, &spot, json!({"from": "a whole solve saved earlier", "solved_by": m.get("version")}), out, bits)?;
+    r["ok"] = json!(true);
+    Ok(r)
+}
+
+fn library_opts(accuracy: Option<&str>, max_seconds: Option<&str>) -> Result<plib::ResolveOpts, String> {
+    let mut o = plib::ResolveOpts::default();
+    if let Some(x) = accuracy { o.accuracy_pct = x.parse::<f32>().ok().filter(|v| *v > 0.0).ok_or("--accuracy needs a positive number (percent of the pot)")?; }
+    if let Some(x) = max_seconds { o.max_seconds = x.parse::<f64>().ok().filter(|v| *v > 0.0).ok_or("--max-seconds needs a positive number")?; }
+    Ok(o)
+}
+
+/// Answers a node of a library file. A path that goes past a turn card solves that turn first.
+fn query_library(path: &str, node: &str, only: Option<&str>, detail: &str, opts: plib::ResolveOpts, save_turn: Option<&str>) -> Result<Value, String> {
+    let mut g = plib::LibGame::open(path)?;
+    g.opts = opts;
+    let head = g.file.header.clone();
+    let names: [String; 2] = [head["names"][0].as_str().unwrap_or("OOP").to_string(), head["names"][1].as_str().unwrap_or("IP").to_string()];
+    let cur = walk(&mut g, &names, node)?;
+    let mut r = report(&mut g, &names, &cur, node.trim_matches('/'), detail, only);
+    r["version"] = head["made_by"].clone();
+    r["source"] = json!("library file");
+    g.apply_history(&cur.history);
+    if let Some(info) = g.turn_info() {
+        eprintln!("turn {} solved here in {:.1}s ({} steps, within {:.2}% of the pot)", plib_card(info.card), info.seconds, info.iterations, info.accuracy_pct);
+        let mut t = info.to_json(&names, CHIPS);
+        if r["rare_line"] == json!(true) {
+            // the stored figures for a line that is almost never taken are not a standard to compare against
+            if let Some(m) = t.as_object_mut() {
+                for k in ["whole_solve_ev_bb", "ev_difference_pct_of_pot", "whole_solve_first_bet_frequency"] { m.remove(k); }
+                m.insert("note".into(), json!("This turn was solved here from the ranges the stored flop strategy leaves each player. The line is taken so rarely that the original solve's figures for this card are left out: neither they nor this solve mean much here."));
+            }
+        }
+        r["turn_solve"] = t;
+    } else if g.is_chance_node() {
+        // what the whole solve said about every card, without solving any of them
+        let cards: Map<String, Value> = g.card_infos().iter().map(|c| (plib_card(c.card), json!({
+            "ev_bb": {names[0].clone(): round(c.ev[0] as f64 / CHIPS, 3), names[1].clone(): round(c.ev[1] as f64 / CHIPS, 3)},
+            "equity": {names[0].clone(): round(c.equity[0] as f64, 4), names[1].clone(): round(c.equity[1] as f64, 4)},
+            "first_bet_frequency": round(c.bet as f64, 4)}))).collect();
+        r["cards"] = Value::Object(cards);
+    }
+    if let Some(p) = save_turn {
+        if !g.in_turn() { return Err("--save-turn needs a path that goes past a turn card".into()); }
+        let memo = json!({"version": version_string(), "names": names, "spot": {"from_library_file": path, "line": node}}).to_string();
+        g.save_turn(p, &memo)?;
+        r["turn_saved_to"] = json!(p);
+    }
+    Ok(r)
+}
+
+fn plib_card(c: u8) -> String { card_name(c) }
+
+fn query(save: &str, node: &str, only: Option<&str>, detail: &str, normal: bool, lib_opts: plib::ResolveOpts, save_turn: Option<&str>) -> Result<Value, String> {
+    // three-player solves have their own file layout
+    let mut first = [0u8; 8];
+    let three = std::fs::File::open(save).map_err(|e| format!("could not open {save}: {e}")).map(|mut f| { use std::io::Read; f.read_exact(&mut first).is_ok() && multiway::save::is_three_player(&first) })?;
+    if three { return three::query(save, node, only, detail, normal); }
+    if plib::is_library_file(&first) { return query_library(save, node, only, detail, lib_opts, save_turn); }
+    if normal { return Err("--normal is for three-player solves saved with a lock or habit".into()); }
     let (mut game, memo): (PostFlopGame, String) = load_data_from_file(save, None)?;
     let m: Value = serde_json::from_str(&memo).map_err(|_| "this file was not saved by pontiac".to_string())?;
     let names: [String; 2] = [m["names"][0].as_str().unwrap_or("OOP").to_string(), m["names"][1].as_str().unwrap_or("IP").to_string()];
@@ -663,7 +904,7 @@ fn query(save: &str, node: &str, only: Option<&str>, detail: &str) -> Result<Val
 }
 
 fn usage() -> String {
-    format!("{}\n\nusage:\n  pontiac solve <spot.json> [-o result.json] [--save solved.pontiac]\n  pontiac query <solved.pontiac> --node <path> [--hand AhKd | --hand AKs] [--detail class|combo]\n  pontiac estimate <spot.json>\n  pontiac pushfold --stack 10 [--sb 0.5] [--ante 0]\n  pontiac pushfold --stacks 12,8,15 [--payouts 50,30,20] [--others 6] [--sb 0.5] [--ante 0] [--bb-ante 1]\n  pontiac icm --stacks 5000,3000,2000 --payouts 50,30,20\n  pontiac version\n\nNode paths look like: flop/BB_check/SB_bet0.33/BB_call/turn=7h/BB_check", version_string())
+    format!("{}\n\nusage:\n  pontiac solve <spot.json> [-o result.json] [--save solved.pontiac] [--library spot.plib]\n  pontiac query <solved.pontiac | spot.plib> --node <path> [--hand AhKd | --hand AKs] [--detail class|combo] [--normal]\n      on a library file: [--accuracy 0.1] [--max-seconds 60] [--save-turn turn.pontiac]\n  pontiac sweep <spot.json> --flops <all | number | list | file> --out-dir <folder> [--seed 1] [--fresh] [--rows] [--list]\n  pontiac pack <solved.pontiac> -o spot.plib\n  pontiac info <spot.plib>\n  pontiac estimate <spot.json>\n  pontiac pushfold --stack 10 [--sb 0.5] [--ante 0]\n  pontiac pushfold --stacks 12,8,15 [--payouts 50,30,20] [--others 6] [--sb 0.5] [--ante 0] [--bb-ante 1]\n  pontiac icm --stacks 5000,3000,2000 --payouts 50,30,20\n  pontiac version\n\nNode paths look like: flop/BB_check/SB_bet0.33/BB_call/turn=7h/BB_check", version_string())
 }
 
 fn main() {
@@ -675,11 +916,20 @@ fn main() {
     }));
     let args: Vec<String> = std::env::args().skip(1).collect();
     let flag = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).map(|s| s.as_str());
+    let bits = || -> Result<u8, String> { match flag("--strategy-bits") { None => Ok(8), Some("8") => Ok(8), Some("16") => Ok(16), Some(_) => Err("--strategy-bits is 8 or 16".to_string()) } };
     let res: Result<Value, String> = match args.first().map(|s| s.as_str()) {
         Some("version") | Some("--version") | Some("-V") => { println!("{}", version_string()); return; }
-        Some("solve") if args.len() >= 2 => solve(&args[1], flag("-o").or(flag("--out")), flag("--save")).map(|v| if flag("-o").or(flag("--out")).is_some() {
-            json!({"ok": true, "written": flag("-o").or(flag("--out")), "exploitability_pct": v["exploitability_pct"], "runtime_seconds": v["total_seconds"], "saved_to": v.get("saved_to")}) } else { v }),
-        Some("query") if args.len() >= 2 => query(&args[1], flag("--node").unwrap_or(""), flag("--hand").or(flag("--combo")), flag("--detail").unwrap_or("class")),
+        Some("solve") if args.len() >= 2 => bits().and_then(|b| solve(&args[1], flag("-o").or(flag("--out")), flag("--save"), flag("--library"), b)).map(|v| if flag("-o").or(flag("--out")).is_some() {
+            json!({"ok": true, "written": flag("-o").or(flag("--out")), "exploitability_pct": v["exploitability_pct"], "runtime_seconds": v["total_seconds"], "saved_to": v.get("saved_to"), "library": v.get("library")}) } else { v }),
+        Some("sweep") if args.len() >= 2 => bits().and_then(|b| {
+            let list = args.iter().any(|a| a == "--list");
+            let dir = if list { "" } else { flag("--out-dir").or(flag("-o")).ok_or("say where the files go: pontiac sweep spot.json --flops 25 --out-dir study1")? };
+            let seed = match flag("--seed") { None => 1, Some(x) => x.parse::<u64>().map_err(|_| "--seed takes a whole number".to_string())? };
+            sweep::sweep(&args[1], flag("--flops").unwrap_or("25"), dir, seed, b, args.iter().any(|a| a == "--fresh"), list)
+        }).map(|mut v| { if !args.iter().any(|a| a == "--rows" || a == "--list") { if let Some(m) = v.as_object_mut() { m.remove("rows"); m.remove("spot"); m.insert("written".into(), json!("summary.json (with every row), summary.csv and one .plib per flop, in the out folder")); } } v }),
+        Some("pack") if args.len() >= 2 => bits().and_then(|b| pack_saved(&args[1], flag("-o").or(flag("--out")).ok_or("say where to write it: pontiac pack solved.pontiac -o spot.plib")?, b)),
+        Some("info") if args.len() >= 2 => std::fs::File::open(&args[1]).map_err(|e| format!("could not open {}: {e}", args[1])).and_then(plib::LibFile::read_header),
+        Some("query") if args.len() >= 2 => query(&args[1], flag("--node").unwrap_or(""), flag("--hand").or(flag("--combo")), flag("--detail").unwrap_or("class"), args.iter().any(|a| a == "--normal"), match library_opts(flag("--accuracy"), flag("--max-seconds")) { Ok(o) => o, Err(e) => { println!("{}", json!({"ok": false, "error": e})); std::process::exit(1); } }, flag("--save-turn")),
         Some("estimate") if args.len() >= 2 => std::fs::read_to_string(&args[1]).map_err(|e| e.to_string())
             .and_then(|t| serde_json::from_str::<Value>(&t).map_err(|e| e.to_string())).and_then(|raw| {
                 if let Some(three) = three_players(&raw) { return three::estimate3(&raw, &three); }
@@ -879,7 +1129,7 @@ fn main() {
                             ip_range: if relative_floor { pushfold::preflop::range_with_floor(&pushfold::preflop::solved_range(&l.reach[0], floor, floor_share), 0.0) } else if floor > 0.0 || floor_share > 0.0 { pushfold::preflop::range_with_floor(&l.reach[0], pushfold::preflop::line_floor(&l.reach[0], floor, floor_share)) } else { l.button_range.clone() },
                             board: board.to_string(), pot: (l.pot_bb * chips).round() as i32, stack: (l.behind_bb * chips).round() as i32,
                             oop_flop_bet: "50%".into(), ip_flop_bet: "50%".into(), turn_bet: "66%".into(), river_bet: "66%".into(), raise: "2.5x".into(),
-                            allin_threshold: 0.67, accuracy_pct: accuracy, max_iter: 400, leaks: vec![], threads: th, low_memory: false, freeze_rest: true, confidence: 1.0, icm: None };
+                            allin_threshold: 0.67, accuracy_pct: accuracy, max_iter: 400, leaks: vec![], threads: th, low_memory: false, freeze_rest: true, confidence: 1.0, icm: None, ..Default::default() };
                     // --flop-parallel K: solve K flops at once, each with a share of the threads
                     type FlopOut = ([Vec<f64>; 2], f64, [Vec<f64>; 2]);
                     let mut pre: Vec<Option<(Result<FlopOut, String>, f64)>> = (0..flop_names.len()).map(|_| None).collect();

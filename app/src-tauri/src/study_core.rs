@@ -6,13 +6,15 @@
 // same as the upstream desktop-postflop / postflop-solver projects.
 
 use postflop_solver::*;
+use plib::Solved;
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
+use std::sync::{Arc, Mutex};
 
 use std::time::Instant;
 use std::collections::HashMap;
 use std::io::{BufReader, BufWriter, Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[cfg(feature = "zstd")]
 const SAVE_LEVEL: Option<i32> = Some(3);
@@ -38,7 +40,63 @@ pub struct StudyState {
     pub swap_mode: bool,
     pub cache: HashMap<(bool, Vec<usize>), NodeView>,
     pub confidence: f32,
+    /// a library file on screen: the flop read from the file, turns solved when asked for
+    pub lib: Option<plib::LibGame>,
+    /// which result tab this solve belongs to; its files on disk live in a folder of their own
+    pub slot: u32,
+    /// locked solves put aside so the page can switch between several lock sets without solving again
+    pub shelf: Vec<Shelved>,
 }
+
+/// One locked solve put aside on disk, with what the summary said about it.
+pub struct Shelved { pub id: u32, pub file: PathBuf, pub summary: StudySummary, pub weight: f32 }
+/// How many locked solves are kept aside for one result; the oldest goes when another is added.
+pub const SHELF_MAX: usize = 6;
+
+/// Every two-player solve the app holds: one per result tab, plus slot 0 for work that is not
+/// shown (the flop report, quick estimates). Each slot is locked on its own, so reading one result
+/// never waits on another being solved.
+#[derive(Default)]
+pub struct Slots { map: Mutex<HashMap<u32, Arc<Mutex<StudyState>>>> }
+
+impl Slots {
+    pub fn get(&self, slot: Option<u32>) -> Arc<Mutex<StudyState>> {
+        let n = slot.unwrap_or(0);
+        self.map.lock().unwrap().entry(n).or_insert_with(|| Arc::new(Mutex::new(StudyState { slot: n, ..Default::default() }))).clone()
+    }
+    /// Frees a slot's solve and its files.
+    pub fn drop_slot(&self, slot: u32) {
+        let st = self.map.lock().unwrap().remove(&slot);
+        if let Some(st) = st { st.lock().unwrap().reset(); }
+    }
+    pub fn reset_all(&self) {
+        let all: Vec<_> = self.map.lock().unwrap().drain().map(|(_, v)| v).collect();
+        for st in all { st.lock().unwrap().reset(); }
+    }
+    /// Memory held by every slot that is not busy right now.
+    pub fn held_bytes(&self) -> u64 {
+        let all: Vec<_> = self.map.lock().unwrap().values().cloned().collect();
+        all.iter().map(|st| st.try_lock().map(|s| s.held_bytes()).unwrap_or(0)).sum()
+    }
+    /// (slot, bytes held in memory, parked on disk) for every slot with a solve.
+    pub fn status(&self) -> Vec<(u32, u64, bool)> {
+        let all: Vec<_> = self.map.lock().unwrap().iter().map(|(k, v)| (*k, v.clone())).collect();
+        let mut out: Vec<(u32, u64, bool)> = all.iter().filter_map(|(k, st)| st.try_lock().ok().filter(|s| s.summary.is_some()).map(|s| (*k, s.held_bytes(), s.parked()))).collect();
+        out.sort();
+        out
+    }
+}
+
+/// The folder for one slot's files on disk (a parked solve, the working numbers for continuing).
+pub fn slot_dir(slot: u32) -> PathBuf {
+    let d = work_dir().join(format!("slot-{slot}"));
+    let _ = std::fs::create_dir_all(&d);
+    d
+}
+
+/// What `view` answers when a library file's turn card has not been solved yet. The screen then
+/// asks for that turn to be solved (`solve_turn`) and looks again.
+pub const TURN_NOT_SOLVED: &str = "TURN_NOT_SOLVED";
 
 /// Per-process scratch folder for parked solves, so two open copies never collide.
 /// Folders left behind by copies that are no longer running are removed after a day.
@@ -68,25 +126,112 @@ pub fn work_dir() -> PathBuf {
 impl StudyState {
     /// Memory held by the solves kept for browsing (released when the next solve starts).
     pub fn held_bytes(&self) -> u64 {
-        [self.base.as_ref(), self.locked.as_ref()].iter().flatten().map(|g| g.memory_usage().1).sum()
+        [self.base.as_ref(), self.locked.as_ref()].iter().flatten().map(|g| g.memory_usage().1).sum::<u64>() + self.lib.as_ref().map_or(0, |l| l.held_bytes())
+    }
+
+    /// Forgets every locked solve put aside (they belong to the normal solve that is about to change).
+    pub fn clear_shelf(&mut self) {
+        for x in self.shelf.drain(..) { let _ = std::fs::remove_file(&x.file); }
+        if let Some(s) = self.summary.as_mut() { s.shelf.clear(); }
+    }
+    /// Puts the locked solve on screen aside under `id`, leaving the normal solve alone on screen.
+    pub fn shelve(&mut self, id: u32) -> Result<StudySummary, String> {
+        let mut summary = self.summary.clone().ok_or("No solved game yet")?;
+        if self.lib.is_some() { return Err("A library file keeps one set of locks at a time.".into()); }
+        if !summary.locked || (self.locked.is_none() && self.locked_file.is_none()) { return Ok(summary); }
+        let path = slot_dir(self.slot).join(format!("set-{id}.bin"));
+        match (self.locked.take(), self.locked_file.take()) {
+            (g, Some(f)) => { drop(g); if f != path { let _ = std::fs::remove_file(&path); std::fs::rename(&f, &path).map_err(|e| format!("Could not put the locked solve aside: {e}"))?; } }
+            (Some(g), None) => { if let Err(e) = save_data_to_file(&g, "", &path, None) { self.locked = Some(g); return Err(format!("Could not put the locked solve aside on disk: {e}")); } }
+            (None, None) => unreachable!(),
+        }
+        self.shelf.retain(|x| x.id != id);
+        self.shelf.push(Shelved { id, file: path, summary: summary.clone(), weight: self.confidence });
+        while self.shelf.len() > SHELF_MAX { let old = self.shelf.remove(0); let _ = std::fs::remove_file(&old.file); }
+        self.cache.retain(|k, _| !k.0);
+        summary.locked = false; summary.locked_nodes = 0; summary.turn_lock = None; summary.error = None;
+        summary.shelf = self.shelf.iter().map(|x| x.id).collect();
+        self.summary = Some(summary.clone());
+        Ok(summary)
+    }
+    /// Brings a locked solve that was put aside back on screen. `keep` puts the one on screen aside
+    /// under that number first; without it the one on screen is dropped.
+    pub fn unshelve(&mut self, id: u32, keep: Option<u32>) -> Result<StudySummary, String> {
+        if !self.shelf.iter().any(|x| x.id == id) { return Err("That set of locks has to be solved again: its solve was not kept.".into()); }
+        if let Some(k) = keep { if k != id { self.shelve(k)?; } }
+        let at = self.shelf.iter().position(|x| x.id == id).ok_or("That set of locks has to be solved again: its solve was not kept.")?;
+        let x = self.shelf.remove(at);
+        self.locked = None;
+        if let Some(f) = self.locked_file.take() { let _ = std::fs::remove_file(f); }
+        self.cache.retain(|k, _| !k.0);
+        let mut summary = x.summary;
+        // the normal solve's own figures are the ones in hand now
+        if let Some(now) = self.summary.as_ref() { summary.base_ev = now.base_ev; summary.base_expl_pct = now.base_expl_pct; summary.base_secs = now.base_secs; summary.swap_mode = now.swap_mode; summary.can_continue = now.can_continue; }
+        summary.shelf = self.shelf.iter().map(|x| x.id).collect();
+        summary.error = None;
+        self.locked_file = Some(x.file);
+        self.confidence = x.weight;
+        self.summary = Some(summary.clone());
+        if let Err(e) = self.game(true) {
+            // the file could not be read: the set has to be solved again
+            if let Some(f) = self.locked_file.take() { let _ = std::fs::remove_file(f); }
+            let s = self.summary.as_mut().unwrap(); s.locked = false; s.locked_nodes = 0;
+            return Err(e);
+        }
+        Ok(summary)
+    }
+    /// Drops one locked solve that was put aside.
+    pub fn unshelf(&mut self, id: u32) -> StudySummary {
+        if let Some(at) = self.shelf.iter().position(|x| x.id == id) { let x = self.shelf.remove(at); let _ = std::fs::remove_file(&x.file); }
+        if let Some(s) = self.summary.as_mut() { s.shelf = self.shelf.iter().map(|x| x.id).collect(); }
+        self.summary.clone().unwrap_or_default()
     }
 
     pub fn reset(&mut self) {
+        self.shelf.clear();
         self.base = None;
         self.locked = None;
         self.summary = None;
         self.base_file = None;
         self.locked_file = None;
         self.swap_mode = false;
+        self.lib = None;
         self.cache.clear();
-        if let Ok(rd) = std::fs::read_dir(work_dir()) {
+        if let Ok(rd) = std::fs::read_dir(slot_dir(self.slot)) {
             for e in rd.flatten() {
                 let _ = std::fs::remove_file(e.path());
             }
         }
     }
 
+    /// Whether the solve is on disk and not in memory (a hidden tab put aside to free memory).
+    pub fn parked(&self) -> bool { self.summary.is_some() && self.lib.is_none() && self.base.is_none() && self.base_file.is_some() && !self.swap_mode }
+
+    /// Writes the solves held in memory to this slot's folder and frees them. They come back by
+    /// themselves the next time the slot is read. A library file is small and stays in memory.
+    pub fn park(&mut self) -> Result<(), String> {
+        if self.lib.is_some() || self.summary.is_none() { return Ok(()); }
+        let dir = slot_dir(self.slot);
+        if let Some(g) = self.base.take() {
+            if self.base_file.is_none() {
+                let path = dir.join("base.bin");
+                if let Err(e) = save_data_to_file(&g, "", &path, None) { self.base = Some(g); return Err(format!("Could not put the solve aside on disk: {e}")); }
+                self.base_file = Some(path);
+            }
+        }
+        if let Some(g) = self.locked.take() {
+            if self.locked_file.is_none() {
+                let path = dir.join("locked.bin");
+                if let Err(e) = save_data_to_file(&g, "", &path, None) { self.locked = Some(g); return Err(format!("Could not put the solve aside on disk: {e}")); }
+                self.locked_file = Some(path);
+            }
+        }
+        self.cache.clear();
+        Ok(())
+    }
+
     pub fn install(&mut self, out: SolveOutcome) {
+        self.clear_shelf();
         self.base = out.base;
         self.locked = out.locked;
         self.base_file = out.base_file;
@@ -109,7 +254,7 @@ impl StudyState {
                 if let Some(g) = other {
                     let other_file = if locked { &mut self.base_file } else { &mut self.locked_file };
                     if other_file.is_none() {
-                        let path = work_dir().join(if locked { "base.bin" } else { "locked.bin" });
+                        let path = slot_dir(self.slot).join(if locked { "base.bin" } else { "locked.bin" });
                         save_data_to_file(&g, "", &path, None).map_err(|e| format!("Could not park a solve on disk: {e}"))?;
                         *other_file = Some(path);
                     }
@@ -134,6 +279,15 @@ impl StudyState {
         if let Some(v) = self.cache.get(&key) {
             return Ok(v.clone());
         }
+        if let Some(lib) = self.lib.as_mut() {
+            if lib.needs_turn(history)?.is_some() { return Err(TURN_NOT_SOLVED.into()); }
+            lib.show_locked = locked;
+            let v = node_view(lib, history);
+            lib.show_locked = false;
+            let v = v?;
+            self.cache.insert(key, v.clone());
+            return Ok(v);
+        }
         let v = node_view(self.game(locked)?, history)?;
         self.cache.insert(key, v.clone());
         Ok(v)
@@ -156,13 +310,16 @@ pub struct Leak {
     pub strength: f32,  // 0..1, share of the targeted frequency that is moved
 }
 
-#[derive(Deserialize, Clone, Debug)]
+#[derive(Default, Deserialize, Clone, Debug)]
 pub struct StudySpec {
     pub oop_range: String,
     pub ip_range: String,
     pub board: String,
     pub pot: i32,
     pub stack: i32,
+    /// the smallest legal opening bet in chips (the big blind); 0 = none
+    #[serde(default)]
+    pub min_bet: i32,
     pub oop_flop_bet: String,
     pub ip_flop_bet: String,
     pub turn_bet: String,
@@ -184,6 +341,26 @@ pub struct StudySpec {
     /// Play for tournament prize money instead of chips (two-player pot, other players sitting out).
     #[serde(default)]
     pub icm: Option<IcmSpec>,
+    /// Sizes the first player may lead with on the turn / river after calling a bet on the street
+    /// before ("donk" sizes). Empty: the ordinary bet sizes apply there too.
+    #[serde(default)]
+    pub turn_lead: String,
+    #[serde(default)]
+    pub river_lead: String,
+    /// Hand-made changes to the bet tree, applied in order. "-X-B13" takes the line check, bet 13
+    /// out of the tree; "+X-B20" adds a bet of 20 after a check. Actions: F fold, X check, C call,
+    /// B bet, R raise (to), A all-in; amounts in chips for the street; card deals are left out.
+    #[serde(default)]
+    pub tree_edits: Vec<String>,
+    /// Rake: percent of the pot taken, and the most that is taken (chips). 0 for none.
+    #[serde(default)]
+    pub rake_pct: f64,
+    #[serde(default)]
+    pub rake_cap: f64,
+    /// Ranges of hands folded before the flop by players no longer in the hand (at most 4). The
+    /// solve then counts which cards those players are likely to have taken out of the deck.
+    #[serde(default)]
+    pub folded_ranges: Vec<String>,
 }
 
 /// Prize-money setup, in the same chip units as `pot` and `stack`.
@@ -228,6 +405,9 @@ fn default_true() -> bool {
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 pub struct StudySummary {
+    /// the numbers of the lock sets whose solves are put aside and can be shown again without solving
+    #[serde(default, skip_deserializing)]
+    pub shelf: Vec<u32>,
     pub base_ev: [f64; 2],
     pub base_expl_pct: f64,
     pub base_secs: f64,
@@ -244,6 +424,33 @@ pub struct StudySummary {
     pub payoffs: Vec<(i32, [[f64; 3]; 2])>,
     #[serde(default)]
     pub icm: Option<IcmView>,
+    /// set when the locks sit on one turn of a library file: that turn solved normally and with the locks
+    #[serde(default)]
+    pub turn_lock: Option<TurnLockNote>,
+    /// iterations the normal solve has run
+    #[serde(default)]
+    pub base_iters: u32,
+    /// the normal solve was stopped by the user before reaching its accuracy target
+    #[serde(default)]
+    pub stopped: bool,
+    /// the solver's working numbers are on disk, so the normal solve can be taken further
+    #[serde(default)]
+    pub can_continue: bool,
+}
+
+/// A turn of a library file solved again with locks. Values are each player's average over their
+/// range at the start of that turn, in the file's chips.
+#[derive(Serialize, Deserialize, Default, Clone, Debug)]
+pub struct TurnLockNote {
+    pub flop: Vec<usize>,
+    pub card: String,
+    pub pot: i32,
+    pub base_ev: [f64; 2],
+    pub locked_ev: [f64; 2],
+    pub secs: f64,
+    pub expl_pct: f64,
+    /// how accurate the normal solve of that turn is, in percent of its pot
+    pub base_expl_pct: f64,
 }
 
 #[derive(Serialize, Default, Clone)]
@@ -285,6 +492,8 @@ pub struct NodeView {
     pub curves: Vec<Vec<[f32; 2]>>,
     /// acting player's exact hands still in range
     pub combos: Vec<Combo>,
+    /// the other player's range at a decision, as 169 chart squares (no action mix)
+    pub other_grid: Vec<Cell>,
 }
 
 #[derive(Serialize, Default, Clone)]
@@ -302,54 +511,245 @@ fn parse_board(board: &str) -> Result<(  [Card; 3], Card, Card, BoardState), Str
     Ok((flop, turn, river, state))
 }
 
-pub fn build_game(spec: &StudySpec) -> Result<PostFlopGame, String> {
-    let (flop, turn, river, state) = parse_board(&spec.board)?;
-    let oop: Range = spec.oop_range.parse().map_err(|e: String| format!("Out-of-position range: {e}"))?;
-    let ip: Range = spec.ip_range.parse().map_err(|e: String| format!("In-position range: {e}"))?;
-    let card_config = CardConfig { range: [oop, ip], flop, turn, river };
+// ---------------------------------------------------------------- bet tree, with hand-made changes
+
+fn line_code(a: &Action) -> String {
+    match *a { Action::Fold => "F".into(), Action::Check => "X".into(), Action::Call => "C".into(), Action::Bet(x) => format!("B{x}"), Action::Raise(x) => format!("R{x}"), Action::AllIn(x) => format!("A{x}"), _ => "?".into() }
+}
+fn line_action(code: &str) -> Result<Action, String> {
+    let bad = || format!("'{code}' is not an action");
+    let amount = || code[1..].parse::<i32>().ok().filter(|x| *x > 0).ok_or_else(bad);
+    Ok(match code.chars().next() { Some('F') if code.len() == 1 => Action::Fold, Some('X') if code.len() == 1 => Action::Check, Some('C') if code.len() == 1 => Action::Call,
+        Some('B') => Action::Bet(amount()?), Some('R') => Action::Raise(amount()?), Some('A') => Action::AllIn(amount()?), _ => return Err(bad()) })
+}
+fn parse_line(line: &str) -> Result<Vec<Action>, String> { line.split('-').filter(|x| !x.is_empty()).map(line_action).collect() }
+fn show_line(line: &[Action]) -> String { if line.is_empty() { "at the very start".into() } else { line.iter().map(line_code).collect::<Vec<_>>().join("-") } }
+
+/// The bet tree of a spot: sizes, lead sizes, then the hand-made changes in order.
+pub fn build_tree(spec: &StudySpec) -> Result<ActionTree, String> {
+    let (_, _, _, state) = parse_board(&spec.board)?;
     let bs = |b: &str| BetSizeOptions::try_from((b, spec.raise.as_str())).map_err(|e| format!("Bet sizes '{b}': {e}"));
+    let lead = |b: &str, street: &str| -> Result<Option<DonkSizeOptions>, String> {
+        if b.trim().is_empty() { Ok(None) } else { DonkSizeOptions::try_from(b).map(Some).map_err(|e| format!("Lead sizes on the {street} '{b}': {e}")) }
+    };
     let tree_config = TreeConfig {
         initial_state: state,
         starting_pot: spec.pot,
         effective_stack: spec.stack,
-        rake_rate: 0.0,
-        rake_cap: 0.0,
+        rake_rate: (spec.rake_pct / 100.0).clamp(0.0, 1.0),
+        rake_cap: if spec.rake_pct > 0.0 { if spec.rake_cap > 0.0 { spec.rake_cap } else { 1e12 } } else { 0.0 }, // no cap given: none
         flop_bet_sizes: [bs(&spec.oop_flop_bet)?, bs(&spec.ip_flop_bet)?],
         turn_bet_sizes: [bs(&spec.turn_bet)?, bs(&spec.turn_bet)?],
         river_bet_sizes: [bs(&spec.river_bet)?, bs(&spec.river_bet)?],
-        turn_donk_sizes: None,
-        river_donk_sizes: None,
+        turn_donk_sizes: lead(&spec.turn_lead, "turn")?,
+        river_donk_sizes: lead(&spec.river_lead, "river")?,
         add_allin_threshold: spec.allin_threshold,
         force_allin_threshold: 0.15,
         merging_threshold: 0.1,
     };
-    let tree = ActionTree::new(tree_config)?;
-    let mut game = PostFlopGame::with_config(card_config, tree)?;
+    let mut tree = ActionTree::new_with_min_bet(tree_config, spec.min_bet)?;
+    for (i, edit) in spec.tree_edits.iter().enumerate() {
+        let (add, rest) = match edit.chars().next() { Some('+') => (true, &edit[1..]), Some('-') => (false, &edit[1..]), _ => return Err(format!("Tree change {} ('{edit}') must start with + or -", i + 1)) };
+        let line = parse_line(rest).map_err(|e| format!("Tree change {} ('{edit}'): {e}", i + 1))?;
+        if line.is_empty() { return Err(format!("Tree change {} is empty", i + 1)); }
+        let r = if add { tree.add_line(&line) } else { tree.remove_line(&line) };
+        r.map_err(|e| format!("Tree change {} ('{edit}') does not fit the tree any more: {e}. Undo it, or undo the change before it.", i + 1))?;
+    }
+    let dead = tree.invalid_terminals();
+    if let Some(l) = dead.first() { return Err(format!("After your tree changes the line {} has no action left. Put one back or remove that line too.", show_line(l))); }
+    Ok(tree)
+}
+
+/// One action open at a point of the bet tree.
+#[derive(Serialize, Clone, Debug)]
+pub struct TreeAction { pub code: String, pub kind: String, pub amount: i32, pub ends: bool }
+
+/// A point of the bet tree, for the line-by-line editor.
+#[derive(Serialize, Clone, Debug, Default)]
+pub struct TreeLook {
+    pub actions: Vec<TreeAction>,
+    pub over: bool,
+    /// "flop" | "turn" | "river"
+    pub street: String,
+    /// who acts: 0 first to act, 1 last to act
+    pub player: usize,
+    pub pot: i32,
+    /// chips each has put in on this street, and since the start
+    pub street_bets: [i32; 2],
+    pub bets: [i32; 2],
+    pub stack: i32,
+    /// number of decision points in the whole tree, to show what a change does to its size
+    pub lines: usize,
+}
+
+fn count_decisions(tree: &mut ActionTree, line: &mut Vec<Action>, cap: usize, n: &mut usize) {
+    if *n >= cap || tree.apply_history(line).is_err() || tree.is_terminal_node() { return; }
+    *n += 1;
+    for a in tree.available_actions().to_vec() { line.push(a); count_decisions(tree, line, cap, n); line.pop(); }
+}
+
+/// Looks at one point of a spot's bet tree. `line` is the way there, as action codes.
+pub fn tree_look(spec: &StudySpec, line: &[String]) -> Result<TreeLook, String> {
+    let mut tree = build_tree(spec)?;
+    let mut out = TreeLook { stack: spec.stack, ..Default::default() };
+    let mut street = match spec.board.chars().filter(|c| !c.is_whitespace()).count() { 6 => 0, 8 => 1, _ => 2 };
+    let mut start = [0i32; 2];
+    for code in line {
+        if tree.is_chance_node() { street += 1; start = tree.total_bet_amount(); }
+        tree.play(line_action(code)?).map_err(|_| "That line is not in the tree any more.".to_string())?;
+    }
+    if tree.is_chance_node() { street += 1; start = tree.total_bet_amount(); }
+    let tb = tree.total_bet_amount();
+    out.bets = tb; out.street_bets = [tb[0] - start[0], tb[1] - start[1]];
+    out.pot = spec.pot + tb[0] + tb[1];
+    out.street = ["flop", "turn", "river"][street.min(2)].into();
+    out.over = tree.is_terminal_node();
+    // who acts: the first player opens a street; after that whoever has put in less, or the other one after a check
+    let mut actor = 0usize; let mut probe = build_tree(spec)?;
+    for code in line { if probe.is_chance_node() { actor = 0; } probe.play(line_action(code)?).ok(); actor = 1 - actor; }
+    if probe.is_chance_node() { actor = 0; }
+    out.player = actor;
+    let here: Vec<Action> = line.iter().filter_map(|c| line_action(c).ok()).collect();
+    for a in tree.available_actions().to_vec() {
+        let mut next = here.clone(); next.push(a);
+        let ends = tree.apply_history(&next).is_ok() && tree.is_terminal_node();
+        tree.apply_history(&here).ok();
+        let (kind, amount) = match a { Action::Fold => ("fold", 0), Action::Check => ("check", 0), Action::Call => ("call", 0), Action::Bet(x) => ("bet", x), Action::Raise(x) => ("raise", x), Action::AllIn(x) => ("allin", x), _ => ("", 0) };
+        out.actions.push(TreeAction { code: line_code(&a), kind: kind.into(), amount, ends });
+    }
+    let mut n = 0; count_decisions(&mut tree, &mut vec![], 20000, &mut n); out.lines = n;
+    Ok(out)
+}
+
+// ---------------------------------------------------------------- cards the folded players took
+
+/// The last bunching table worked out, kept because it takes a while and a locked solve needs it again.
+static BUNCHING: Mutex<Option<(String, BunchingData)>> = Mutex::new(None);
+
+/// Makes the game count the cards the folded players are likely to hold.
+fn apply_bunching(spec: &StudySpec, game: &mut PostFlopGame) -> Result<(), String> {
+    let texts: Vec<&String> = spec.folded_ranges.iter().filter(|r| !r.trim().is_empty()).collect();
+    if texts.is_empty() { return Ok(()); }
+    if texts.len() > 4 { return Err("At most four folded players can be counted.".into()); }
+    let (flop, _, _, _) = parse_board(&spec.board)?;
+    let key = format!("{:?}|{:?}", texts, flop);
+    let mut kept = BUNCHING.lock().unwrap();
+    if kept.as_ref().map_or(true, |(k, _)| *k != key) {
+        let mut ranges = vec![];
+        for (i, t) in texts.iter().enumerate() { ranges.push(t.parse::<Range>().map_err(|e: String| format!("Folded player {}: {e}", i + 1))?); }
+        let mut data = BunchingData::new(&ranges, flop)?;
+        data.phase1_prepare(); while data.progress_percent() < 100 { data.phase1_proceed_by_percent(); }
+        data.phase2_prepare(); while data.progress_percent() < 100 { data.phase2_proceed_by_percent(); }
+        data.phase3_prepare(); while data.progress_percent() < 100 { data.phase3_proceed_by_percent(); }
+        *kept = Some((key, data));
+    }
+    game.set_bunching_effect(&kept.as_ref().unwrap().1)
+}
+
+/// The game without the folded players' cards counted: enough to measure memory.
+fn build_game_bare(spec: &StudySpec) -> Result<PostFlopGame, String> {
+    let (flop, turn, river, _) = parse_board(&spec.board)?;
+    let oop: Range = spec.oop_range.parse().map_err(|e: String| format!("Out-of-position range: {e}"))?;
+    let ip: Range = spec.ip_range.parse().map_err(|e: String| format!("In-position range: {e}"))?;
+    let card_config = CardConfig { range: [oop, ip], flop, turn, river };
+    let mut game = PostFlopGame::with_config(card_config, build_tree(spec)?)?;
     if let Some(icm) = pot_icm(spec)? { game.set_custom_payoffs(icm.table(&game.terminal_amounts()))?; }
     Ok(game)
 }
 
+/// One player's side of a range-against-range equity count.
+#[derive(Serialize, Default, Clone)]
+pub struct EquitySide {
+    /// chance to win at showdown over the whole range (ties count half), 0 to 1
+    pub equity: f64,
+    /// hands in the range that the board leaves possible
+    pub combos: f64,
+    /// every exact hand: name ("AhKd"), chart square, weight and chance to win
+    pub hands: Vec<Combo>,
+    /// (chance to win, weight) per hand, for the equity graph
+    pub curve: Vec<[f32; 2]>,
+}
+
+/// Range against range on a board of three to five cards: each side's chance to win at showdown
+/// with every later card counted. No solving and no betting: this is the plain equity count.
+pub fn equity_calc(range_a: &str, range_b: &str, board: &str) -> Result<[EquitySide; 2], String> {
+    let (flop, turn, river, state) = parse_board(board)?;
+    let a: Range = range_a.parse().map_err(|e: String| format!("First range: {e}"))?;
+    let b: Range = range_b.parse().map_err(|e: String| format!("Second range: {e}"))?;
+    let tree = ActionTree::new(TreeConfig { initial_state: state, starting_pot: 100, effective_stack: 100, ..Default::default() }).map_err(|e| e.to_string())?;
+    let mut game = PostFlopGame::with_config(CardConfig { range: [a, b], flop, turn, river }, tree)?;
+    game.back_to_root();
+    game.cache_normalized_weights();
+    let mut out = [EquitySide::default(), EquitySide::default()];
+    for p in 0..2 {
+        let w = game.normalized_weights(p).to_vec();
+        let eq = game.equity(p);
+        let total: f64 = w.iter().map(|&x| x as f64).sum();
+        if total <= 0.0 { return Err(format!("The {} range has no hand left on this board against the other range.", if p == 0 { "first" } else { "second" })); }
+        out[p].combos = game.weights(p).iter().map(|&x| x as f64).sum(); // the hands themselves; `w` also counts how many of the other side's hands each one can meet
+        out[p].equity = weighted_average_f(&eq, &w);
+        out[p].curve = eq.iter().zip(&w).filter(|(_, &x)| x > 0.0).map(|(&e, &x)| [e, x]).collect();
+        out[p].hands = game.private_cards(p).iter().enumerate().filter(|(h, _)| w[*h] > 0.0).map(|(h, &(c1, c2))| {
+            let (hi, lo) = if c1 >= c2 { (c1, c2) } else { (c2, c1) };
+            Combo { hand: format!("{}{}", card_to_string(hi).unwrap_or_default(), card_to_string(lo).unwrap_or_default()), cell: grid_index((c1, c2)), weight: w[h] as f64, freqs: vec![], equity: eq[h] as f64, ev: 0.0 }
+        }).collect();
+    }
+    Ok(out)
+}
+
+pub fn build_game(spec: &StudySpec) -> Result<PostFlopGame, String> {
+    let mut game = build_game_bare(spec)?;
+    apply_bunching(spec, &mut game)?;
+    Ok(game)
+}
+
 fn run_solve(game: &PostFlopGame, spec: &StudySpec, prog: &StudyProgress) -> f32 {
-    let target = spec.pot as f32 * spec.accuracy_pct / 100.0;
-    prog.max_iter.store(spec.max_iter, Ordering::Relaxed);
+    run_solve_from(game, spec.pot, spec.accuracy_pct, 0, spec.max_iter, prog)
+}
+
+/// Runs iterations `start..end`, stopping early at the accuracy target or when asked to. The
+/// iteration number matters to the solver's discounting, so a continued solve passes where it
+/// stopped. Returns the last measured exploitability in chips (`f32::MAX` if never measured).
+fn run_solve_from(game: &PostFlopGame, pot: i32, accuracy_pct: f32, start: u32, end: u32, prog: &StudyProgress) -> f32 {
+    let target = pot as f32 * accuracy_pct / 100.0;
+    prog.max_iter.store(end, Ordering::Relaxed);
     prog.expl_milli_pct.store(u32::MAX, Ordering::Relaxed); // "not measured yet"
     let mut expl = f32::MAX;
-    for i in 0..spec.max_iter {
+    for i in start..end {
         if prog.cancel.load(Ordering::Relaxed) {
             break;
         }
         solve_step(game, i);
         prog.iter.store(i + 1, Ordering::Relaxed);
-        if (i + 1) % 10 == 0 || i + 1 == spec.max_iter {
+        if (i + 1) % 10 == 0 || i + 1 == end {
             expl = compute_exploitability(game);
             prog.expl_milli_pct
-                .store((expl / spec.pot as f32 * 100_000.0).max(0.0) as u32, Ordering::Relaxed);
+                .store((expl / pot as f32 * 100_000.0).max(0.0) as u32, Ordering::Relaxed);
             if expl <= target {
                 break;
             }
         }
     }
     expl
+}
+
+/// Name of the file holding a solve's working numbers, so it can be continued later.
+const REGRET_FILE: &str = "base-regrets.bin";
+/// Above this the working numbers are not kept: writing them would take too long and too much disk.
+const REGRET_LIMIT: u64 = 12 << 30;
+
+/// Writes the solver's working numbers for `game` (not yet finalized) to the run's work folder.
+/// Returns whether they were kept; failing only means the solve cannot be continued later.
+fn keep_regrets(game: &PostFlopGame, dir: &Path) -> bool {
+    if game.regrets_bytes() > REGRET_LIMIT { return false; }
+    let path = dir.join(REGRET_FILE);
+    let ok = (|| -> std::io::Result<()> {
+        let mut w = BufWriter::with_capacity(4 << 20, std::fs::File::create(&path)?);
+        game.save_regrets(&mut w)?;
+        w.flush()
+    })().is_ok();
+    if !ok { let _ = std::fs::remove_file(&path); }
+    ok
 }
 
 fn root_ev(game: &mut PostFlopGame) -> [f64; 2] {
@@ -458,10 +858,97 @@ pub fn apply_leak(strat: &mut [f32], actions: &[Action], n: usize, leak: &Leak, 
                     changed = true;
                 }
             }
+            // Not a habit but a simplification of one's own play: each hand drops the actions it
+            // takes less than `strength` of the time and plays the rest in proportion. At 0.5 and
+            // above that leaves one action a hand.
+            "round" => {
+                let na = actions.len();
+                let best = (0..na).max_by(|&a, &b| strat[g(a)].total_cmp(&strat[g(b)])).unwrap_or(0);
+                let mut kept = 0.0;
+                for a in 0..na { if a != best && strat[g(a)] < x && strat[g(a)] > 0.0 { strat[g(a)] = 0.0; changed = true; } kept += strat[g(a)]; }
+                if kept > 0.0 { for a in 0..na { strat[g(a)] /= kept; } }
+            }
             _ => {}
         }
     }
     changed
+}
+
+/// A bet or raise that the solve hardly uses, found by `rare_lines`.
+#[derive(Serialize, Clone, Debug)]
+pub struct RareLine {
+    /// the tree change that removes it, in the form `tree_edits` takes ("-X-B20")
+    pub edit: String,
+    /// the same line in words ("Check, Bet 20")
+    pub label: String,
+    pub player: usize,
+    pub street: String,
+    /// how often the action is taken when its decision is reached, over all cards, 0 to 1
+    pub used: f64,
+    /// how often its decision is reached at all, 0 to 1
+    pub reached: f64,
+}
+
+/// Every bet, raise and all-in the solved game takes less than `threshold` of the time at its
+/// decision, counted over every turn and river card. Removing them and solving again gives a
+/// strategy with fewer sizes to remember. An action below a removed one is not listed separately.
+pub fn rare_lines(base: &mut PostFlopGame, threshold: f64) -> Vec<RareLine> {
+    // per betting line (the cards do not matter to the tree): reach of the decision, use of each action
+    let mut seen: HashMap<Vec<String>, (f64, Vec<f64>, Vec<Action>, usize, usize)> = HashMap::new();
+    let mut stack: Vec<(Vec<usize>, Vec<String>, f64)> = vec![(vec![], vec![], 1.0)];
+    while let Some((hist, line, reach)) = stack.pop() {
+        base.apply_history(&hist);
+        if base.is_terminal_node() { continue; }
+        if base.is_chance_node() {
+            let cards: Vec<usize> = base.available_actions().iter().filter_map(|a| if let Action::Chance(c) = a { Some(*c as usize) } else { None }).collect();
+            for &c in &cards { let mut h = hist.clone(); h.push(c); stack.push((h, line.clone(), reach / cards.len() as f64)); }
+            continue;
+        }
+        let player = base.current_player();
+        let actions = base.available_actions();
+        let n = base.private_cards(player).len();
+        base.cache_normalized_weights();
+        let w = base.normalized_weights(player).to_vec();
+        let strat = base.strategy();
+        let total: f64 = w.iter().map(|&x| x as f64).sum();
+        let freq: Vec<f64> = (0..actions.len()).map(|a| if total > 0.0 { (0..n).map(|h| w[h] as f64 * strat[a * n + h] as f64).sum::<f64>() / total } else { 0.0 }).collect();
+        let e = seen.entry(line.clone()).or_insert_with(|| (0.0, vec![0.0; actions.len()], actions.clone(), player, base.current_board().len()));
+        e.0 += reach;
+        for a in 0..actions.len() { e.1[a] += reach * freq[a]; }
+        for a in 0..actions.len() {
+            let r = reach * freq[a];
+            if r < 1e-7 { continue; } // a branch nobody takes adds nothing to any count
+            let mut h = hist.clone(); h.push(a);
+            let mut l = line.clone(); l.push(line_code(&actions[a]));
+            stack.push((h, l, r));
+        }
+    }
+    base.back_to_root();
+    let mut out: Vec<(Vec<String>, RareLine)> = vec![];
+    for (line, (reach, used, actions, player, board_len)) in &seen {
+        if *reach <= 0.0 { continue; }
+        for (a, act) in actions.iter().enumerate() {
+            if !matches!(act, Action::Bet(_) | Action::Raise(_) | Action::AllIn(_)) { continue; }
+            let share = used[a] / reach;
+            if share >= threshold { continue; }
+            let mut full = line.clone(); full.push(line_code(act));
+            let words = |c: &str| match c.chars().next() { Some('F') => "Fold".to_string(), Some('X') => "Check".into(), Some('C') => "Call".into(), Some('B') => format!("Bet {}", &c[1..]), Some('R') => format!("Raise to {}", &c[1..]), _ => format!("All-in {}", &c[1..]) };
+            out.push((full.clone(), RareLine { edit: format!("-{}", full.join("-")), label: full.iter().map(|c| words(c)).collect::<Vec<_>>().join(", "), player: *player, street: street_name(*board_len).into(), used: share, reached: *reach }));
+        }
+    }
+    // shortest first, and drop any line that sits below another one being removed
+    out.sort_by(|a, b| a.0.len().cmp(&b.0.len()).then(a.0.cmp(&b.0)));
+    let mut kept: Vec<(Vec<String>, RareLine)> = vec![];
+    for (line, r) in out { if !kept.iter().any(|(k, _)| line.len() > k.len() && line[..k.len()] == k[..]) { kept.push((line, r)); } }
+    kept.into_iter().map(|(_, r)| r).collect()
+}
+
+impl StudyState {
+    /// The rarely used bets and raises of the normal solve on screen.
+    pub fn rare(&mut self, threshold: f64) -> Result<Vec<RareLine>, String> {
+        if self.lib.is_some() { return Err("A library file stores the flop only, so its lines cannot be counted. Solve the spot from Study a spot first.".into()); }
+        Ok(rare_lines(self.game(false)?, threshold.clamp(0.0, 0.99)))
+    }
 }
 
 /// Walk the solved baseline tree and compute lock targets for every node a leak touches.
@@ -533,7 +1020,7 @@ pub fn collect_locks(base: &mut PostFlopGame, leaks: &[Leak], freeze_rest: bool,
 
 /// Rough peak memory need in MB: (normal mode, memory-saver mode).
 pub fn memory_estimate(spec: &StudySpec) -> Result<(f64, f64), String> {
-    let game = build_game(spec)?;
+    let game = build_game_bare(spec)?;
     let (uncompressed, compressed) = game.memory_usage();
     let one = compressed as f64 / 1_048_576.0;
     if spec.leaks.is_empty() {
@@ -578,7 +1065,101 @@ fn read_lock(r: &mut impl Read) -> std::io::Result<Option<(Vec<usize>, Vec<f32>)
     Ok(Some((hb.into_iter().map(|x| x as usize).collect(), strat)))
 }
 
-pub fn solve_inner(spec: &StudySpec, prog: &StudyProgress) -> Result<SolveOutcome, String> {
+/// Bet sizes chosen for a spot by `pick_sizes`.
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+pub struct SizePick {
+    /// "flop", "turn" or "river": the street the spot starts on, the only one sizes are chosen for
+    pub street: String,
+    /// the spec fields to overwrite with the chosen sizes, e.g. {"oop_flop_bet": "33%, 100%"}
+    pub overrides: std::collections::BTreeMap<String, String>,
+    /// per player [out of position, in position]: each offered size (percent of pot) and how often it was used
+    pub used: [Vec<(f64, f64)>; 2],
+    pub chosen: [Vec<f64>; 2],
+    pub secs: f64,
+    pub expl_pct: f64,
+    pub memory_mb: f64,
+}
+
+fn pct_list(v: &[f64]) -> String { v.iter().map(|x| format!("{}%", (x * 10.0).round() / 10.0)).collect::<Vec<_>>().join(", ") }
+
+/// Offers `offered` (percent of pot) as bet sizes on the spot's first street, solves that roughly with
+/// one size on later streets, and keeps the `keep` sizes each player uses most the first time they can
+/// bet. On the flop each player gets their own sizes; turn and river sizes are shared in a `StudySpec`,
+/// so there the two players' use is added together.
+pub fn pick_sizes(spec: &StudySpec, offered: &[f64], keep: usize, max_memory_mb: f64, prog: &StudyProgress) -> Result<SizePick, String> {
+    if offered.len() <= keep { return Err("Give more sizes to try than sizes to keep.".into()); }
+    prog.cancel.store(false, Ordering::Relaxed);
+    prog.iter.store(0, Ordering::Relaxed);
+    prog.phase.store(1, Ordering::Relaxed);
+    let ncards = spec.board.chars().filter(|c| !c.is_whitespace()).count() / 2;
+    let street = match ncards { 3 => "flop", 4 => "turn", _ => "river" };
+    let one = |s: &str| -> String { let v: Vec<&str> = s.split(',').map(|x| x.trim()).filter(|x| !x.is_empty()).collect(); if v.is_empty() { String::new() } else { v[v.len() / 2].to_string() } };
+    let mut scout = spec.clone();
+    scout.leaks = vec![]; scout.low_memory = false;
+    scout.accuracy_pct = (spec.accuracy_pct * 2.0).max(0.5);
+    let menu = pct_list(offered);
+    match street {
+        "flop" => { scout.oop_flop_bet = menu.clone(); scout.ip_flop_bet = menu; scout.turn_bet = one(&spec.turn_bet); scout.river_bet = one(&spec.river_bet); }
+        "turn" => { scout.turn_bet = menu; scout.river_bet = one(&spec.river_bet); }
+        _ => { scout.river_bet = menu; }
+    }
+    let pool = rayon::ThreadPoolBuilder::new().num_threads(spec.threads).build().map_err(|e| e.to_string())?;
+    pool.install(|| {
+        let mut game = build_game(&scout)?;
+        let (_, mem) = game.memory_usage();
+        let memory_mb = mem as f64 / 1_048_576.0;
+        if max_memory_mb > 0.0 && memory_mb > max_memory_mb {
+            return Err(format!("Trying {} bet sizes on this spot needs about {:.1} GB of memory, more than is free. Untick \"Pick the bet sizes for me\", or use a shorter stack.", offered.len(), memory_mb / 1024.0));
+        }
+        game.allocate_memory(true);
+        let t = Instant::now();
+        let expl = run_solve(&game, &scout, prog);
+        if prog.cancel.load(Ordering::Relaxed) { return Err("Solve cancelled".into()); }
+        finalize(&mut game);
+        let mut pick = SizePick { street: street.into(), secs: t.elapsed().as_secs_f64(), expl_pct: (expl / spec.pot as f32 * 100.0) as f64, memory_mb, ..Default::default() };
+        // the first time each player can bet: first to act at the start, the other after a check
+        let root = node_view(&mut game, &[])?;
+        let check = root.actions.iter().position(|a| a.starts_with("Check"));
+        let views = [Some(root), match check { Some(c) => Some(node_view(&mut game, &[c])?), None => None }];
+        for (i, v) in views.iter().enumerate() {
+            let Some(v) = v else { continue };
+            if v.kind != "player" { continue; }
+            for (a, f) in v.actions.iter().zip(&v.action_freqs) {
+                let Some(x) = a.strip_prefix("Bet ").and_then(|x| x.trim().parse::<f64>().ok()) else { continue };
+                let share = x / v.pot as f64 * 100.0;
+                let near = offered.iter().copied().min_by(|p, q| (p - share).abs().total_cmp(&(q - share).abs())).unwrap();
+                pick.used[i].push((if (near - share).abs() <= 3.0 { near } else { (share * 10.0).round() / 10.0 }, *f as f64));
+            }
+        }
+        let choose = |used: &[(f64, f64)]| -> Vec<f64> {
+            let mut u = used.to_vec();
+            u.sort_by(|a, b| b.1.total_cmp(&a.1));
+            let total: f64 = u.iter().map(|x| x.1).sum();
+            // a size carrying under a twentieth of the betting is not worth its cost
+            let mut kept: Vec<f64> = u.iter().enumerate().filter(|(k, x)| *k == 0 || (*k < keep && x.1 >= total * 0.05)).map(|(_, x)| x.0).collect();
+            if kept.is_empty() { kept = vec![offered[offered.len() / 2]]; }
+            kept.sort_by(|a, b| a.total_cmp(b));
+            kept
+        };
+        if street == "flop" {
+            pick.chosen = [choose(&pick.used[0]), choose(&pick.used[1])];
+            pick.overrides.insert("oop_flop_bet".into(), pct_list(&pick.chosen[0]));
+            pick.overrides.insert("ip_flop_bet".into(), pct_list(&pick.chosen[1]));
+        } else {
+            let mut both: Vec<(f64, f64)> = vec![];
+            for u in pick.used.iter() { for (x, f) in u { match both.iter_mut().find(|b| b.0 == *x) { Some(b) => b.1 += f, None => both.push((*x, *f)) } } }
+            let c = choose(&both);
+            pick.overrides.insert(format!("{street}_bet"), pct_list(&c));
+            pick.chosen = [c.clone(), c];
+        }
+        Ok(pick)
+    })
+}
+
+pub fn solve_inner(spec: &StudySpec, prog: &StudyProgress) -> Result<SolveOutcome, String> { solve_inner_in(spec, prog, &slot_dir(0)) }
+
+/// As `solve_inner`, keeping its files on disk in `dir` (the folder of the result tab it is for).
+pub fn solve_inner_in(spec: &StudySpec, prog: &StudyProgress, dir: &Path) -> Result<SolveOutcome, String> {
     prog.cancel.store(false, Ordering::Relaxed);
     prog.iter.store(0, Ordering::Relaxed);
     prog.phase.store(1, Ordering::Relaxed);
@@ -593,10 +1174,18 @@ pub fn solve_inner(spec: &StudySpec, prog: &StudyProgress) -> Result<SolveOutcom
         summary.memory_mb = mem as f64 / 1_048_576.0;
         base.allocate_memory(true);
         let t = Instant::now();
-        let expl = run_solve(&base, spec, prog);
-        if prog.cancel.load(Ordering::Relaxed) {
-            return Err("Solve cancelled".into());
+        let mut expl = run_solve(&base, spec, prog);
+        summary.base_iters = prog.iter.load(Ordering::Relaxed);
+        // Stopped by the user: the work so far is a usable answer, so it is kept and its accuracy
+        // measured, unless nothing was done yet.
+        let stopped = prog.cancel.load(Ordering::Relaxed);
+        if stopped {
+            if summary.base_iters == 0 { return Err("Solve cancelled".into()); }
+            if summary.base_iters % 10 != 0 { expl = compute_exploitability(&base); }
+            summary.stopped = true;
         }
+        // with a habit the first solve is only a step on the way, and memory is tighter
+        summary.can_continue = spec.leaks.is_empty() && keep_regrets(&base, dir);
         finalize(&mut base);
         summary.base_secs = t.elapsed().as_secs_f64();
         summary.base_expl_pct = (expl / spec.pot as f32 * 100.0) as f64;
@@ -607,7 +1196,7 @@ pub fn solve_inner(spec: &StudySpec, prog: &StudyProgress) -> Result<SolveOutcom
             summary.icm = Some(IcmView { base_share: sh, locked_share: sh, split: [icm.split_pct(0), icm.split_pct(1)], give_up: [icm.give_up_pct(0), icm.give_up_pct(1)] });
         }
 
-        if spec.leaks.is_empty() {
+        if spec.leaks.is_empty() || stopped {
             return Ok(SolveOutcome { confidence: 1.0, base: Some(base), locked: None, base_file: None, summary });
         }
         prog.phase.store(2, Ordering::Relaxed);
@@ -617,7 +1206,6 @@ pub fn solve_inner(spec: &StudySpec, prog: &StudyProgress) -> Result<SolveOutcom
         if spec.low_memory {
             // 1) stream the lock targets to disk, 2) park the baseline on disk and free it,
             // 3) build the exploit game and read the locks back in
-            let dir = work_dir();
             let lock_path = dir.join("locks.bin");
             let base_path = dir.join("base.bin");
             {
@@ -705,16 +1293,16 @@ fn action_label(a: &Action) -> (String, i32) {
     }
 }
 
-pub fn node_view(game: &mut PostFlopGame, history: &[usize]) -> Result<NodeView, String> {
+pub fn node_view<G: Solved>(game: &mut G, history: &[usize]) -> Result<NodeView, String> {
     game.back_to_root();
     game.apply_history(history);
     let mut v = NodeView::default();
     v.board = game.current_board().iter().map(|&c| card_to_string(c).unwrap_or_default()).collect();
     let tb = game.total_bet_amount();
     v.bets = tb;
-    let base_pot = game.tree_config().starting_pot;
+    let base_pot = game.starting_pot();
     v.pot = base_pot + 2 * tb[0].min(tb[1]);
-    v.stack = game.tree_config().effective_stack;
+    v.stack = game.effective_stack();
     if game.is_terminal_node() {
         v.kind = "terminal".into();
         return Ok(v);
@@ -742,7 +1330,7 @@ pub fn node_view(game: &mut PostFlopGame, history: &[usize]) -> Result<NodeView,
     v.kind = "player".into();
     let p = game.current_player();
     v.player = p;
-    v.locked = game.current_locking_strategy().is_some();
+    v.locked = game.is_locked();
     let actions = game.available_actions();
     for a in &actions {
         let (l, amt) = action_label(a);
@@ -812,6 +1400,23 @@ pub fn node_view(game: &mut PostFlopGame, history: &[usize]) -> Result<NodeView,
     }
     let _ = RANKS;
     v.grid = grid;
+    {
+        // the player who is not deciding: how much of each hand is left, its value and chance to win
+        let o = 1 - p;
+        let (oc, ow, oraw, oeq, oev) = (game.private_cards(o), game.normalized_weights(o), game.weights(o), game.equity(o), game.expected_values(o));
+        let mut og: Vec<Cell> = (0..169).map(|_| Cell::default()).collect();
+        for h in 0..oc.len() {
+            let wt = ow[h] as f64;
+            if wt <= 0.0 { continue; }
+            let c = &mut og[grid_index(oc[h])];
+            c.weight += wt; c.reach += oraw[h] as f64; c.equity += oeq[h] as f64 * wt; c.ev += oev[h] as f64 * wt;
+        }
+        for (i, c) in og.iter_mut().enumerate() {
+            c.full = v.grid[i].full;
+            if c.weight > 0.0 { c.equity /= c.weight; c.ev /= c.weight; }
+        }
+        v.other_grid = og;
+    }
     v.buckets = buckets;
     Ok(v)
 }
@@ -828,7 +1433,7 @@ pub struct HandView {
 }
 
 /// Exact numbers for one specific hand (e.g. "AsKd") at a node.
-pub fn hand_view(game: &mut PostFlopGame, history: &[usize], player: usize, hand: &str) -> Result<HandView, String> {
+pub fn hand_view<G: Solved>(game: &mut G, history: &[usize], player: usize, hand: &str) -> Result<HandView, String> {
     let h = hand.trim();
     if h.len() != 4 {
         return Err("Enter a hand like AsKd".into());
@@ -869,6 +1474,148 @@ pub fn hand_view(game: &mut PostFlopGame, history: &[usize], player: usize, hand
     Ok(v)
 }
 
+// ---------- reviewing a hand that was played ----------
+
+/// One thing that happened after the flop in the hand being reviewed.
+#[derive(Deserialize, Clone, Debug)]
+pub struct ReviewStep {
+    /// "action" or "card"
+    pub kind: String,
+    /// who acted: 0 = out of position, 1 = in position
+    #[serde(default)]
+    pub who: usize,
+    /// fold | check | call | bet | raise
+    #[serde(default)]
+    pub verb: String,
+    /// bets and raises: the player's total on this street after the action, in the solve's chips
+    #[serde(default)]
+    pub to: f64,
+    /// cards: "7h"
+    #[serde(default)]
+    pub card: String,
+}
+
+/// One decision of the hand set against the solve.
+#[derive(Serialize, Clone, Debug, Default)]
+pub struct ReviewRow {
+    /// the line that leads to this decision (for jumping there on the result page)
+    pub history: Vec<usize>,
+    pub street: String,
+    pub board: Vec<String>,
+    pub pot: f64,
+    /// whether this was the reviewed player's decision
+    pub hero: bool,
+    pub actions: Vec<String>,
+    pub amounts: Vec<i32>,
+    /// the action in the solve that stands for what was done
+    pub chosen: usize,
+    /// what was done, as the hand history has it, when the solve has no action of exactly that size
+    pub played_as: Option<String>,
+    /// hero rows: how often the solve takes each action with this exact hand, and what each is worth
+    pub freqs: Vec<f64>,
+    pub evs: Vec<f64>,
+    pub best: usize,
+    /// what the action taken gives up against the best one, in the solve's chips (0 when it is the best or tied)
+    pub loss: f64,
+}
+
+#[derive(Serialize, Clone, Debug, Default)]
+pub struct Review {
+    pub rows: Vec<ReviewRow>,
+    pub total_loss: f64,
+    /// set when the hand leaves what the solve covers before its end, with the reason
+    pub stopped: Option<String>,
+}
+
+/// Follows a played hand through the solve and prices each of `hero`'s decisions for the exact
+/// hand held: the value of every action available, how often the solve takes it, and what the
+/// action actually taken gave up.
+pub fn review<G: Solved>(game: &mut G, hero: usize, hand: &str, steps: &[ReviewStep]) -> Result<Review, String> {
+    let h = hand.trim();
+    if h.len() != 4 { return Err("The review needs the two cards that were held, like AsKd.".into()); }
+    let c1 = card_from_str(&h[..2]).map_err(|e| e.to_string())?;
+    let c2 = card_from_str(&h[2..]).map_err(|e| e.to_string())?;
+    let key = if c1 < c2 { (c1, c2) } else { (c2, c1) };
+    let mut out = Review::default();
+    let mut history: Vec<usize> = vec![];
+    game.back_to_root();
+    for st in steps {
+        if game.is_terminal_node() { out.stopped = Some("The solve ends the hand before the hand history does (a fold or an all-in call in the solve).".into()); break; }
+        if st.kind == "card" {
+            let card = card_from_str(st.card.trim()).map_err(|_| format!("'{}' is not a card", st.card))?;
+            if !game.is_chance_node() { out.stopped = Some("The hand history deals a card where the solve still has betting to do: the two disagree on the bets before it.".into()); break; }
+            if card == c1 || card == c2 || game.possible_cards() & (1u64 << card) == 0 { out.stopped = Some(format!("The {} cannot come in this solve (it is in a hand or on the board).", st.card)); break; }
+            if let Err(e) = game.prepare_card(card as usize) { out.stopped = Some(e); break; }
+            history.push(card as usize);
+            game.play(card as usize);
+            continue;
+        }
+        if game.is_chance_node() { out.stopped = Some("The hand history has more betting where the solve deals the next card: the two disagree on the bets before it.".into()); break; }
+        let player = game.current_player();
+        if player != st.who.min(1) { out.stopped = Some("The hand history and the solve disagree about whose turn it is. This happens when a bet in the hand was much smaller or larger than any size in the solve.".into()); break; }
+        let acts = game.available_actions();
+        let labels: Vec<(String, i32)> = acts.iter().map(action_label).collect();
+        // which action in the solve stands for what was done
+        let find = |want: &dyn Fn(&Action) -> bool| acts.iter().position(|a| want(a));
+        let (chosen, played_as) = match st.verb.as_str() {
+            "fold" => (find(&|a| matches!(a, Action::Fold)), None),
+            "check" => (find(&|a| matches!(a, Action::Check)), None),
+            "call" => (find(&|a| matches!(a, Action::Call)), None),
+            _ => {
+                let mut best: Option<(usize, f64)> = None;
+                for (i, a) in acts.iter().enumerate() {
+                    let amt = match a { Action::Bet(x) | Action::Raise(x) | Action::AllIn(x) => *x as f64, _ => continue };
+                    let d = (amt - st.to).abs();
+                    if best.map_or(true, |b| d < b.1) { best = Some((i, d)); }
+                }
+                match best {
+                    Some((i, d)) => (Some(i), if d > 0.5 + 0.02 * st.to.abs() { Some(format!("{} to {}", if st.verb == "raise" { "raise" } else { "bet" }, st.to)) } else { None }),
+                    None => (None, None),
+                }
+            }
+        };
+        let Some(chosen) = chosen else { out.stopped = Some(format!("The solve has no way to {} at this point, so the review stops here.", if st.verb == "bet" || st.verb == "raise" { "bet or raise" } else { st.verb.as_str() })); break };
+        let mut row = ReviewRow {
+            history: history.clone(), street: ["flop", "turn", "river"][game.current_board().len().clamp(3, 5) - 3].to_string(),
+            board: game.current_board().iter().map(|&c| card_to_string(c).unwrap_or_default()).collect(),
+            pot: (game.starting_pot() + game.total_bet_amount().iter().sum::<i32>()) as f64,
+            hero: player == hero, actions: labels.iter().map(|l| l.0.clone()).collect(), amounts: labels.iter().map(|l| l.1).collect(),
+            chosen, played_as, ..Default::default()
+        };
+        if player == hero {
+            let idx = game.private_cards(player).iter().position(|&p| p == key || p == (key.1, key.0));
+            game.cache_normalized_weights();
+            let Some(i) = idx else {
+                out.stopped = Some("This hand is not in the range the solve gives this player, so its decisions cannot be priced. Widen the range in the setup to include it.".into());
+                break;
+            };
+            // The hand itself may have no weight left (the solve would have played it differently
+            // earlier); its actions can still be priced as long as some of the player's hands get here.
+            let w = game.normalized_weights(player);
+            let w = &w[..];
+            if !w.iter().any(|&x| x > 0.0) {
+                out.stopped = Some("The solve never gets to this point: an action before it is one the solve never takes, so there is nothing sound to compare with from here on.".into());
+                break;
+            }
+            if w[i] <= 0.0 {
+                out.stopped = Some("From here on the solve no longer holds this hand: at an earlier decision it always plays it another way, and a solve cannot price a hand it never has. To study this line anyway, lock that earlier decision to what was done and solve again.".into());
+                break;
+            }
+            let n = game.private_cards(player).len(); let na = acts.len();
+            let s = game.strategy(); let ev = game.expected_values_detail(player);
+            row.freqs = (0..na).map(|a| s[a * n + i] as f64).collect();
+            row.evs = (0..na).map(|a| ev[a * n + i] as f64).collect();
+            row.best = (0..na).max_by(|&a, &b| row.evs[a].partial_cmp(&row.evs[b]).unwrap_or(std::cmp::Ordering::Equal)).unwrap_or(0);
+            row.loss = (row.evs[row.best] - row.evs[chosen]).max(0.0);
+            out.total_loss += row.loss;
+        }
+        out.rows.push(row);
+        history.push(chosen);
+        game.play(chosen);
+    }
+    Ok(out)
+}
+
 /// 13x13 weights (0..1) for a range string, chart layout (row/col 0 = Ace, suited above the diagonal).
 pub fn range_grid(range: &str) -> Result<Vec<f32>, String> {
     let r: Range = range.parse().map_err(|e: String| e)?;
@@ -888,7 +1635,19 @@ pub fn range_grid(range: &str) -> Result<Vec<f32>, String> {
 
 impl StudyState {
     pub fn hand(&mut self, locked: bool, history: &[usize], player: usize, hand: &str) -> Result<HandView, String> {
+        if let Some(lib) = self.lib.as_mut() {
+            if lib.needs_turn(history)?.is_some() { return Err(TURN_NOT_SOLVED.into()); }
+            lib.show_locked = locked;
+            let v = hand_view(lib, history, player, hand);
+            lib.show_locked = false;
+            return v;
+        }
         hand_view(self.game(locked)?, history, player, hand)
+    }
+    pub fn review(&mut self, locked: bool, hero: usize, hand: &str, steps: &[ReviewStep]) -> Result<Review, String> {
+        // with a library file each turn the hand reaches is solved on the way
+        if let Some(lib) = self.lib.as_mut() { return review(lib, hero, hand, steps); }
+        review(self.game(locked)?, hero, hand, steps)
     }
 }
 
@@ -902,7 +1661,23 @@ pub struct ManualLock {
     pub history: Vec<usize>,
     #[serde(default)]
     pub cells: Vec<usize>,
+    /// exact hands ("AhKd") the lock covers, for a selection that splits a chart square (flush draws,
+    /// say). When given, it is used and `cells` is not.
+    #[serde(default)]
+    pub hands: Vec<String>,
     pub freqs: Vec<f32>,
+}
+
+impl ManualLock {
+    /// Does the lock cover this exact hand?
+    fn covers(&self, cards: (u8, u8)) -> bool {
+        if !self.hands.is_empty() {
+            let (hi, lo) = if cards.0 >= cards.1 { cards } else { (cards.1, cards.0) };
+            let name = format!("{}{}", card_to_string(hi).unwrap_or_default(), card_to_string(lo).unwrap_or_default());
+            return self.hands.iter().any(|h| *h == name);
+        }
+        self.cells.is_empty() || self.cells.contains(&grid_index(cards))
+    }
 }
 
 /// Solves the spot again with the given locks (and the spec's habits, if any) in place, reusing the
@@ -934,7 +1709,7 @@ pub fn relock(mut base: PostFlopGame, spec: &StudySpec, locks: &[ManualLock], pr
             if l.freqs.iter().any(|f| !(0.0..=1.0001).contains(f)) || (total - 1.0).abs() > 0.02 { return Err("The percentages in a lock must add up to 100.".into()); }
             let mut strat = vec![0.0f32; na * hands.len()];
             for (h, &cards) in hands.iter().enumerate() {
-                if l.cells.is_empty() || l.cells.contains(&grid_index(cards)) {
+                if l.covers(cards) {
                     for a in 0..na { strat[a * hands.len() + h] = l.freqs[a] / total; }
                 }
             }
@@ -971,6 +1746,7 @@ pub fn relock(mut base: PostFlopGame, spec: &StudySpec, locks: &[ManualLock], pr
 impl StudyState {
     /// Takes the normal solve out for a re-solve with locks; `finish_relock` puts things back.
     pub fn begin_relock(&mut self) -> Result<(PostFlopGame, StudySummary), String> {
+        if self.lib.is_some() { return Err("A library file holds the flop only, so it cannot be solved again with a lock. Solve the spot yourself from Study a spot to lock it.".into()); }
         let summary = self.summary.clone().ok_or("No solved game yet")?;
         self.game(false)?;
         self.locked = None;
@@ -994,6 +1770,174 @@ impl StudyState {
     }
 }
 
+/// Solves one turn of the library file on screen again with hand-made locks. Every lock has to sit
+/// after the same turn card; the flop itself is stored, not solved, so it cannot take a lock.
+pub fn relock_lib(mut lib: plib::LibGame, spec: &StudySpec, locks: &[ManualLock], prog: &StudyProgress, mut summary: StudySummary) -> (plib::LibGame, Result<StudySummary, String>) {
+    let out = (|| -> Result<StudySummary, String> {
+        lib.show_locked = false;
+        if locks.is_empty() { return Err("Set a lock first.".into()); }
+        let mut at: Option<(Vec<usize>, u8)> = None;
+        let mut rest = vec![];
+        for l in locks {
+            let Some((flop, card, after)) = lib.split_turn(&l.history)? else {
+                return Err("A library file stores the flop instead of solving it, so a lock has to sit on the turn or river. Pick a turn card first, or solve the spot yourself from Study a spot to lock the flop.".into());
+            };
+            match &at {
+                Some((f, c)) if *f != flop || *c != card => return Err("With a library file, every lock has to sit after the same flop line and the same turn card. Remove the locks from the other turn first.".into()),
+                _ => at = Some((flop, card)),
+            }
+            rest.push(after);
+        }
+        let (flop, card) = at.unwrap();
+        prog.cancel.store(false, Ordering::Relaxed);
+        prog.iter.store(0, Ordering::Relaxed);
+        prog.max_iter.store(1000, Ordering::Relaxed);
+        prog.expl_milli_pct.store(u32::MAX, Ordering::Relaxed);
+        prog.phase.store(3, Ordering::Relaxed);
+        let opts = plib::ResolveOpts { accuracy_pct: 0.1, max_seconds: 120.0, max_iterations: 1000 };
+        let report = |it: u32, pct: f32, _secs: f64| -> bool {
+            prog.iter.store(it, Ordering::Relaxed);
+            prog.expl_milli_pct.store((pct * 1000.0).max(0.0) as u32, Ordering::Relaxed);
+            !prog.cancel.load(Ordering::Relaxed)
+        };
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(spec.threads.max(1)).build().map_err(|e| e.to_string())?;
+        pool.install(|| -> Result<StudySummary, String> {
+            let base = lib.solve_turn(&flop, card, &opts, Some(&report))?;
+            let mut turn_locks = vec![];
+            for (l, after) in locks.iter().zip(&rest) {
+                lib.apply_history(&l.history);
+                if lib.is_terminal_node() || lib.is_chance_node() { return Err("A lock points at a place where nobody acts.".into()); }
+                let hands = lib.private_cards(lib.current_player());
+                let na = lib.available_actions().len();
+                if l.freqs.len() != na { return Err("A lock has the wrong number of actions for its decision.".into()); }
+                let total: f32 = l.freqs.iter().sum();
+                if l.freqs.iter().any(|f| !(0.0..=1.0001).contains(f)) || (total - 1.0).abs() > 0.02 { return Err("The percentages in a lock must add up to 100.".into()); }
+                let mut strat = vec![0.0f32; na * hands.len()];
+                for (h, &cards) in hands.iter().enumerate() {
+                    if l.covers(cards) {
+                        for a in 0..na { strat[a * hands.len() + h] = l.freqs[a] / total; }
+                    }
+                }
+                turn_locks.push(plib::TurnLock { history: after.clone(), strategy: strat });
+            }
+            prog.iter.store(0, Ordering::Relaxed);
+            let t = Instant::now();
+            let info = lib.lock_turn(&flop, card, &turn_locks, &opts, Some(&report))?.ok_or("No lock was set.")?;
+            if prog.cancel.load(Ordering::Relaxed) { lib.clear_locks(); return Err("Solve cancelled".into()); }
+            summary.locked = true;
+            summary.locked_nodes = locks.len();
+            summary.locked_secs = t.elapsed().as_secs_f64();
+            summary.locked_expl_pct = info.accuracy_pct;
+            summary.locked_ev = summary.base_ev; // the stored flop does not move; the turn's own values are in turn_lock
+            summary.swap_mode = false;
+            summary.turn_lock = Some(TurnLockNote { flop: flop.clone(), card: card_to_string(card).unwrap_or_default(), pot: info.pot, base_ev: base.ev, locked_ev: info.ev, secs: info.seconds, expl_pct: info.accuracy_pct, base_expl_pct: base.accuracy_pct });
+            Ok(summary)
+        })
+    })();
+    lib.back_to_root();
+    (lib, out)
+}
+
+/// Solve again with hand-made locks, whichever kind of solve is on screen: a whole solve is solved
+/// again from the flop; a library file has the locks' turn solved again.
+pub fn relock_any(state: &Mutex<StudyState>, spec: &StudySpec, locks: &[ManualLock], prog: &StudyProgress) -> Result<StudySummary, String> {
+    // No locks and no habit: nothing to solve. Drop the locked solve and show the normal one again.
+    if locks.is_empty() && spec.leaks.is_empty() {
+        let mut st = state.lock().unwrap();
+        if let Some(l) = st.lib.as_mut() { l.clear_locks(); l.show_locked = false; }
+        st.locked = None;
+        st.locked_file = None;
+        st.cache.clear();
+        let mut s = st.summary.clone().ok_or("No solved game yet")?;
+        s.locked = false; s.locked_nodes = 0; s.turn_lock = None; s.error = None;
+        st.summary = Some(s.clone());
+        return Ok(s);
+    }
+    let lib = state.lock().unwrap().lib.take();
+    if let Some(lib) = lib {
+        let summary = state.lock().unwrap().summary.clone().unwrap_or_default();
+        let (lib, out) = relock_lib(lib, spec, locks, prog, summary);
+        prog.phase.store(if out.is_ok() { 4 } else { 5 }, Ordering::Relaxed);
+        let mut st = state.lock().unwrap();
+        st.lib = Some(lib);
+        st.cache.clear();
+        return Ok(match out {
+            Ok(s) => { st.summary = Some(s.clone()); s }
+            Err(e) => {
+                if let Some(l) = st.lib.as_mut() { l.clear_locks(); }
+                let mut s = st.summary.clone().unwrap_or_default();
+                s.locked = false; s.locked_nodes = 0; s.turn_lock = None;
+                st.summary = Some(s.clone());
+                s.error = Some(e);
+                s
+            }
+        });
+    }
+    let (base, summary) = state.lock().unwrap().begin_relock()?;
+    let (base, out) = relock(base, spec, locks, prog, summary);
+    prog.phase.store(if out.is_ok() { 4 } else { 5 }, Ordering::Relaxed);
+    Ok(state.lock().unwrap().finish_relock(base, out))
+}
+
+/// Takes the normal solve on screen further: to `accuracy_pct` of the pot, or `more_iters` more
+/// iterations, whichever comes first. Needs the working numbers kept at the end of the last run
+/// (`can_continue`). Any locked solve is dropped, since it was built on the answer being replaced.
+pub fn continue_any(state: &Mutex<StudyState>, spec: &StudySpec, accuracy_pct: f32, more_iters: u32, prog: &StudyProgress) -> Result<StudySummary, String> {
+    let dir = slot_dir(state.lock().unwrap().slot);
+    let path = dir.join(REGRET_FILE);
+    let (mut base, mut summary) = {
+        let mut st = state.lock().unwrap();
+        if st.parked() { st.game(false)?; } // a tab that was put aside comes back into memory first
+        if st.lib.is_some() { return Err("A library file stores the flop only and cannot be solved further. Solve the spot from Study a spot to continue it.".into()); }
+        let summary = st.summary.clone().ok_or("No solved game yet")?;
+        if !summary.can_continue || !path.exists() { return Err("This solve's working numbers were not kept, so it cannot be taken further. Solve it again with a tighter accuracy.".into()); }
+        if st.swap_mode || st.base.is_none() { return Err("The normal solve is parked on disk to save memory and cannot be taken further.".into()); }
+        st.clear_shelf();
+        let summary = st.summary.clone().unwrap_or(summary);
+        st.locked = None; st.locked_file = None; st.base_file = None; st.cache.clear();
+        (st.base.take().unwrap(), summary)
+    };
+    prog.cancel.store(false, Ordering::Relaxed);
+    prog.iter.store(summary.base_iters, Ordering::Relaxed);
+    prog.phase.store(1, Ordering::Relaxed);
+    let out = (|| -> Result<(), String> {
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(spec.threads.max(1)).build().map_err(|e| e.to_string())?;
+        pool.install(|| -> Result<(), String> {
+            let t = Instant::now();
+            let read = (|| -> std::io::Result<()> { let mut r = BufReader::with_capacity(4 << 20, std::fs::File::open(&path)?); base.restore_regrets(&mut r) })();
+            if let Err(e) = read {
+                // the strategy is untouched: put the values back and keep the solve as it was
+                if !base.is_solved() { finalize(&mut base); }
+                let _ = std::fs::remove_file(&path);
+                summary.can_continue = false;
+                return Err(format!("Could not read the solve's working numbers back ({e}). The solve is unchanged."));
+            }
+            let start = summary.base_iters;
+            let mut expl = run_solve_from(&base, spec.pot, accuracy_pct, start, start.saturating_add(more_iters.max(1)), prog);
+            summary.base_iters = prog.iter.load(Ordering::Relaxed).max(start);
+            summary.stopped = prog.cancel.load(Ordering::Relaxed);
+            if expl == f32::MAX { expl = compute_exploitability(&base); }
+            summary.can_continue = keep_regrets(&base, &dir);
+            finalize(&mut base);
+            summary.base_secs += t.elapsed().as_secs_f64();
+            summary.base_expl_pct = (expl / spec.pot as f32 * 100.0) as f64;
+            summary.base_ev = root_ev(&mut base);
+            summary.locked = false; summary.locked_nodes = 0; summary.turn_lock = None; summary.error = None;
+            if let (Some(icm), Some(v)) = (pot_icm(spec)?, summary.icm.as_mut()) {
+                let sh = [icm.share_pct(0, summary.base_ev[0]), icm.share_pct(1, summary.base_ev[1])];
+                v.base_share = sh; v.locked_share = sh;
+            }
+            Ok(())
+        })
+    })();
+    let mut st = state.lock().unwrap();
+    st.base = Some(base);
+    st.cache.clear();
+    st.summary = Some(summary.clone());
+    prog.phase.store(if out.is_ok() { 4 } else { 5 }, Ordering::Relaxed);
+    match out { Ok(()) => Ok(summary), Err(e) => { summary.error = Some(e); Ok(summary) } }
+}
+
 // ---------- saved solves ----------
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -1001,7 +1945,9 @@ pub struct LibraryEntry {
     pub id: String,
     pub name: String,
     pub saved_at: u64,
-    /// "two" keeps the solve itself; "three" keeps the spot and is solved again when opened
+    /// "two" or "three" players, or "flop": a small library file (two players, flop only).
+    ///  Three-player entries made before 0.13.4 keep the spot only
+    /// (`meta.solved` is absent or false) and are solved again when opened.
     pub kind: String,
     pub bytes: u64,
     #[serde(default)]
@@ -1050,16 +1996,137 @@ fn write_entry(e: &LibraryEntry, dir: &std::path::Path) -> Result<(), String> {
     std::fs::write(dir.join("entry.json"), serde_json::to_string(e).map_err(|x| x.to_string())?).map_err(|x| format!("Could not write to the library: {x}"))
 }
 
-/// Keeps a spot only (three-player solves are run again when opened).
-pub fn library_save_spot(name: &str, meta: serde_json::Value) -> Result<LibraryEntry, String> {
-    let (e, dir) = new_entry(name, "three", meta)?;
-    write_entry(&e, &dir)?;
+/// Keeps a three-player spot. When a finished solve is given it is stored whole and reopens
+/// without solving (`meta.solved` says so); otherwise only the spot is kept.
+pub fn library_save_three(st: Option<&multiway::study::State3>, name: &str, mut meta: serde_json::Value) -> Result<LibraryEntry, String> {
+    let solved = st.map_or(false, |s| s.base.is_some() && s.summary.is_some());
+    if let Some(m) = meta.as_object_mut() { m.insert("solved".into(), serde_json::Value::Bool(solved)); }
+    let (mut e, dir) = new_entry(name, "three", meta)?;
+    let result = (|| -> Result<(), String> {
+        if let (true, Some(st)) = (solved, st) {
+            let target = dir.join("solve.p3");
+            multiway::save::save_file(st, "", &target.to_string_lossy()).map_err(|x| format!("Could not save the solve: {x}"))?;
+            e.bytes = std::fs::metadata(&target).map(|m| m.len()).unwrap_or(0);
+        }
+        write_entry(&e, &dir)
+    })();
+    if let Err(x) = result { let _ = std::fs::remove_dir_all(&dir); return Err(x); }
+    Ok(e)
+}
+
+/// Reads a stored three-player solve back.
+pub fn library_open_three(id: &str) -> Result<multiway::study::State3, String> {
+    let file = safe_id(id)?.join("solve.p3");
+    if !file.exists() { return Err("That entry keeps the spot only; it has to be solved again.".into()); }
+    Ok(multiway::save::load_file(&file.to_string_lossy()).map_err(|x| format!("That saved solve could not be opened: {x}"))?.0)
+}
+
+/// What a library file's whole solve said about each card at a point where a card is dealt.
+#[derive(Serialize, Clone, Debug)]
+pub struct CardNote { pub id: usize, pub ev: [f32; 2], pub equity: [f32; 2], pub bet: f32 }
+
+/// How a turn solved from a library file went, for the screen.
+#[derive(Serialize, Clone, Debug, Default)]
+pub struct TurnSolve { pub card: String, pub secs: f64, pub iterations: u32, pub expl_pct: f64, pub pot: i32, pub ev: [f64; 2], pub stored_ev: [f64; 2], pub bet: f64, pub stored_bet: f64 }
+
+impl From<&plib::ResolveInfo> for TurnSolve {
+    fn from(i: &plib::ResolveInfo) -> Self { TurnSolve { card: card_to_string(i.card).unwrap_or_default(), secs: i.seconds, iterations: i.iterations, expl_pct: i.accuracy_pct, pot: i.pot, ev: i.ev, stored_ev: i.stored_ev, bet: i.bet, stored_bet: i.stored_bet } }
+}
+
+/// Solves the turn a history needs from the library file on screen. The file is taken out of
+/// `take` and handed back through `put`, so the screen's lock is not held while solving.
+pub fn solve_turn(mut lib: plib::LibGame, history: &[usize], accuracy_pct: f32, max_seconds: f64, threads: usize, prog: &StudyProgress) -> (plib::LibGame, Result<Option<TurnSolve>, String>) {
+    let out = (|| -> Result<Option<TurnSolve>, String> {
+        let Some((flop, card)) = lib.needs_turn(history)? else { return Ok(None) };
+        prog.cancel.store(false, Ordering::Relaxed);
+        prog.iter.store(0, Ordering::Relaxed);
+        prog.max_iter.store(1000, Ordering::Relaxed);
+        prog.expl_milli_pct.store(u32::MAX, Ordering::Relaxed);
+        prog.phase.store(1, Ordering::Relaxed);
+        let opts = plib::ResolveOpts { accuracy_pct: if accuracy_pct > 0.0 { accuracy_pct } else { 0.1 }, max_seconds: if max_seconds > 0.0 { max_seconds } else { 60.0 }, max_iterations: 1000 };
+        let report = |it: u32, pct: f32, _secs: f64| -> bool {
+            prog.iter.store(it, Ordering::Relaxed);
+            prog.expl_milli_pct.store((pct * 1000.0).max(0.0) as u32, Ordering::Relaxed);
+            !prog.cancel.load(Ordering::Relaxed)
+        };
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().map_err(|e| e.to_string())?;
+        let info = pool.install(|| lib.solve_turn(&flop, card, &opts, Some(&report)))?;
+        Ok(Some(TurnSolve::from(&info)))
+    })();
+    (lib, out)
+}
+
+impl StudyState {
+    /// At a point of a library file where a card is dealt: what the whole solve said about each card.
+    pub fn card_notes(&mut self, history: &[usize]) -> Result<Vec<CardNote>, String> {
+        let Some(lib) = self.lib.as_mut() else { return Ok(vec![]) };
+        if lib.needs_turn(history)?.is_some() { return Ok(vec![]); }
+        lib.apply_history(history);
+        Ok(lib.card_infos().iter().map(|c| CardNote { id: c.card as usize, ev: c.ev, equity: c.equity, bet: c.bet }).collect())
+    }
+
+    /// How the turn under a history was solved (None on the flop or with a whole solve).
+    pub fn turn_note(&mut self, history: &[usize]) -> Result<Option<TurnSolve>, String> {
+        let Some(lib) = self.lib.as_mut() else { return Ok(None) };
+        if lib.needs_turn(history)?.is_some() { return Ok(None); }
+        lib.apply_history(history);
+        Ok(lib.turn_info().map(TurnSolve::from))
+    }
+
+    /// Keeps the flop of the normal solve on screen as a small library file: flop strategy and
+    /// values only, turn and river solved again when it is opened.
+    pub fn library_share(&mut self, name: &str, meta: serde_json::Value) -> Result<LibraryEntry, String> {
+        let mut summary = self.summary.clone().ok_or("No solved game to save")?;
+        summary.locked = false; summary.locked_nodes = 0; summary.swap_mode = false; summary.payoffs = vec![]; summary.icm = None;
+        let (mut e, dir) = new_entry(name, "flop", meta.clone())?;
+        let result = (|| -> Result<(), String> {
+            let header = serde_json::json!({"made_by": format!("Pontiac Solver {}", env!("CARGO_PKG_VERSION")), "name": e.name, "app": meta, "summary": summary, "created": e.saved_at});
+            let file = plib::pack(self.game(false)?, header)?;
+            e.bytes = file.save(&dir.join("flop.plib").to_string_lossy(), 8)?;
+            e.summary = Some(summary.clone());
+            write_entry(&e, &dir)
+        })();
+        if let Err(x) = result { let _ = std::fs::remove_dir_all(&dir); return Err(x); }
+        Ok(e)
+    }
+}
+
+/// The bytes of a library file kept in the library, to hand to someone else.
+pub fn library_export(id: &str) -> Result<Vec<u8>, String> {
+    std::fs::read(safe_id(id)?.join("flop.plib")).map_err(|_| "That entry has no small file to share. Open it and use \"Save a small file to share\".".to_string())
+}
+
+/// Adds a library file from someone else (or from the headless program) to the library.
+pub fn library_import(bytes: &[u8], file_name: &str) -> Result<LibraryEntry, String> {
+    let file = plib::LibFile::from_bytes(bytes)?;
+    let h = &file.header;
+    let fallback = std::path::Path::new(file_name).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+    let name = h.get("name").and_then(|x| x.as_str()).map(|s| s.to_string()).filter(|s| !s.trim().is_empty()).unwrap_or(fallback);
+    // files from the app carry the screen's own description of the spot; files from the headless
+    // program carry the spot file instead, which the screen turns into the same thing
+    let meta = match h.get("app") { Some(m) if m.is_object() => m.clone(), _ => serde_json::json!({"headless": {"names": h.get("names"), "spot": h.get("spot"), "chips_per_bb": h.get("chips_per_bb"), "board": h.get("board"), "solve": h.get("solve"), "tree": h.get("tree")}}) };
+    let summary: StudySummary = h.get("summary").and_then(|s| serde_json::from_value(s.clone()).ok()).unwrap_or_else(|| {
+        let s = h.get("solve").cloned().unwrap_or_default();
+        let names: Vec<String> = h.get("names").and_then(|n| serde_json::from_value(n.clone()).ok()).unwrap_or_default();
+        let chips = h.get("chips_per_bb").and_then(|x| x.as_f64()).unwrap_or(100.0);
+        let ev = |i: usize| names.get(i).and_then(|n| s.get("ev_bb").and_then(|e| e.get(n)).and_then(|x| x.as_f64())).unwrap_or(0.0) * chips;
+        StudySummary { base_ev: [ev(0), ev(1)], base_expl_pct: s.get("exploitability_pct").and_then(|x| x.as_f64()).unwrap_or(0.0), base_secs: s.get("runtime_seconds").and_then(|x| x.as_f64()).unwrap_or(0.0), ..Default::default() }
+    });
+    let (mut e, dir) = new_entry(if name.is_empty() { "Library file" } else { &name }, "flop", meta)?;
+    let result = (|| -> Result<(), String> {
+        std::fs::write(dir.join("flop.plib"), bytes).map_err(|x| format!("Could not write to the library: {x}"))?;
+        e.bytes = bytes.len() as u64;
+        e.summary = Some(summary);
+        write_entry(&e, &dir)
+    })();
+    if let Err(x) = result { let _ = std::fs::remove_dir_all(&dir); return Err(x); }
     Ok(e)
 }
 
 impl StudyState {
     /// Writes the solve on screen (and its locked version, if any) to the library.
     pub fn library_save(&mut self, name: &str, meta: serde_json::Value) -> Result<LibraryEntry, String> {
+        if self.lib.is_some() { return Err("This is a library file already; it is in the library.".into()); }
         let summary = self.summary.clone().ok_or("No solved game to save")?;
         let (mut e, dir) = new_entry(name, "two", meta)?;
         let result = (|| -> Result<(), String> {
@@ -1086,8 +2153,19 @@ impl StudyState {
     pub fn library_open(&mut self, id: &str) -> Result<LibraryEntry, String> {
         let dir = safe_id(id)?;
         let text = std::fs::read_to_string(dir.join("entry.json")).map_err(|_| "That saved solve is missing.".to_string())?;
-        let e: LibraryEntry = serde_json::from_str(&text).map_err(|x| x.to_string())?;
+        let mut e: LibraryEntry = serde_json::from_str(&text).map_err(|x| x.to_string())?;
+        // a file holds the finished answer only, never the working numbers needed to solve further
+        if let Some(s) = e.summary.as_mut() { s.can_continue = false; }
         let mut summary = e.summary.clone().ok_or("That entry has no solve stored.")?;
+        if e.kind == "flop" {
+            let lib = plib::LibGame::open(&dir.join("flop.plib").to_string_lossy()).map_err(|x| format!("That library file could not be opened: {x}"))?;
+            self.reset();
+            summary.swap_mode = false; summary.locked = false;
+            self.confidence = 1.0;
+            self.summary = Some(summary);
+            self.lib = Some(lib);
+            return Ok(e);
+        }
         if !dir.join("base.bin").exists() { return Err("That saved solve is missing its file.".into()); }
         self.reset();
         summary.swap_mode = false;
