@@ -2240,6 +2240,8 @@ pub struct DrillPrice {
     pub best: usize,
     /// the share of this hand's starting weight that the solve still has here (0: it always played it another way before)
     pub hand_weight: f64,
+    /// the share of the player's whole range that the solve brings to this decision (0: the solve never comes here)
+    pub reach: f64,
 }
 
 /// Where a practice hand stands after the solve has played up to the player's next decision.
@@ -2355,8 +2357,13 @@ pub fn drill_deal<G: Solved>(game: &mut G, start: &[usize], hero: usize, seed: u
 pub fn drill_price<G: Solved>(game: &mut G, history: &[usize], hand: &str) -> Result<DrillPrice, String> {
     let key = drill_hand(hand)?;
     game.back_to_root();
+    let at_root: [f64; 2] = [0, 1].map(|p| game.weights(p).iter().map(|&x| x as f64).sum());
     game.apply_history(history);
-    drill_price_here(game, key)
+    let mut out = drill_price_here(game, key)?;
+    let p = game.current_player();
+    let here: f64 = game.weights(p).iter().map(|&x| x as f64).sum();
+    out.reach = if at_root[p] > 0.0 { here / at_root[p] } else { 0.0 };
+    Ok(out)
 }
 fn drill_price_here<G: Solved>(game: &mut G, key: (u8, u8)) -> Result<DrillPrice, String> {
     if game.is_terminal_node() || game.is_chance_node() { return Err("There is no decision here.".into()); }
@@ -2373,7 +2380,7 @@ fn drill_price_here<G: Solved>(game: &mut G, key: (u8, u8)) -> Result<DrillPrice
     Ok(DrillPrice {
         actions: labels.iter().map(|l| l.0.clone()).collect(), amounts: labels.iter().map(|l| l.1).collect(),
         freqs: (0..na).map(|a| s[a * n + i] as f64).collect(), evs, best,
-        hand_weight: game.weights(player)[i] as f64,
+        hand_weight: game.weights(player)[i] as f64, reach: 1.0,
     })
 }
 

@@ -9,6 +9,12 @@
           <option :value="1">{{ names[1] }}</option>
         </select>
       </label>
+      <label v-if="lockedName" class="flex items-center gap-1">Against
+        <select v-model="foe" class="p-input max-w-[16rem]" aria-label="How the other player plays" :disabled="midHand">
+          <option value="locked">{{ lockedName }}</option>
+          <option value="base">balanced play</option>
+        </select>
+      </label>
       <label v-if="canStartHere" class="flex items-center gap-1">Start at
         <select v-model="fromHere" class="p-input" aria-label="Where each hand starts" :disabled="midHand">
           <option :value="false">the start of the spot</option>
@@ -30,7 +36,7 @@
           <option :value="30">30 s</option>
         </select>
       </label>
-      <span class="text-xs text-muted" :title="`The solve behind every grade is accurate to within ${accuracyPct.toFixed(2)}% of the starting pot, which is ${cost(noise)}. A play that gives up less than that is never called a mistake, because the solve cannot tell the two apart.`">graded to within {{ cost(noise) }}</span>
+      <span class="text-xs text-muted" :title="`The solve behind every grade is accurate to within ${accNow.toFixed(2)}% of the starting pot, which is ${cost(noise)}. A play that gives up less than that is never called a mistake, because the solve cannot tell the two apart.`">graded to within {{ cost(noise) }}</span>
       <button class="p-btn ml-auto" @click="$emit('close')">Back to the result</button>
     </div>
 
@@ -95,6 +101,13 @@
                 </tr>
               </tbody>
             </table>
+            <!-- the same play against balanced play: what the adjustment is worth, or what it would cost elsewhere -->
+            <div v-if="shown.base" class="mt-2 rounded-md border border-rule px-2.5 py-1.5 text-sm" data-balanced>
+              <span class="text-xs text-muted">Against balanced play</span>
+              <span class="badge ml-2" :class="`b-${shown.base.g.grade}`">{{ GRADE_WORD[shown.base.g.grade] }}</span>
+              <span class="ml-2">{{ shown.base.text }}</span>
+            </div>
+            <p v-else-if="shown.baseNote" class="mt-2 text-xs text-muted" data-balanced>{{ shown.baseNote }}</p>
             <p v-if="shown.price.hand_weight <= 0" class="mt-1 text-xs text-muted">The solve would not be here with this hand: it plays it another way earlier. The numbers are still what each play is worth from here.</p>
             <div class="mt-2 flex flex-wrap gap-2">
               <button v-if="paused" class="p-btn p-go" data-continue @click="resume">{{ over ? "Next hand" : "Carry on" }} <span class="key">Enter</span></button>
@@ -125,6 +138,7 @@
           <span>Decisions</span><span class="text-right font-bold">{{ tally.decisions }}</span>
           <span>Right</span><span class="text-right font-bold">{{ tally.decisions ? Math.round(((tally.counts.best + tally.counts.good) / tally.decisions) * 100) + "%" : "–" }}</span>
           <span title="Everything the plays graded Slip, Mistake or Blunder gave up, divided by all decisions">Given up a decision</span><span class="text-right font-bold">{{ tally.decisions ? cost(tally.loss / tally.decisions) : "–" }}</span>
+          <span v-if="adjust.spots" title="Decisions where the best play against this opponent is one that balanced play makes under 5% of the time with the hand, and how many of them you found">Adjustments found</span><span v-if="adjust.spots" class="text-right font-bold" data-adjust>{{ adjust.found }} of {{ adjust.spots }}</span>
           <span v-if="tally.timeouts">Out of time</span><span v-if="tally.timeouts" class="text-right font-bold">{{ tally.timeouts }}</span>
         </div>
         <div class="mt-2 space-y-1">
@@ -148,7 +162,7 @@
             </li>
           </ul>
         </template>
-        <p class="mt-3 text-xs text-muted">Keys: 1 to 9 pick a play, Enter carries on, Esc goes back to the result. The other player plays exactly as the {{ which === "locked" ? "solve with the locks" : "solve" }} does with the hand it holds.</p>
+        <p class="mt-3 text-xs text-muted">Keys: 1 to 9 pick a play, Enter carries on, Esc goes back to the result. The other player plays exactly as the {{ foe === "locked" ? "solve with the locks" : "solve" }} does with the hand it holds.</p>
         <button v-if="tally.decisions" class="mt-2 underline text-xs" @click="reset">Start the count again</button>
       </aside>
     </div>
@@ -160,12 +174,15 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import PlayingCard from "./PlayingCard.vue";
 import type * as Api from "../../guided/api";
 import { actionColors } from "../../guided/coach";
-import { addTo, grade, newTally, GRADES, GRADE_WORD, type Graded } from "../../guided/practice";
+import { addTo, grade, newTally, GRADES, GRADE_WORD, MIXED, type Graded } from "../../guided/practice";
 
 const props = defineProps<{
   /** the result tab's own functions */
   api: typeof Api;
   which: "base" | "locked";
+  /** what the locked solve on this result is called ("" when there is none) */
+  lockedName: string;
+  lockedAccuracyPct: number;
   /** the line of the decision that was on screen */
   start: number[];
   /** whether that line ends at a decision a hand can start from */
@@ -183,6 +200,9 @@ const props = defineProps<{
 const emit = defineEmits<{ (e: "close"): void; (e: "show", history: number[]): void }>();
 
 const hero = ref(props.heroDefault);
+/** which solve the other player plays from, and the grades are made against */
+const foe = ref<"base" | "locked">(props.lockedName ? props.which : "base");
+const adjust = ref({ spots: 0, found: 0 });
 const fromHere = ref(false);
 const stopOn = ref<"wrong" | "always" | "end">("wrong");
 const clock = ref(0);
@@ -194,13 +214,15 @@ try {
 watch([stopOn, clock], () => { try { localStorage.setItem("pontiac-practice", JSON.stringify({ stopOn: stopOn.value, clock: clock.value })); } catch { /* not remembered */ } });
 
 /** the most the solve can be off by, in chips; never under a hundredth of a big blind */
-const noise = computed(() => Math.max((props.accuracyPct / 100) * props.startPot, props.chipsPerBb / 100));
+const accNow = computed(() => (foe.value === "locked" ? props.lockedAccuracyPct : props.accuracyPct));
+const noise = computed(() => Math.max((accNow.value / 100) * props.startPot, props.chipsPerBb / 100));
+const baseNoise = computed(() => Math.max((props.accuracyPct / 100) * props.startPot, props.chipsPerBb / 100));
 const cost = (chips: number) => {
   const bb = chips / props.chipsPerBb;
   return `${bb < 0.995 ? bb.toFixed(2) : bb.toFixed(1)} bb`;
 };
 
-interface Row { names: string[]; g: Graded; price: Api.DrillPrice; chosen: number; history: number[]; street: string; hand: string; board: string; timedOut: boolean }
+interface Row { base?: { g: Graded; text: string }; baseNote?: string; names: string[]; g: Graded; price: Api.DrillPrice; chosen: number; history: number[]; street: string; hand: string; board: string; timedOut: boolean }
 const deal0 = ref<Api.DrillDeal | null>(null);
 const cur = ref<Api.DrillStep | null>(null);
 const seed = ref(0);
@@ -266,7 +288,7 @@ function note(step: Api.DrillStep) {
 async function advance(history: number[]) {
   const d = deal0.value; if (!d) return;
   for (let tries = 0; tries < 4; tries++) {
-    const s = await props.api.studyDrillStep(props.which, history, hero.value, d.hero_hand, d.villain_hand, seed.value);
+    const s = await props.api.studyDrillStep(foe.value, history, hero.value, d.hero_hand, d.villain_hand, seed.value);
     if (s.need_turn) {
       // a library file: the turn that was dealt is solved here, then the same step is asked for again
       note(s);
@@ -293,7 +315,7 @@ async function deal() {
   try {
     seed.value = Math.floor(Math.random() * 9007199254740000);
     const start = fromHere.value && props.canStartHere ? props.start : [];
-    deal0.value = await props.api.studyDrillDeal(props.which, start, hero.value, seed.value);
+    deal0.value = await props.api.studyDrillDeal(foe.value, start, hero.value, seed.value);
     streetBase.value = [0, 0]; startMid = start.length > 0;
     await advance(start);
   } catch (e) { error.value = String((e as Error).message ?? e).replace(/^Error: /, ""); }
@@ -306,6 +328,25 @@ async function choose(i: number, timedOut = false) {
   stopClock();
   const g = grade(c.price, i, c.pot, noise.value, cost);
   const row: Row = { names: curNames.value, g, price: c.price, chosen: i, history: [...c.history], street: c.street, hand: d.hero_hand, board: c.board.join(" "), timedOut };
+  if (foe.value === "locked") {
+    // the same decision priced in the balanced solve: is this a play balanced poker makes, and what is the adjustment worth
+    try {
+      const bp = await props.api.studyDrillPrice("base", c.history, d.hero_hand);
+      if (bp.reach < 0.001 || bp.actions.length !== c.price.actions.length) row.baseNote = "Balanced play never comes to this decision, so there is no balanced grade here.";
+      else {
+        const bg = grade(bp, i, c.pot, baseNoise.value, cost);
+        const right = g.grade === "best" || g.grade === "good"; const bright = bg.grade === "best" || bg.grade === "good";
+        const here = c.price; const gain = here.evs[i] - here.evs[bp.best];
+        let text = "";
+        if (right && !bright) text = `It would give up ${cost(bg.loss)} there. Against this opponent it is right${gain > noise.value ? `, and worth ${cost(gain)} more than the balanced play (${curNames.value[bp.best]})` : ""}.`;
+        else if (right && bright) text = "The same play is right against both.";
+        else if (!right && bright) text = `It is right there, but this opponent's play makes ${curNames.value[here.best]} better here.`;
+        else text = `It gives up ${cost(bg.loss)} there too.`;
+        row.base = { g: bg, text };
+        if ((bp.freqs[here.best] ?? 0) < MIXED) { adjust.value.spots += 1; if (right) adjust.value.found += 1; }
+      }
+    } catch { row.baseNote = "The balanced grade could not be worked out for this decision."; }
+  }
   handRows.value.push(row); all.value.push(row); addTo(tally.value, g, c.street);
   if (timedOut) tally.value.timeouts += 1;
   const word = c.price.actions[i].replace(/\s*-?\d+(\.\d+)?$/, "");
@@ -332,7 +373,7 @@ async function resume() {
   try { await advance(next); } catch (e) { error.value = String((e as Error).message ?? e).replace(/^Error: /, ""); }
   busy.value = false;
 }
-function reset() { tally.value = newTally(); all.value = []; }
+function reset() { tally.value = newTally(); all.value = []; adjust.value = { spots: 0, found: 0 }; }
 
 // ---- the clock
 const left = ref(0);
@@ -354,7 +395,7 @@ function startClock() {
   }, 100);
 }
 watch(clock, () => { if (deciding.value) startClock(); });
-watch([hero, fromHere], () => { if (!midHand.value) void deal(); });
+watch([hero, fromHere, foe], () => { if (!midHand.value) void deal(); });
 
 function onKey(ev: KeyboardEvent) {
   if (props.active === false || ev.ctrlKey || ev.metaKey || ev.altKey) return;

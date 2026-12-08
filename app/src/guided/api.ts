@@ -93,7 +93,7 @@ export const studyReview = (which: "base" | "locked", hero: number, hand: string
 export interface DrillDeal { hero_hand: string; villain_hand: string }
 export interface DrillEvent { kind: "action" | "card"; who: number; label: string; amount: number; card: string; index: number }
 /** What each action is worth for one exact hand at one decision, in the solve's chips. */
-export interface DrillPrice { actions: string[]; amounts: number[]; freqs: number[]; evs: number[]; best: number; hand_weight: number }
+export interface DrillPrice { actions: string[]; amounts: number[]; freqs: number[]; evs: number[]; best: number; hand_weight: number; /** the share of the whole range the solve brings here (studyDrillPrice only) */ reach: number }
 export interface DrillStep {
   history: number[]; events: DrillEvent[]; board: string[]; street: string; pot: number; bets: [number, number]; stack: number;
   price: DrillPrice | null;
