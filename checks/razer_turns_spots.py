@@ -7,7 +7,9 @@
 20 bb chart (limp and check; raise to 2 and call), ranges from the chart. 50 bb and 100 bb: 7 flops
 each with the ranges of study 1 (button open against a big-blind call) as stand-ins, pot 5.
 Flop: one bet of 33% with a 2.5x raise. Turn and river: one bet of 66% with a 2.5x raise, to 1% of
-the pot. These solves only supply ranges; the labels are solved separately with the label menu.
+the pot. Each file carries "depth_bb", the stack each player started the hand with: the solver ignores it and the export copies
+it into index.json with the rest of the spot (index["spot"]["depth_bb"]), so nothing has to work the depth out from the stack behind.
+These solves only supply ranges; the labels are solved separately with the label menu.
 """
 import json, sys
 from pathlib import Path
@@ -37,12 +39,12 @@ def main(out):
     for tag, path, behind in (("lc", "SB limp > BB check", 18.875), ("rc", "SB raise 2 > BB call", 17.875)):
         l = lines[path]
         for k, flop in enumerate(CHART_FLOPS, 1):
-            spots.append((f"d020_{tag}{k}", {"players": ["BB", "SB"], "oop": "BB", "board": flop, "pot_bb": l["pot_bb"], "effective_stack_bb": behind,
+            spots.append((f"d020_{tag}{k}", {"depth_bb": 20, "players": ["BB", "SB"], "oop": "BB", "board": flop, "pot_bb": l["pot_bb"], "effective_stack_bb": behind,
                                                "ranges": {"SB": l["button_range"], "BB": l["big_blind_range"]}, **COMMON}))
     flops = [f["flop"] for f in pontiac.sweep_flops(7, seed=1)["list"]]
     for depth, behind in ((50, 47.5), (100, 97.5)):
         for k, flop in enumerate(flops, 1):
-            spots.append((f"d{depth:03d}_s{k}", {"players": ["BB", "BTN"], "oop": "BB", "board": flop, "pot_bb": 5, "effective_stack_bb": behind, "ranges": STUDY1, **COMMON}))
+            spots.append((f"d{depth:03d}_s{k}", {"depth_bb": depth, "players": ["BB", "BTN"], "oop": "BB", "board": flop, "pot_bb": 5, "effective_stack_bb": behind, "ranges": STUDY1, **COMMON}))
     notes = []
     for name, spot in spots:
         # the machine has 16 GB: a spot must fit in LIMIT_MB with room for Windows. One that does not is narrowed

@@ -97,3 +97,8 @@ Without the package: `numpy.memmap("FOLDER/turns.bin", dtype="<f4").reshape(-1, 
 ## Size
 
 One record is 32 kB. A flop with 7 lines that reach the turn gives 343 finished records and, with three steps, 2,058 step records: 73 MB whole, or 3 MB with `--export-keep 100`.
+
+
+## Depth
+
+A spot file may carry `"depth_bb"`: the stack each player started the hand with, in big blinds. The solver does not read it. Because `index.json` holds the spot as given, it is found there as `index["spot"]["depth_bb"]`. The spot files of the example runs set it; working the depth out as the stack behind plus half the pot is wrong whenever an ante was paid.
