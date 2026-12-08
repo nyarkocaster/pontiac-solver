@@ -1015,7 +1015,7 @@ fn main() {
                     "decisions": out}));
             }
             let mut spec = json!({"stack": match num("--stack")? { Some(x) => x, None => args.get(1).and_then(|x| x.parse::<f64>().ok()).ok_or("give the stack in big blinds, e.g. pontiac preflop --stack 20")? }});
-            for (flag_name, key) in [("--sb", "small_blind"), ("--ante", "ante"), ("--reraise", "reraise"), ("--iterations", "iterations")] { if let Some(x) = num(flag_name)? { spec[key] = json!(x); } }
+            for (flag_name, key) in [("--sb", "small_blind"), ("--ante", "ante"), ("--reraise", "reraise"), ("--iterations", "iterations"), ("--rake-pct", "rake_pct"), ("--rake-cap", "rake_cap")] { if let Some(x) = num(flag_name)? { spec[key] = json!(x); } }
             for (flag_name, key) in [("--over-limp", "over_limp"), ("--over-open", "over_open"), ("--four-bet", "four_bet"), ("--five-bet", "five_bet")] { if let Some(t) = flag(flag_name) { spec[key] = json!(t.split(',').map(|x| x.trim().parse::<f64>().map_err(|_| format!("{flag_name} needs numbers separated by commas, e.g. {flag_name} 3,6.5"))).collect::<Result<Vec<f64>, String>>()?); } }
             if let Some(t) = flag("--open") { spec["open_sizes"] = json!(t.split(',').map(|x| x.trim().parse::<f64>().map_err(|_| "--open needs numbers separated by commas, e.g. --open 2,2.5".to_string())).collect::<Result<Vec<_>, _>>()?); }
             if args.iter().any(|a| a == "--no-limp") { spec["limp"] = json!(false); }
@@ -1129,7 +1129,9 @@ fn main() {
                             ip_range: if relative_floor { pushfold::preflop::range_with_floor(&pushfold::preflop::solved_range(&l.reach[0], floor, floor_share), 0.0) } else if floor > 0.0 || floor_share > 0.0 { pushfold::preflop::range_with_floor(&l.reach[0], pushfold::preflop::line_floor(&l.reach[0], floor, floor_share)) } else { l.button_range.clone() },
                             board: board.to_string(), pot: (l.pot_bb * chips).round() as i32, stack: (l.behind_bb * chips).round() as i32,
                             oop_flop_bet: "50%".into(), ip_flop_bet: "50%".into(), turn_bet: "66%".into(), river_bet: "66%".into(), raise: "2.5x".into(),
-                            allin_threshold: 0.67, accuracy_pct: accuracy, max_iter: 400, leaks: vec![], threads: th, low_memory: false, freeze_rest: true, confidence: 1.0, icm: None, ..Default::default() };
+                            allin_threshold: 0.67, accuracy_pct: accuracy, max_iter: 400, leaks: vec![], threads: th, low_memory: false, freeze_rest: true, confidence: 1.0, icm: None,
+                            // --rake-pct / --rake-cap (cap in big blinds): every pot that sees a flop is raked by the flop solver itself
+                            rake_pct: spec.rake_pct, rake_cap: spec.rake_cap * chips, ..Default::default() };
                     // --flop-parallel K: solve K flops at once, each with a share of the threads
                     type FlopOut = ([Vec<f64>; 2], f64, [Vec<f64>; 2]);
                     let mut pre: Vec<Option<(Result<FlopOut, String>, f64)>> = (0..flop_names.len()).map(|_| None).collect();

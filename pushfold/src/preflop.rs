@@ -56,7 +56,18 @@ pub struct PreSpec {
     #[serde(default, skip_serializing_if = "Vec::is_empty")] pub five_bet: Vec<f64>,
     #[serde(default)] pub iterations: usize,
     #[serde(default)] pub model: Option<FlopModel>,
+    /// rake as a percent of the pot (5.0 for 5%), taken only from pots that see a flop or go to a
+    /// showdown ("no flop, no drop"): a pot that ends with a fold before the flop is never raked
+    #[serde(default, skip_serializing_if = "is_zero")] pub rake_pct: f64,
+    /// the most that is taken from one pot, in big blinds; 0 with a rake means no cap
+    #[serde(default, skip_serializing_if = "is_zero")] pub rake_cap: f64,
 }
+fn is_zero(x: &f64) -> bool { *x == 0.0 }
+impl PreSpec {
+    /// what is taken from a pot of this size that is raked now (an all-in called before the flop)
+    pub fn rake_on(&self, pot: f64) -> f64 { rake_of(self.rake_pct, self.rake_cap, pot) }
+}
+fn rake_of(pct: f64, cap: f64, pot: f64) -> f64 { if pct <= 0.0 { 0.0 } else { let r = pot * pct / 100.0; if cap > 0.0 { r.min(cap) } else { r } } }
 fn half() -> f64 { 0.5 } fn yes() -> bool { true } fn three() -> f64 { 3.0 } fn opens() -> Vec<f64> { vec![2.0] }
 
 #[derive(Clone, Debug)]
@@ -115,7 +126,9 @@ pub struct Preflop {
 struct Game { nodes: Vec<Node>, stack: f64, ante: f64, cp: Vec<f64>, eq: Vec<f64>, play: Vec<f64>, model: FlopModel,
     /// flop leaves fitted to solved flops: per class, a pot-share offset for the button's hand and
     /// one for the big blind's hand (the button's share of a match-up is equity + button offset - big blind offset)
-    solved: std::collections::HashMap<usize, [Vec<f64>; 2]> }
+    solved: std::collections::HashMap<usize, [Vec<f64>; 2]>,
+    /// raked games only: the part of each solved line's pot that the flop solves say goes to the rake
+    taken: std::collections::HashMap<usize, f64>, rake_pct: f64, rake_cap: f64 }
 
 fn playability(i: usize) -> f64 {
     let (r, c) = (i / 13, i % 13);
@@ -184,16 +197,19 @@ impl Game {
         let n = &self.nodes[id]; let paid = n.put[hero] + self.ante; let pot = n.put[0] + n.put[1] + 2.0 * self.ante;
         match n.kind {
             Kind::Fold { winner } => if winner == hero { pot - paid } else { -paid },
-            Kind::Showdown => self.eq[i * N + j] * pot - paid,
+            Kind::Showdown => self.eq[i * N + j] * (pot - rake_of(self.rake_pct, self.rake_cap, pot)) - paid,
             Kind::Flop { .. } if self.solved.contains_key(&id) => {
                 let (b, x) = if hero == 0 { (i, j) } else { (j, i) };
                 let share = self.solved_share(id, b, x);
-                (if hero == 0 { share } else { 1.0 - share }) * pot - paid
+                // in a raked game the two shares add up to less than the pot by the part the flop solves lost to the rake
+                let left = 1.0 - self.taken.get(&id).copied().unwrap_or(0.0);
+                (if hero == 0 { share } else { left - share }) * pot - paid
             }
             Kind::Flop { raiser } => {
                 let (b, x) = if hero == 0 { (i, j) } else { (j, i) }; // button's class, big blind's class
                 let share = self.button_share(n, raiser, b, x);
-                (if hero == 0 { share } else { 1.0 - share }) * pot - paid
+                // the estimate knows nothing of the betting to come, so it takes the rake on the pot as it stands
+                (if hero == 0 { share } else { 1.0 - share }) * (pot - rake_of(self.rake_pct, self.rake_cap, pot)) - paid
             }
             Kind::Decision => unreachable!(),
         }
@@ -457,6 +473,8 @@ pub struct Checkpoint {
     pub history: Vec<PassInfo>,
     /// how many rounds are in the running average of each rarely taken line's values
     #[serde(default)] pub thin_rounds: Vec<(usize, usize)>,
+    /// raked games only: the share of each solved line's pot lost to the rake
+    #[serde(default, skip_serializing_if = "Vec::is_empty")] pub taken: Vec<(usize, f64)>,
 }
 
 pub fn solve_accurate(spec: &PreSpec, passes: usize, min_freq: f64, eval: &mut dyn FnMut(&FlopLine, usize) -> Result<LineValues, String>, report: &mut dyn FnMut(&PassInfo, &Preflop)) -> Result<Preflop, String> {
@@ -474,6 +492,7 @@ pub fn solve_accurate_from(spec: &PreSpec, passes: usize, min_freq: f64, eval: &
 pub fn solve_accurate_opts(spec: &PreSpec, passes: usize, min_freq: f64, eval: &mut dyn FnMut(&FlopLine, usize) -> Result<LineValues, String>, report: &mut dyn FnMut(&PassInfo, &Preflop), resume: Option<Checkpoint>, checkpoint: &mut dyn FnMut(&Checkpoint), opts: &AccurateOpts) -> Result<Preflop, String> {
     let mut solved: std::collections::HashMap<usize, [Vec<f64>; 2]> = Default::default();
     let mut thin_rounds: std::collections::HashMap<usize, usize> = Default::default();
+    let mut taken: std::collections::HashMap<usize, f64> = Default::default();
     let thin_seed: std::collections::HashMap<usize, [Vec<f64>; 2]> = opts.thin_seed.iter().cloned().collect();
     let mut history: Vec<PassInfo> = vec![];
     let mut first = 1;
@@ -481,8 +500,8 @@ pub fn solve_accurate_opts(spec: &PreSpec, passes: usize, min_freq: f64, eval: &
     // a starting strategy counts as one round already behind us when the rounds are averaged
     let offset = if opts.start.is_some() { opts.seed_rounds.max(1) } else { 0 };
     if let Some(c) = resume {
-        solved = c.solved.into_iter().collect(); thin_rounds = c.thin_rounds.into_iter().collect(); history = c.history; first = c.rounds_done + 1;
-        let mut o = solve_with(spec, &solved, Some((&c.prev, opts.step.step(c.rounds_done + offset))), opts.soft_choice)?;
+        solved = c.solved.into_iter().collect(); taken = c.taken.into_iter().collect(); thin_rounds = c.thin_rounds.into_iter().collect(); history = c.history; first = c.rounds_done + 1;
+        let mut o = solve_with(spec, &solved, &taken, Some((&c.prev, opts.step.step(c.rounds_done + offset))), opts.soft_choice)?;
         o.accurate = Some(history.clone()); o.model_note = ACCURATE_NOTE.into();
         resumed = Some(o);
         if let Some(points) = opts.settled_points { if history.len() >= opts.min_rounds && settled(&history, points) { return Ok(resumed.unwrap()); } }
@@ -491,11 +510,11 @@ pub fn solve_accurate_opts(spec: &PreSpec, passes: usize, min_freq: f64, eval: &
     let mut out = match (resumed, &opts.start) {
         (Some(o), _) => o,
         (None, Some(start)) => {
-            let o = solve_with(spec, &solved, Some((start, 0.0)), 0.0)?;
+            let o = solve_with(spec, &solved, &taken, Some((start, 0.0)), 0.0)?;
             if o.sigmas.len() != start.len() || o.sigmas.iter().zip(start.iter()).any(|(a, b)| a.len() != b.len()) { return Err("the starting strategy was made for a different preflop tree (stack, sizes or limp setting)".into()); }
             o
         }
-        (None, None) => solve_with(spec, &solved, None, opts.soft_choice)?,
+        (None, None) => solve_with(spec, &solved, &taken, None, opts.soft_choice)?,
     };
     // Each round the flops are solved for the ranges as they stand, and the strategy then moves only
     // part of the way toward the best answer to those values. The values are only right for the
@@ -507,6 +526,7 @@ pub fn solve_accurate_opts(spec: &PreSpec, passes: usize, min_freq: f64, eval: &
         for l in out.lines.iter().filter(|l| l.freq >= min_freq || opts.always_all || opts.always.iter().any(|a| a == &l.path)) {
             let (mut vals, flops, worst) = eval(l, pass)?;
             let values_total;
+            let mut line_taken = 0.0f64;
             let mut side_gap = [0.0f64; 2];
             let rel_reach: [Vec<f64>; 2] = [0, 1].map(|p| solved_range(&l.reach[p], opts.floor, opts.floor_share));
             // A sample of flops pairs each hand a little more often than the full deck does, so the two
@@ -528,9 +548,18 @@ pub fn solve_accurate_opts(spec: &PreSpec, passes: usize, min_freq: f64, eval: &
                     for p in 0..2 { if share[p] > 0.0 && t[p].is_finite() { let k = t[p] / l.pot_bb / share[p]; for v in vals[p].iter_mut() { *v *= k; } } }
                     total = (t[0] + t[1]) / l.pot_bb;
                 }
-                if total > 0.5 { for p in 0..2 { for v in vals[p].iter_mut() { *v /= total; } } }
+                if spec.rake_pct > 0.0 {
+                    // Raked: the two sides no longer add up to the pot, and the shortfall is the rake the flop
+                    // solves took. Only the flop solves' own totals say how much that is (the sample's bias and
+                    // the rake cannot be told apart otherwise), so a raked run needs them pinned.
+                    if opts.pin.is_none() { return Err("a raked run needs --pin-totals: the flop solves' own totals are what say how much of each pot the rake took".into()); }
+                    // never more than the rake could take: the cap, or with no cap the percentage of both stacks
+                    let most = if spec.rake_cap > 0.0 { spec.rake_cap.min(2.0 * spec.stack * spec.rake_pct / 100.0) } else { 2.0 * spec.stack * spec.rake_pct / 100.0 } / l.pot_bb;
+                    line_taken = (1.0 - total).clamp(0.0, most.min(0.9));
+                    if total > 0.5 { let k = (1.0 - line_taken) / total; for p in 0..2 { for v in vals[p].iter_mut() { *v *= k; } } }
+                } else if total > 0.5 { for p in 0..2 { for v in vals[p].iter_mut() { *v /= total; } } }
             }
-            let entry = if opts.relative_floor { fit_offsets(&cp, &eq, &rel_reach, &vals, l.pot_bb, 0.0) } else { fit_offsets(&cp, &eq, &l.reach, &vals, l.pot_bb, 0.005) };
+            let entry = if opts.relative_floor { fit_offsets(&cp, &eq, &rel_reach, &vals, l.pot_bb, 0.0, line_taken) } else { fit_offsets(&cp, &eq, &l.reach, &vals, l.pot_bb, 0.005, line_taken) };
             if std::env::var("PONTIAC_FIT_DEBUG").is_ok() {
                 // does the fit give back what was solved, for each side, and do the two sides' solved shares add up?
                 let mut tot = [0.0f64; 4]; let mut wsum = [0.0f64; 2];
@@ -567,14 +596,16 @@ pub fn solve_accurate_opts(spec: &PreSpec, passes: usize, min_freq: f64, eval: &
                 let n = had + 1; let w = (1.0 / n as f64).max(0.25);
                 let prior = old.map(|o| fitted(o)).unwrap_or(f64::NAN);
                 if let Some(old) = old { for p in 0..2 { for i in 0..N { if old[p][i].is_finite() && entry[p][i].is_finite() { entry[p][i] = (1.0 - w) * old[p][i] + w * entry[p][i]; } } } }
+                if spec.rake_pct > 0.0 { if let Some(&t) = taken.get(&l.leaf) { line_taken = (1.0 - w) * t + w * line_taken; } }
                 thin_rounds.insert(l.leaf, n);
                 averaged = Some([raw, fitted(&entry), n as f64, if prior.is_finite() { prior } else { raw }]);
             } else { thin_rounds.remove(&l.leaf); }
             { let last = lines.last_mut().unwrap(); last.averaged = averaged; last.used = Some(fitted(&entry)); if opts.relative_floor { last.share_solved = (raw_fit * 1e4).round() / 1e4; last.rescaled = Some([0usize, 1].map(|p| { let m = l.reach[p].iter().cloned().fold(0.0f64, f64::max); let lifted = if m > 1e-12 { let f = line_floor(&l.reach[p].iter().map(|x| x / m).collect::<Vec<_>>(), opts.floor, opts.floor_share); [m, f, (0..N).filter(|&i| l.reach[p][i] / m < f).count() as f64] } else { [0.0, 1.0, N as f64] }; lifted })); } }
             solved.insert(l.leaf, entry);
+            if spec.rake_pct > 0.0 { taken.insert(l.leaf, line_taken); }
         }
         let prev = std::mem::take(&mut out.sigmas);
-        out = solve_with(spec, &solved, Some((&prev, step)), opts.soft_choice)?;
+        out = solve_with(spec, &solved, &taken, Some((&prev, step)), opts.soft_choice)?;
         let mut info = PassInfo { pass, step, settled: false, root_actions: out.nodes[0].actions.clone(), root_freqs: out.nodes[0].freqs.clone(), lines };
         history.push(info.clone());
         let done = match opts.settled_points { Some(points) => history.len() >= opts.min_rounds && settled(&history, points), None => false };
@@ -584,7 +615,7 @@ pub fn solve_accurate_opts(spec: &PreSpec, passes: usize, min_freq: f64, eval: &
         out.model_note = ACCURATE_NOTE.into();
         report(&info, &out);
         let mut sv: Vec<(usize, [Vec<f64>; 2])> = solved.iter().map(|(k, v)| (*k, v.clone())).collect(); sv.sort_by_key(|x| x.0);
-        checkpoint(&Checkpoint { rounds_done: pass, solved: sv, prev, history: history.clone(), thin_rounds: thin_rounds.iter().map(|(a, b)| (*a, *b)).collect() });
+        checkpoint(&Checkpoint { rounds_done: pass, solved: sv, prev, history: history.clone(), thin_rounds: thin_rounds.iter().map(|(a, b)| (*a, *b)).collect(), taken: { let mut t: Vec<(usize, f64)> = taken.iter().map(|(a, b)| (*a, *b)).collect(); t.sort_by_key(|x| x.0); t } });
         if done { break; }
     }
     out.accurate = Some(history);
@@ -598,7 +629,7 @@ pub fn solve_accurate_opts(spec: &PreSpec, passes: usize, min_freq: f64, eval: &
 /// comes out at its solved value. Because the match-up equity stays in, the payoffs still move
 /// sensibly when the ranges shift in the next preflop solve. Hands that were not in the solved
 /// range get the average offset of the hands that were.
-fn fit_offsets(cp: &[f64], eq: &[f64], reach: &[Vec<f64>; 2], vals: &[Vec<f64>; 2], pot: f64, min_have: f64) -> [Vec<f64>; 2] {
+fn fit_offsets(cp: &[f64], eq: &[f64], reach: &[Vec<f64>; 2], vals: &[Vec<f64>; 2], pot: f64, min_have: f64, taken: f64) -> [Vec<f64>; 2] {
     // `have`: in the range that was solved, so it counts when averaging over the other player's hands.
     // `valued`: has a solved value, so it gets its own offset; a hand kept in the solve only as a sliver
     // (see --floor) has a value without being in the range.
@@ -616,7 +647,7 @@ fn fit_offsets(cp: &[f64], eq: &[f64], reach: &[Vec<f64>; 2], vals: &[Vec<f64>; 
             if !valued(1, x) { continue; }
             let (mut w, mut e, mut u) = (0.0, 0.0, 0.0);
             for b in 0..N { if !have(0, b) { continue; } let k = cp[x * N + b] * reach[0][b]; w += k; e += k * eq[b * N + x]; u += k * up[b]; }
-            if w > 0.0 { down[x] = vals[1][x] / pot - 1.0 + e / w + u / w; }
+            if w > 0.0 { down[x] = vals[1][x] / pot - (1.0 - taken) + e / w + u / w; }
         }
         // only the difference matters; keep the big blind's offsets centred
         let (mut w, mut m) = (0.0, 0.0);
@@ -632,10 +663,10 @@ fn fit_offsets(cp: &[f64], eq: &[f64], reach: &[Vec<f64>; 2], vals: &[Vec<f64>; 
     [up, down]
 }
 
-pub fn solve(spec: &PreSpec) -> Result<Preflop, String> { solve_with(spec, &Default::default(), None, 0.0) }
+pub fn solve(spec: &PreSpec) -> Result<Preflop, String> { solve_with(spec, &Default::default(), &Default::default(), None, 0.0) }
 
 /// `blend`: the previous strategy and how far to move from it toward the new solve (1 = all the way).
-fn solve_with(spec: &PreSpec, solved: &std::collections::HashMap<usize, [Vec<f64>; 2]>, blend: Option<(&[Vec<f64>], f64)>, soft: f64) -> Result<Preflop, String> {
+fn solve_with(spec: &PreSpec, solved: &std::collections::HashMap<usize, [Vec<f64>; 2]>, taken: &std::collections::HashMap<usize, f64>, blend: Option<(&[Vec<f64>], f64)>, soft: f64) -> Result<Preflop, String> {
     if !(spec.stack > 1.5 && spec.stack <= 250.0) { return Err("stack must be more than 1.5 and at most 250 big blinds".into()); }
     if !(spec.small_blind > 0.0 && spec.small_blind < 1.0) { return Err("small blind must be between 0 and 1 big blind".into()); }
     if !(spec.ante >= 0.0 && spec.ante < spec.stack - 1.0) { return Err("ante must be zero or more, and leave chips behind".into()); }
@@ -643,8 +674,9 @@ fn solve_with(spec: &PreSpec, solved: &std::collections::HashMap<usize, [Vec<f64
     if !(spec.reraise >= 2.0 && spec.reraise <= 6.0) { return Err("the re-raise multiple must be between 2 and 6".into()); }
     if spec.over_limp.iter().chain(spec.over_open.iter()).any(|&x| !(x >= 2.0 && x <= 20.0)) || spec.over_limp.len() > 3 || spec.over_open.len() > 3 { return Err("the big blind's raise sizes must be between 2 and 20 big blinds, at most three each".into()); }
     if spec.four_bet.iter().chain(spec.five_bet.iter()).any(|&x| !(x >= 4.0 && x <= 120.0)) || spec.four_bet.len() > 2 || spec.five_bet.len() > 2 { return Err("four-bet and five-bet sizes must be between 4 and 120 big blinds, at most two each".into()); }
+    if !(spec.rake_pct >= 0.0 && spec.rake_pct <= 20.0) || !(spec.rake_cap >= 0.0) { return Err("rake must be between 0 and 20 percent, and the cap zero or more big blinds".into()); }
     let model = spec.model.clone().unwrap_or_default();
-    let mut g = Game { nodes: vec![], stack: spec.stack, ante: spec.ante, cp: compat(), eq: (0..N * N).map(|k| equity(k / N, k % N)).collect(), play: (0..N).map(playability).collect(), model: model.clone(), solved: solved.clone() };
+    let mut g = Game { nodes: vec![], stack: spec.stack, ante: spec.ante, cp: compat(), eq: (0..N * N).map(|k| equity(k / N, k % N)).collect(), play: (0..N).map(playability).collect(), model: model.clone(), solved: solved.clone(), taken: taken.clone(), rake_pct: spec.rake_pct, rake_cap: spec.rake_cap };
     g.build(spec, 0, [spec.small_blind, 1.0], 0, None, false, String::new());
     let iters = if spec.iterations > 0 { spec.iterations } else { 3000 };
     let ones = vec![1.0; N];
@@ -789,6 +821,42 @@ mod tests {
             assert!((call.freqs[c] - pf.call_pct).abs() < 0.01, "{stack} bb: call {} vs push/fold {}", call.freqs[c], pf.call_pct);
             assert!((p.ev_button_bb - pf.ev_small_blind_bb).abs() < 0.005, "{stack} bb: EV {} vs {}", p.ev_button_bb, pf.ev_small_blind_bb);
         }
+    }
+    /// Rake before the flop: a pot that ends with a fold is never raked, a called all-in is, and what
+    /// the two players lose between them is exactly the rake on the pots that were called.
+    #[test]
+    fn rake_is_taken_only_from_called_all_ins() {
+        let free: PreSpec = serde_json::from_value(serde_json::json!({"stack": 12.0, "open_sizes": [], "limp": false, "iterations": 4000})).unwrap();
+        let raked: PreSpec = serde_json::from_value(serde_json::json!({"stack": 12.0, "open_sizes": [], "limp": false, "iterations": 4000, "rake_pct": 5.0, "rake_cap": 0.5})).unwrap();
+        assert!((raked.rake_on(24.0) - 0.5).abs() < 1e-12 && (raked.rake_on(4.0) - 0.2).abs() < 1e-12 && free.rake_on(24.0) == 0.0);
+        let (a, b) = (solve(&free).unwrap(), solve(&raked).unwrap());
+        assert!((a.ev_button_bb + a.ev_big_blind_bb).abs() < 0.0005, "no rake: the two values must cancel");
+        let lost = -(b.ev_button_bb + b.ev_big_blind_bb);
+        // the share of hands that end in a called all-in, from the values themselves: each costs 0.5 bb
+        assert!(lost > 0.05 && lost < 0.25, "raked: the two players together lose {lost}");
+        let call = |p: &Preflop| { let n = p.nodes.iter().find(|n| n.path == "SB all-in").unwrap(); n.freqs[n.actions.iter().position(|x| x == "Call").unwrap()] };
+        assert!(call(&b) < call(&a), "the big blind calls less when the called pot is raked: {} vs {}", call(&b), call(&a));
+        // the saved settings of a run without rake do not mention it, so older saves still match
+        assert!(!serde_json::to_string(&free).unwrap().contains("rake"));
+    }
+    /// Raked flop values: the two sides add up to less than the pot. With the lost share passed in,
+    /// the fit gives back both sides' values; without it, it cannot.
+    #[test]
+    fn fit_gives_back_raked_values() {
+        let cp = compat(); let eq: Vec<f64> = (0..N * N).map(|k| equity(k / N, k % N)).collect();
+        let reach = [(0..N).map(|i| if i % 3 == 0 { 0.2 } else { 1.0 }).collect::<Vec<f64>>(), (0..N).map(|i| if i % 5 == 0 { 0.1 } else { 0.8 }).collect::<Vec<f64>>()];
+        let (pot, r) = (6.0, 0.04);
+        let share = |b: usize, x: usize| (eq[b * N + x] + 0.03 + 0.01 * ((b % 7) as f64 - (x % 4) as f64) / 7.0).clamp(0.0, 1.0);
+        let mut v = [vec![0.0; N], vec![0.0; N]];
+        for b in 0..N { let (mut w, mut t) = (0.0, 0.0); for x in 0..N { let k = cp[b * N + x] * reach[1][x]; w += k; t += k * (1.0 - r) * share(b, x); } v[0][b] = t / w * pot; }
+        for x in 0..N { let (mut w, mut t) = (0.0, 0.0); for b in 0..N { let k = cp[x * N + b] * reach[0][b]; w += k; t += k * (1.0 - r) * (1.0 - share(b, x)); } v[1][x] = t / w * pot; }
+        let worst = |taken: f64| -> f64 {
+            let e = fit_offsets(&cp, &eq, &reach, &v, pot, 0.0, taken); let mut worst = 0.0f64;
+            for b in 0..N { let (mut w, mut t) = (0.0, 0.0); for x in 0..N { let k = cp[b * N + x] * reach[1][x]; w += k; t += k * (eq[b * N + x] + e[0][b] - e[1][x]); } worst = worst.max((t / w * pot - v[0][b]).abs()); }
+            for x in 0..N { let (mut w, mut t) = (0.0, 0.0); for b in 0..N { let k = cp[x * N + b] * reach[0][b]; w += k; t += k * (1.0 - taken - eq[b * N + x] - e[0][b] + e[1][x]); } worst = worst.max((t / w * pot - v[1][x]).abs()); }
+            worst };
+        assert!(worst(r) < 0.002, "with the rake's share: worst miss {} bb", worst(r));
+        assert!(worst(0.0) > 0.05, "without it the fit should not be able to match: {}", worst(0.0));
     }
     /// If the "flop solver" is the estimate itself, accurate mode must land back on the plain answer
     /// and its predictions must match what the solver then reports.
