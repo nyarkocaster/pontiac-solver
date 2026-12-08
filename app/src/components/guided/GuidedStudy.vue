@@ -29,7 +29,7 @@
       </div>
 
       <!-- ================= RESULTS: the page never scrolls; each column scrolls on its own ================= -->
-      <Practice v-if="step === 'results' && node && practiceOn" :api="sapi" :which="view === 'locked' && summary?.locked ? 'locked' : 'base'" :start="history" :can-start-here="node.kind === 'player' && history.length > 0" :names="[built.oopName, built.ipName]" :hero-default="heroIdx" :fmt="fmt" :chips-per-bb="chipsPerBb" :start-pot="built.pot" :locked-name="summary?.locked ? (setRows.find((x) => x.id === curSet)?.name || solvedWith || 'the locked solve') : ''" :locked-accuracy-pct="summary?.locked_expl_pct || 0" :accuracy-pct="summary?.base_expl_pct || 0" :threads="threads" :narrow="narrow" :active="active" @close="practiceOn = false" @show="showFromPractice" />
+      <Practice v-if="step === 'results' && node && practiceOn" :api="sapi" :which="view === 'locked' && summary?.locked ? 'locked' : 'base'" :start="history" :can-start-here="node.kind === 'player' && history.length > 0" :names="[built.oopName, built.ipName]" :hero-default="heroIdx" :fmt="fmt" :chips-per-bb="chipsPerBb" :start-pot="built.pot" :locked-name="summary?.locked ? (setRows.find((x) => x.id === curSet)?.name || solvedWith || 'the locked solve') : ''" :locked-accuracy-pct="summary?.locked_expl_pct || 0" :accuracy-pct="summary?.base_expl_pct || 0" :threads="threads" :narrow="narrow" :active="active" :hand="myHand || lastHeroHand" @close="practiceOn = false" @show="showFromPractice" />
       <div v-if="step === 'results' && node && !practiceOn" class="flex-1 min-h-0 flex flex-col">
         <!-- which solve is on screen -->
         <div v-if="summary?.locked || lockSets.length" class="shrink-0 rounded-lg border border-mine bg-mine-light px-3 py-1.5">

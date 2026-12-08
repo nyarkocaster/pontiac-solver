@@ -103,7 +103,8 @@ export interface DrillStep {
   need_turn: number[] | null;
 }
 /** Deals both players a hand at the decision `start`, as often as the solve has each hand there. `seed`: a whole number under 2^53. */
-export const studyDrillDeal = (which: "base" | "locked", start: number[], hero: number, seed: number) => call<DrillDeal>("study_drill_deal", { which, start, hero, seed });
+/** `hand`: the player's hand when it is chosen ("AhKd") and not dealt. */
+export const studyDrillDeal = (which: "base" | "locked", start: number[], hero: number, seed: number, hand = "") => call<DrillDeal>("study_drill_deal", { which, start, hero, seed, hand });
 /** Plays the solve on from `history` until it is `hero`'s turn or the hand ends. The same seed and line give the same cards and actions. */
 export const studyDrillStep = (which: "base" | "locked", history: number[], hero: number, heroHand: string, villainHand: string, seed: number) => call<DrillStep>("study_drill_step", { which, history, hero, heroHand, villainHand, seed });
 export const studyDrillPrice = (which: "base" | "locked", history: number[], hand: string) => call<DrillPrice>("study_drill_price", { which, history, hand });

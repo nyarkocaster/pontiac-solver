@@ -21,6 +21,11 @@
           <option :value="true">the decision that was on screen</option>
         </select>
       </label>
+      <label class="flex items-center gap-1" title="Leave empty to be dealt hands as often as the solve holds them. Type a hand to be dealt it every time, against a new hand for the other player and new cards.">My hand
+        <input v-model.trim="fixedIn" class="p-input !font-normal w-20" placeholder="any" maxlength="4" aria-label="Always deal me this hand, like AhKd; empty for any hand" :disabled="midHand" @keyup.enter="setFixed" @blur="setFixed" />
+        <button v-if="hand && hand.length === 4 && fixed !== hand" class="underline text-xs" :disabled="midHand" data-usehand @click="fixedIn = hand; setFixed()">use {{ hand }}</button>
+        <button v-else-if="fixed" class="underline text-xs" :disabled="midHand" @click="fixedIn = ''; setFixed()">any hand</button>
+      </label>
       <label class="flex items-center gap-1">Stop
         <select v-model="stopOn" class="p-input" aria-label="When to stop and show the answer">
           <option value="wrong">only when a play costs something</option>
@@ -196,6 +201,8 @@ const props = defineProps<{
   threads: number;
   narrow?: boolean;
   active?: boolean;
+  /** a hand to start with as "My hand" (the hand tracked or reviewed on the result) */
+  hand?: string;
 }>();
 const emit = defineEmits<{ (e: "close"): void; (e: "show", history: number[]): void }>();
 
@@ -203,6 +210,14 @@ const hero = ref(props.heroDefault);
 /** which solve the other player plays from, and the grades are made against */
 const foe = ref<"base" | "locked">(props.lockedName ? props.which : "base");
 const adjust = ref({ spots: 0, found: 0 });
+/** the hand dealt every time; empty: hands come as the solve holds them */
+const fixed = ref("");
+const fixedIn = ref("");
+function setFixed() {
+  const h = fixedIn.value.length === 4 ? fixedIn.value[0].toUpperCase() + fixedIn.value[1].toLowerCase() + fixedIn.value[2].toUpperCase() + fixedIn.value[3].toLowerCase() : "";
+  if (fixedIn.value && !h) return;
+  if (h !== fixed.value) { fixed.value = h; if (!midHand.value) void deal(); }
+}
 const fromHere = ref(false);
 const stopOn = ref<"wrong" | "always" | "end">("wrong");
 const clock = ref(0);
@@ -315,7 +330,7 @@ async function deal() {
   try {
     seed.value = Math.floor(Math.random() * 9007199254740000);
     const start = fromHere.value && props.canStartHere ? props.start : [];
-    deal0.value = await props.api.studyDrillDeal(foe.value, start, hero.value, seed.value);
+    deal0.value = await props.api.studyDrillDeal(foe.value, start, hero.value, seed.value, fixed.value);
     streetBase.value = [0, 0]; startMid = start.length > 0;
     await advance(start);
   } catch (e) { error.value = String((e as Error).message ?? e).replace(/^Error: /, ""); }
@@ -399,9 +414,9 @@ watch([hero, fromHere, foe], () => { if (!midHand.value) void deal(); });
 
 function onKey(ev: KeyboardEvent) {
   if (props.active === false || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+  if (ev.key === "Escape") { ev.preventDefault(); emit("close"); return; }
   const t = ev.target as HTMLElement | null;
   if (t && (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName))) return;
-  if (ev.key === "Escape") { ev.preventDefault(); emit("close"); return; }
   if (ev.key === "Enter" || ev.key === " ") {
     ev.preventDefault();
     if (paused.value) void resume(); else if (over.value || error.value) void deal();

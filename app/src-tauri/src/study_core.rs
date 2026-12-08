@@ -2338,14 +2338,22 @@ pub fn seven_card_value(cards: &[u8]) -> u32 {
 }
 
 /// Deals both players a hand at the decision `start`, as often as the solve has each hand there.
-pub fn drill_deal<G: Solved>(game: &mut G, start: &[usize], hero: usize, seed: u64) -> Result<DrillDeal, String> {
+/// `fixed`: the player's hand when it is chosen and not dealt ("" to deal one).
+pub fn drill_deal<G: Solved>(game: &mut G, start: &[usize], hero: usize, seed: u64, fixed: &str) -> Result<DrillDeal, String> {
     let hero = hero.min(1); let vil = 1 - hero;
     game.back_to_root();
     game.apply_history(start);
     if game.is_terminal_node() || game.is_chance_node() { return Err("Practice starts at a decision, not at a card or at the end of a hand.".into()); }
     game.cache_normalized_weights();
     let wh: Vec<f64> = game.normalized_weights(hero).iter().map(|&x| x.max(0.0) as f64).collect();
-    let i = drill_pick(&wh, drill_unit(seed, 1)).ok_or("The solve never gets to this decision, so there are no hands to deal here.")?;
+    let i = if fixed.trim().is_empty() {
+        drill_pick(&wh, drill_unit(seed, 1)).ok_or("The solve never gets to this decision, so there are no hands to deal here.")?
+    } else {
+        let key = drill_hand(fixed)?;
+        let board = game.current_board();
+        if board.contains(&key.0) || board.contains(&key.1) || key.0 == key.1 { return Err("That hand uses a card that is on the board.".into()); }
+        drill_find(game, hero, key).ok_or("That hand is not in the range the solve gives this player.")?
+    };
     let h = game.private_cards(hero)[i];
     let vc = game.private_cards(vil);
     let wv: Vec<f64> = game.weights(vil).iter().zip(vc.iter()).map(|(&w, &c)| if c.0 == h.0 || c.0 == h.1 || c.1 == h.0 || c.1 == h.1 { 0.0 } else { w.max(0.0) as f64 }).collect();
@@ -2473,15 +2481,15 @@ pub fn drill_step<G: Solved>(game: &mut G, history: &[usize], hero: usize, hero_
 }
 
 impl StudyState {
-    pub fn drill_deal(&mut self, locked: bool, start: &[usize], hero: usize, seed: u64) -> Result<DrillDeal, String> {
+    pub fn drill_deal(&mut self, locked: bool, start: &[usize], hero: usize, seed: u64, fixed: &str) -> Result<DrillDeal, String> {
         if let Some(lib) = self.lib.as_mut() {
             if lib.needs_turn(start)?.is_some() { return Err(TURN_NOT_SOLVED.into()); }
             lib.show_locked = locked;
-            let v = drill_deal(lib, start, hero, seed);
+            let v = drill_deal(lib, start, hero, seed, fixed);
             lib.show_locked = false;
             return v;
         }
-        drill_deal(self.game(locked)?, start, hero, seed)
+        drill_deal(self.game(locked)?, start, hero, seed, fixed)
     }
     pub fn drill_price(&mut self, locked: bool, history: &[usize], hand: &str) -> Result<DrillPrice, String> {
         if let Some(lib) = self.lib.as_mut() {

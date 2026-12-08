@@ -155,7 +155,7 @@ fn handle(mut req: tiny_http::Request, slots: Arc<Slots>, prog: Arc<StudyProgres
         "library_open_two" => Ok(serde_json::to_value(state.lock().unwrap().library_open(args["id"].as_str().unwrap_or(""))?).unwrap()),
         "study_drill_deal" => {
             let start: Vec<usize> = serde_json::from_value(args["start"].clone()).unwrap_or_default();
-            let v = state.lock().unwrap().drill_deal(args["which"].as_str() == Some("locked"), &start, args["hero"].as_u64().unwrap_or(0) as usize, args["seed"].as_f64().unwrap_or(0.0) as u64)?;
+            let v = state.lock().unwrap().drill_deal(args["which"].as_str() == Some("locked"), &start, args["hero"].as_u64().unwrap_or(0) as usize, args["seed"].as_f64().unwrap_or(0.0) as u64, args["hand"].as_str().unwrap_or(""))?;
             Ok(serde_json::to_value(v).unwrap())
         }
         "study_drill_step" => {

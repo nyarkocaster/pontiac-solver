@@ -77,6 +77,25 @@ async def main():
             await pg.get_by_role("button", name="Practice", exact=True).click(); await P.locator("button.act, [data-over]").first.wait_for(timeout=10000)
             starts = await P.get_by_label("Where each hand starts").count(); print("can start at the decision on screen:", starts == 1)
             if starts: await P.get_by_label("Where each hand starts").select_option("true"); await pg.wait_for_timeout(1200); print("started part-way:", flat(await txt(P.locator(".felt")))[:160]); await pg.screenshot(path="/tmp/shots/practice6.png")
+        # one hand every time: three deals all show it; a hand on the board is refused in words
+        if await P.get_by_label("Where each hand starts").count(): await P.get_by_label("Where each hand starts").select_option("false"); await pg.wait_for_timeout(800)
+        box = P.get_by_label("Always deal me this hand, like AhKd; empty for any hand")
+        await box.fill("Js8s"); await box.press("Enter"); await pg.wait_for_timeout(1000)
+        got = []
+        for _ in range(3):
+            for _ in range(12):
+                if await P.locator("[data-over]").count(): break
+                if await P.locator("[data-continue]").count(): await pg.keyboard.press("Enter")
+                elif await P.locator("button.act:not([disabled])").count(): await pg.keyboard.press("1")
+                await pg.wait_for_timeout(150)
+            got.append(await pg.evaluate("() => [...document.querySelectorAll('[data-practice] .seat.ring-2 ~ div [aria-label], [data-practice] .seat ~ div [aria-label]')].slice(-2).map(e => e.getAttribute('aria-label')).join(' + ')"))
+            await pg.keyboard.press("Enter"); await pg.wait_for_timeout(400)
+            if await P.locator("[data-continue]").count() and await P.locator("[data-over]").count(): await pg.keyboard.press("Enter"); await pg.wait_for_timeout(300)
+        print("always Js8s:", got)
+        if any(g != "J of spades + 8 of spades" for g in got): bad.append("fixed hand not dealt")
+        await box.fill("KhQd"); await box.press("Enter"); await pg.wait_for_timeout(1000)
+        print("a hand on the board:", flat(await P.locator("[role=alert]").inner_text())[:90] if await P.locator("[role=alert]").count() else "no message")
+        if not await P.locator("[role=alert]").count(): bad.append("no message for a hand on the board")
         await pg.keyboard.press("Escape"); await pg.wait_for_timeout(500)
         if await pg.locator("[data-practice]").count(): bad.append("Esc did not close")
         print("page errors:", errs); print("PROBLEMS:", bad + errs if bad or errs else "none")

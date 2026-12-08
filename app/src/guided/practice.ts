@@ -23,7 +23,7 @@ export const MIXED = 0.05;
  * `noise`: the most the solve itself can be off by, in chips (its accuracy times the starting pot). Nothing smaller
  * than that is ever called a mistake, because the solve cannot tell such plays apart.
  */
-export function grade(p: DrillPrice, chosen: number, pot: number, noise: number, cost: (chips: number) => string): Graded {
+export function grade(p: Pick<DrillPrice, "freqs" | "evs" | "best">, chosen: number, pot: number, noise: number, cost: (chips: number) => string, potWords = true): Graded {
   const loss = Math.max(0, p.evs[p.best] - p.evs[chosen]);
   const share = pot > 0 ? loss / pot : 0;
   const f = p.freqs[chosen] ?? 0;
@@ -33,7 +33,7 @@ export function grade(p: DrillPrice, chosen: number, pot: number, noise: number,
   if (f >= MIXED) return { grade: "good", loss, share, why: `The solve mixes here and makes this play ${pc(f)} of the time with this hand.` };
   if (loss <= noise) return { grade: "good", loss, share, why: `Too close to call: it gives up ${cost(loss)}, which is inside the solve's own accuracy (${cost(noise)}).` };
   const g: Grade = share < 0.02 ? "slip" : share < 0.08 ? "mistake" : "blunder";
-  return { grade: g, loss, share, why: `It gives up ${cost(loss)}, ${pc(share)} of the pot. The solve ${f < 0.005 ? "never plays" : `plays it only ${pc(f)} of the time with`} this hand${f < 0.005 ? " this way" : ""}.` };
+  return { grade: g, loss, share, why: `It gives up ${cost(loss)}${potWords ? `, ${pc(share)} of the pot` : ""}. The solve ${f < 0.005 ? "never plays" : `plays it only ${pc(f)} of the time with`} this hand${f < 0.005 ? " this way" : ""}.` };
 }
 const pc = (x: number) => (x > 0 && x < 0.01 ? "under 1%" : `${Math.round(x * 100)}%`);
 

@@ -92,8 +92,8 @@ pub fn study_hand(
 
 /// The trainer: deals both players a hand at a decision of the solve on screen.
 #[tauri::command]
-pub fn study_drill_deal(state: tauri::State<Slots>, slot: Option<u32>, which: String, start: Vec<usize>, hero: usize, seed: f64) -> Result<DrillDeal, String> {
-    state.get(slot).lock().unwrap().drill_deal(which == "locked", &start, hero, seed as u64)
+pub fn study_drill_deal(state: tauri::State<Slots>, slot: Option<u32>, which: String, start: Vec<usize>, hero: usize, seed: f64, hand: Option<String>) -> Result<DrillDeal, String> {
+    state.get(slot).lock().unwrap().drill_deal(which == "locked", &start, hero, seed as u64, hand.as_deref().unwrap_or(""))
 }
 /// The trainer: plays the solve on until it is the player's turn or the hand ends.
 #[tauri::command]

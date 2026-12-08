@@ -30,7 +30,7 @@ fn main() {
         let mut aces = 0u64;
         for k in 0..hands {
             let seed = 1000 + k * 7919 + hero as u64;
-            let d = st.drill_deal(false, &[], hero, seed).unwrap();
+            let d = st.drill_deal(false, &[], hero, seed, "").unwrap();
             if d.hero_hand.starts_with('A') { aces += 1; }
             let mut hist: Vec<usize> = vec![]; let mut first = true;
             loop {
@@ -77,7 +77,7 @@ fn main() {
     let mut odd = 0; let mut stopped = 0; let mut seen = 0;
     for k in 0..3000u64 {
         let seed = 77 + k * 31;
-        let d = st.drill_deal(false, &[], 0, seed).unwrap();
+        let d = st.drill_deal(false, &[], 0, seed, "").unwrap();
         let mut hist: Vec<usize> = vec![];
         for _ in 0..12 {
             let s = st.drill_step(false, &hist, 0, &d.hero_hand, &d.villain_hand, seed).unwrap();
