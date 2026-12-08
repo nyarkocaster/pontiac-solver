@@ -29,7 +29,8 @@
       </div>
 
       <!-- ================= RESULTS: the page never scrolls; each column scrolls on its own ================= -->
-      <div v-if="step === 'results' && node" class="flex-1 min-h-0 flex flex-col">
+      <Practice v-if="step === 'results' && node && practiceOn" :api="sapi" :which="view === 'locked' && summary?.locked ? 'locked' : 'base'" :start="history" :can-start-here="node.kind === 'player' && history.length > 0" :names="[built.oopName, built.ipName]" :hero-default="heroIdx" :fmt="fmt" :chips-per-bb="chipsPerBb" :start-pot="built.pot" :accuracy-pct="(view === 'locked' && summary?.locked ? summary.locked_expl_pct : summary?.base_expl_pct) || 0" :threads="threads" :narrow="narrow" :active="active" @close="practiceOn = false" @show="showFromPractice" />
+      <div v-if="step === 'results' && node && !practiceOn" class="flex-1 min-h-0 flex flex-col">
         <!-- which solve is on screen -->
         <div v-if="summary?.locked || lockSets.length" class="shrink-0 rounded-lg border border-mine bg-mine-light px-3 py-1.5">
           <div class="flex flex-wrap items-center gap-3">
@@ -46,6 +47,7 @@
         <ActionBar class="mt-1 shrink-0" :start="['Flop', 'Turn', 'River'][Math.max(0, board.length - 3)] ?? 'Flop'" :board="displayBoard" :compact="narrow" :pre="built.description" :steps="steps" :now="nowText" :pot="node ? fmt(node.pot) : ''" @goto="goTo">
           <template #before>
             <button v-if="!narrow" class="btn-quiet shrink-0 self-center" @click="newSpot">New spot</button>
+            <button v-if="!summary?.icm" class="btn-quiet shrink-0 self-center" title="Play hands through this solve: the other player plays as the solve does, and every decision is priced" :disabled="busy || relocking" @click="practiceOn = true">Practice</button>
             <h1 class="sr-only" :title="built.description">{{ built.description }}</h1>
           </template>
           <template #after>
@@ -585,6 +587,7 @@ import LockSetBar from "./LockSetBar.vue";
 import LockSetList from "./LockSetList.vue";
 import { useLockSets } from "../../guided/lockSets";
 import TableView from "./TableView.vue";
+import Practice from "./Practice.vue";
 import NotebookDrawer from "./NotebookDrawer.vue";
 import { verbOf, type ReviewOutcome } from "../../guided/leaks";
 import { notebook, addNote } from "../../guided/notebook";
@@ -1369,7 +1372,11 @@ watch(() => !!(review.value || reviewError.value), (on) => { sideTab.value = on 
 // keyboard movement through the line (results page only, and never while typing in a field)
 const kbd = ref(-1);
 watch(node, () => { kbd.value = -1; reroll(); });
+// the trainer takes the place of the result while it is open
+const practiceOn = ref(false);
+async function showFromPractice(h: number[]) { practiceOn.value = false; await jumpTo(h); }
 function onKey(ev: KeyboardEvent) {
+  if (practiceOn.value) return;
   if (!props.active || step.value !== "results" || busy.value || ev.ctrlKey || ev.metaKey || ev.altKey) return;
   const t = ev.target as HTMLElement | null;
   if (t && (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName))) return;
