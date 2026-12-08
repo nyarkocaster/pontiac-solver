@@ -29,7 +29,7 @@
       </div>
 
       <!-- ================= RESULTS: the page never scrolls; each column scrolls on its own ================= -->
-      <Practice v-if="step === 'results' && node && practiceOn" :engine="pEngine" can-show :session-key="`2:${built.description}:${board.join('')}:${built.pot}`" :which="view === 'locked' && summary?.locked ? 'locked' : 'base'" :start="history" :can-start-here="node.kind === 'player' && history.length > 0" :names="[built.oopName, built.ipName]" :hero-default="heroIdx" :fmt="fmt" :chips-per-bb="chipsPerBb" :start-pot="built.pot" :locked-name="summary?.locked ? (setRows.find((x) => x.id === curSet)?.name || solvedWith || 'the locked solve') : ''" :locked-accuracy-pct="summary?.locked_expl_pct || 0" :accuracy-pct="summary?.base_expl_pct || 0" :narrow="narrow" :active="active" :hand="myHand || lastHeroHand" @close="practiceOn = false" @show="showFromPractice" />
+      <Practice v-if="step === 'results' && node && practiceOn" :engine="pEngine" can-show :pack-size="fromFile ? packEntries.length : 0" :next-spot="packNext" :spot-name="`${built.description}, ${boardStr}`" :session-key="`2:${built.description}:${board.join('')}:${built.pot}`" :which="view === 'locked' && summary?.locked ? 'locked' : 'base'" :start="history" :can-start-here="node.kind === 'player' && history.length > 0" :names="[built.oopName, built.ipName]" :hero-default="heroIdx" :fmt="fmt" :chips-per-bb="chipsPerBb" :start-pot="built.pot" :locked-name="summary?.locked ? (setRows.find((x) => x.id === curSet)?.name || solvedWith || 'the locked solve') : ''" :locked-accuracy-pct="summary?.locked_expl_pct || 0" :accuracy-pct="summary?.base_expl_pct || 0" :narrow="narrow" :active="active" :hand="myHand || lastHeroHand" @close="practiceOn = false" @show="showFromPractice" />
       <div v-if="step === 'results' && node && !practiceOn" class="flex-1 min-h-0 flex flex-col">
         <!-- which solve is on screen -->
         <div v-if="summary?.locked || lockSets.length" class="shrink-0 rounded-lg border border-mine bg-mine-light px-3 py-1.5">
@@ -47,7 +47,7 @@
         <ActionBar class="mt-1 shrink-0" :start="['Flop', 'Turn', 'River'][Math.max(0, board.length - 3)] ?? 'Flop'" :board="displayBoard" :compact="narrow" :pre="built.description" :steps="steps" :now="nowText" :pot="node ? fmt(node.pot) : ''" @goto="goTo">
           <template #before>
             <button v-if="!narrow" class="btn-quiet shrink-0 self-center" @click="newSpot">New spot</button>
-            <button v-if="!summary?.icm" class="btn-quiet shrink-0 self-center" title="Play hands through this solve: the other player plays as the solve does, and every decision is priced" :disabled="busy || relocking" @click="practiceOn = true">Practice</button>
+            <button v-if="!summary?.icm" class="btn-quiet shrink-0 self-center" title="Play hands through this solve: the other player plays as the solve does, and every decision is priced" :disabled="busy || relocking" @click="openPractice">Practice</button>
             <h1 class="sr-only" :title="built.description">{{ built.description }}</h1>
           </template>
           <template #after>
@@ -1376,6 +1376,18 @@ watch(node, () => { kbd.value = -1; reroll(); });
 // the trainer takes the place of the result while it is open
 const practiceOn = ref(false);
 const pEngine = engine2(sapi, () => threads.value);
+// the small library files Practice can play in turn (offered when the result on screen is one of them)
+const packEntries = ref<api.LibraryEntry[]>([]);
+async function openPractice() {
+  practiceOn.value = true;
+  try { packEntries.value = (await sapi.libraryEntries()).filter((e) => e.kind === "flop" && !!e.summary && !e.summary.icm && !!(e.meta.payload || e.meta.headless)); } catch { packEntries.value = []; }
+}
+async function packNext() {
+  const list = packEntries.value.filter((e) => e.id !== savedId.value);
+  if (!list.length) return;
+  const r = await openSaved(list[Math.floor(Math.random() * list.length)]);
+  if (!r.ok) throw new Error(r.error);
+}
 async function showFromPractice(h: number[]) { practiceOn.value = false; await jumpTo(h); }
 function onKey(ev: KeyboardEvent) {
   if (practiceOn.value) return;

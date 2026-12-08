@@ -2464,7 +2464,16 @@ pub fn drill_step<G: Solved>(game: &mut G, history: &[usize], hero: usize, hero_
             continue;
         }
         let player = game.current_player();
-        if player == hero { out.price = Some(drill_price_here(game, hk)?); break; }
+        if player == hero {
+            // a library file solves a turn from the hands the flop play leaves each player: a hand taken down a
+            // line the solve never takes with it is not among them, and cannot be priced there
+            if drill_find(game, hero, hk).is_none() {
+                out.over = Some("unsolved".into());
+                out.note = "This library file solves each turn from the hands the flop play leaves each player, and after that play yours is not one of them. The hand stops here. A whole solve of the spot can carry it on.".into();
+                break;
+            }
+            out.price = Some(drill_price_here(game, hk)?); break;
+        }
         let j = drill_find(game, vil, vk).ok_or("The other player's hand is not in its range.")?;
         let acts = game.available_actions();
         let n = game.private_cards(vil).len();

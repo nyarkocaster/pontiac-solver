@@ -8,6 +8,12 @@
           <option v-for="(n, i) in names" :key="i" :value="i">{{ n }}</option>
         </select>
       </label>
+      <label v-if="(packSize ?? 0) > 1" class="flex items-center gap-1" title="Each new hand is dealt on another of the small library files, picked at random. A turn is solved when it is dealt. The result behind Practice changes to the spot being played.">Spots
+        <select v-model="rotate" class="p-input" aria-label="Which spots to practice" :disabled="midHand">
+          <option :value="false">this spot only</option>
+          <option :value="true">all {{ packSize }} small library files, in turn</option>
+        </select>
+      </label>
       <label v-if="lockedName" class="flex items-center gap-1">Against
         <select v-model="foe" class="p-input max-w-[16rem]" aria-label="How the other player plays" :disabled="midHand">
           <option value="locked">{{ lockedName }}</option>
@@ -49,6 +55,7 @@
       <div class="min-h-0 overflow-y-auto rounded-xl border border-rule bg-surface p-3 flex flex-col gap-3">
         <div v-if="error" class="rounded-lg border border-danger px-3 py-2 text-sm" role="alert">{{ error }} <button class="underline font-bold" @click="deal">Deal another hand</button></div>
         <template v-if="cur">
+          <div v-if="rotate && spotName" class="text-center text-xs text-muted" data-spot>{{ spotName }}</div>
           <!-- the other players -->
           <div class="flex items-center justify-center gap-6 flex-wrap">
             <div v-for="p in others" :key="p" class="flex items-center gap-2" :class="cur.folded[p] ? 'opacity-50' : ''">
@@ -206,6 +213,10 @@ const props = defineProps<{
   accuracyPct: number;
   narrow?: boolean;
   active?: boolean;
+  /** how many library spots can be played in turn (0 or 1: none), how to open the next one, and what the one on screen is called */
+  packSize?: number;
+  nextSpot?: () => Promise<void>;
+  spotName?: string;
   /** names the spot, so the count is still there the next time Practice is opened on it */
   sessionKey?: string;
   /** a hand to start with as "My hand" (the hand tracked or reviewed on the result) */
@@ -217,6 +228,8 @@ const hero = ref(props.heroDefault);
 /** which solve the other player plays from, and the grades are made against */
 const foe = ref<"base" | "locked">(props.lockedName ? props.which : "base");
 const adjust = ref({ spots: 0, found: 0 });
+/** each new hand on another library spot */
+const rotate = ref(false);
 /** the hand dealt every time; empty: hands come as the solve holds them */
 const fixed = ref("");
 const fixedIn = ref("");
@@ -344,11 +357,12 @@ async function deal() {
   busy.value = true; error.value = ""; shown.value = null; paused.value = false; handRows.value = []; log.value = []; cur.value = null; stopClock();
   try {
     seed.value = Math.floor(Math.random() * 9007199254740000);
-    const start = fromHere.value && props.canStartHere ? props.start : [];
+    if (rotate.value && props.nextSpot) { waiting.value = "Opening the next spot…"; await props.nextSpot(); waiting.value = ""; }
+    const start = !rotate.value && fromHere.value && props.canStartHere ? props.start : [];
     hands.value = await props.engine.deal(foe.value, start, hero.value, seed.value, fixed.value);
     streetBase.value = [0, 0, 0]; startMid = start.length > 0;
     await advance(start);
-  } catch (e) { error.value = String((e as Error).message ?? e).replace(/^Error: /, ""); }
+  } catch (e) { error.value = String((e as Error).message ?? e).replace(/^Error: /, ""); waiting.value = ""; }
   busy.value = false;
 }
 
@@ -404,7 +418,7 @@ async function resume() {
   busy.value = false;
 }
 // the count is kept for the spot: closing Practice, or the app, does not lose it
-const storeAt = () => (props.sessionKey ? `pontiac-practice-count:${props.sessionKey}` : "");
+const storeAt = () => (rotate.value ? "pontiac-practice-count:library-pack" : props.sessionKey ? `pontiac-practice-count:${props.sessionKey}` : "");
 function keep() {
   if (!storeAt()) return;
   try { localStorage.setItem(storeAt(), JSON.stringify({ tally: tally.value, adjust: adjust.value, worst: worst.value })); } catch { /* not kept */ }
@@ -438,6 +452,8 @@ function startClock() {
   }, 100);
 }
 watch(clock, () => { if (deciding.value) startClock(); });
+watch(rotate, () => { tally.value = newTally(); all.value = []; adjust.value = { spots: 0, found: 0 }; bringBack(); if (!midHand.value) void deal(); });
+watch(() => props.lockedName, (n) => { if (!n) foe.value = "base"; });
 watch([hero, fromHere, foe], () => { if (!midHand.value) void deal(); });
 
 function onKey(ev: KeyboardEvent) {
