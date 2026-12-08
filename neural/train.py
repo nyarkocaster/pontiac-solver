@@ -1,7 +1,11 @@
 """Trains the heads-up turn value network on a packed set (neural/dataset.py) and reports its error.
 
     python3 -m neural.train SET --out RUN [--size small|medium|large] [--baseline none|equity] [--zero-sum]
-                                [--epochs 100] [--batch 256] [--lr 1e-3] [--limit N] [--seed 0]
+                                [--epochs 100] [--batch 256] [--lr 1e-3] [--limit N] [--seed 0] [--resume]
+
+A run can be stopped and carried on: its state is saved to RUN/checkpoint.pt after every pass, and
+`--resume` (with the same settings) carries on from the last finished pass. An empty file RUN/STOP
+stops it cleanly at the end of the pass in hand.
 
 Every example is shown under a random renaming of the suits each time it is used.
 The loss is the squared error on each hand's value with large errors damped (Huber), over every hand
@@ -116,7 +120,7 @@ def report(model, data, batches):
 
 
 def train(set_folder, out, size="small", baseline="none", zero_sum=False, epochs=100, batch=256, lr=1e-3, limit=None, seed=0,
-          delta=0.1, device=None, weight_decay=0.0, quiet=False):
+          delta=0.1, device=None, weight_decay=0.0, quiet=False, resume=False):
     torch.manual_seed(seed); np.random.seed(seed)
     device = device or ("cuda" if torch.cuda.is_available() else "cpu")
     out = Path(out); out.mkdir(parents=True, exist_ok=True)
@@ -132,8 +136,18 @@ def train(set_folder, out, size="small", baseline="none", zero_sum=False, epochs
     config = {"set": str(set_folder), "size": size, "baseline": baseline, "zero_sum": zero_sum, "epochs": epochs, "batch": batch, "lr": lr,
               "limit": limit, "seed": seed, "huber_delta": delta, "device": device, "train_examples": int(len(tr)),
               "train_solves": len({data.rows[i]["solve"] for i in tr}), "numbers_in_network": model.count()}
-    log = open(out / "log.jsonl", "w"); t0 = time.time()
-    for ep in range(1, epochs + 1):
+    first, spent = 1, 0.0
+    ck = out / "checkpoint.pt"
+    if resume and ck.exists():
+        state = torch.load(ck, map_location=device, weights_only=False)
+        same = {k: v for k, v in state["config"].items() if k != "device"} == {k: v for k, v in config.items() if k != "device"}
+        if not same:
+            raise SystemExit(f"{ck} was made with other settings: {state['config']}")
+        model.load_state_dict(state["model"]); opt.load_state_dict(state["opt"]); sched.load_state_dict(state["sched"])
+        gen.set_state(state["gen"]); rng.bit_generator.state = state["rng"]
+        first, spent = state["epoch"] + 1, state["seconds"]
+    log = open(out / "log.jsonl", "a" if first > 1 else "w"); t0 = time.time() - spent
+    for ep in range(first, epochs + 1):
         model.train(); order = rng.permutation(tr); total = 0.0
         for s in range(steps_per_epoch):
             board, pot, behind, w, v, e = batches.get(order[s * batch:(s + 1) * batch], swap_suits=True, generator=gen)
@@ -149,6 +163,12 @@ def train(set_folder, out, size="small", baseline="none", zero_sum=False, epochs
         log.write(json.dumps(line) + "\n"); log.flush()
         if not quiet and len(line) > 3:
             print(line, flush=True)
+        torch.save({"config": config, "epoch": ep, "seconds": time.time() - t0, "model": model.state_dict(), "opt": opt.state_dict(),
+                    "sched": sched.state_dict(), "gen": gen.get_state(), "rng": rng.bit_generator.state}, str(ck) + ".tmp")
+        (Path(str(ck) + ".tmp")).replace(ck)
+        if (out / "STOP").exists() and ep < epochs:
+            print(f"stopped after pass {ep} of {epochs} by the STOP file; carry on with --resume", flush=True)
+            return None
     rep = {"config": config, "train_seconds": round(time.time() - t0, 1), "splits": report(model, data, batches)}
     (out / "report.json").write_text(json.dumps(rep, indent=1))
     torch.save({"config": config, "state": model.state_dict()}, out / "model.pt")
@@ -163,7 +183,9 @@ if __name__ == "__main__":
     ap.add_argument("--baseline", default="none", choices=["none", "equity"]); ap.add_argument("--zero-sum", action="store_true")
     ap.add_argument("--epochs", type=int, default=100); ap.add_argument("--batch", type=int, default=256)
     ap.add_argument("--lr", type=float, default=1e-3); ap.add_argument("--limit", type=int); ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--delta", type=float, default=0.1); ap.add_argument("--device")
+    ap.add_argument("--delta", type=float, default=0.1); ap.add_argument("--device"); ap.add_argument("--resume", action="store_true")
     a = ap.parse_args()
-    r = train(a.set, a.out, a.size, a.baseline, a.zero_sum, a.epochs, a.batch, a.lr, a.limit, a.seed, a.delta, a.device)
+    r = train(a.set, a.out, a.size, a.baseline, a.zero_sum, a.epochs, a.batch, a.lr, a.limit, a.seed, a.delta, a.device, resume=a.resume)
+    if r is None:
+        raise SystemExit(0)
     print(json.dumps({s: v["all"] for s, v in r["splits"].items()}, indent=1))
