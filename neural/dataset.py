@@ -29,6 +29,8 @@ try:
 except ImportError:                      # run as a script
     import cards as C
 
+# rows a record in turns.bin, and the row where the two rows of label values start
+_LAYOUT = {"pontiac-turn-export-1": (4, 2), "pontiac-turn-export-2": (6, 4)}
 MISSED_CAP = 0.02     # labels that missed their accuracy target are dropped only if at most this share at every depth
 
 
@@ -58,8 +60,10 @@ def pack(out, folders, hold_depth=None, hold_flops=0.1, hold_solves=0.1, allow_m
     missed = {}                                   # depth -> [missed, labelled]
     for f in _folders(folders):
         index = json.loads((f / "index.json").read_text())
-        if index.get("format") != "pontiac-turn-export-1":
-            raise SystemExit(f"{f} is not a turn export")
+        fmt = index.get("format")
+        if fmt not in _LAYOUT:
+            raise SystemExit(f"{f} is not a turn export this code reads ({', '.join(_LAYOUT)})")
+        n_rows, label_row = _LAYOUT[fmt]
         labels = {}
         if (f / "labels.jsonl").exists():
             for line in (f / "labels.jsonl").read_text().splitlines():
@@ -68,7 +72,7 @@ def pack(out, folders, hold_depth=None, hold_flops=0.1, hold_solves=0.1, allow_m
                 except ValueError:
                     continue
                 labels[row.get("n")] = row
-        data = np.memmap(f / "turns.bin", dtype="<f4", mode="r").reshape(-1, 4, 1326)
+        data = np.memmap(f / "turns.bin", dtype="<f4", mode="r").reshape(-1, n_rows, 1326)
         spot = index["spot"]
         depth = spot.get("depth_bb") or round(spot["effective_stack_bb"] + spot["pot_bb"] / 2, 1)
         flop = C.parse_board(spot["board"])[:3]
@@ -79,13 +83,13 @@ def pack(out, folders, hold_depth=None, hold_flops=0.1, hold_solves=0.1, allow_m
             m = missed.setdefault(depth, [0, 0]); m[1] += 1
             if not lab.get("met", True):
                 m[0] += 1
-            v = np.array(data[r["n"], 2:4], dtype=np.float32) / r["pot_bb"]
+            v = np.array(data[r["n"], label_row:label_row + 2], dtype=np.float32) / r["pot_bb"]
             if not np.isfinite(v).any():
                 continue
             rows.append({"board": C.parse_board(r["board"]), "pot_bb": r["pot_bb"], "behind_bb": r["behind_bb"], "kind": r["kind"],
                          "step": r.get("step"), "line_reach": r["line_reach"], "solve": f.name, "flop_type": C.flop_type(flop),
                          "texture": C.flop_texture(flop), "depth": depth, "met": bool(lab.get("met", True)),
-                         "label_seconds": lab.get("seconds"), "label_gain_pct": lab.get("gain_pct")})
+                         "label_seconds": lab.get("seconds"), "label_gain_pct": lab.get("gain_pct"), "floor": lab.get("floor")})
             W.append(np.array(data[r["n"], 0:2], dtype=np.float32)); V.append(v)
     if not rows:
         raise SystemExit("no labelled records found")

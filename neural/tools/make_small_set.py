@@ -1,16 +1,14 @@
 #!/usr/bin/env python3
 """Makes a small set of labelled turn examples for testing the training code. NOT training data:
-narrow ranges, a handful of flops, labels without the floor.
+narrow ranges and a handful of flops.
 
     python3 make_small_set.py OUT --pontiac PATH/TO/pontiac --flops 10 --keep 80
 
 For each depth and flop: a cheap flop solve with the turn export (flop 33%, turn and river 66%,
-to 1% of the pot), a random few records kept, each labelled with `pontiac label-turns`.
+to 1% of the pot), a random few records kept (--export-keep), each labelled with `pontiac label-turns` (default floor).
 """
 import argparse, json, random, shutil, subprocess, sys, time
 from pathlib import Path
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from sample_export import sample
 
 RANGES = [  # narrow on purpose, so a flop solve fits a small machine
     {"SB": "22+,A2s+,K5s+,Q8s+,J8s+,T8s+,98s,87s,76s,A8o+,KTo+,QTo+,JTo",
@@ -47,16 +45,15 @@ def main():
                     "bet_tree": {"flop": {"bet": ["33%"], "raise": ["2.5x"]}, "turn": {"bet": ["66%"], "raise": ["2.5x"]},
                                  "river": {"bet": ["66%"], "raise": ["2.5x"]}},
                     "target_exploitability_pct": 1.0, "threads": a.threads}
-            tmp = out / "_full"; shutil.rmtree(tmp, ignore_errors=True); shutil.rmtree(out / name, ignore_errors=True)
+            tmp = out / name; shutil.rmtree(tmp, ignore_errors=True)
             (out / "_spot.json").write_text(json.dumps(spot))
             t = time.time()
             r = subprocess.run([a.pontiac, "solve", str(out / "_spot.json"), "-o", str(out / "_res.json"), "--export-turns", str(tmp),
-                                "--export-steps", "3,10,30"], capture_output=True, text=True)
+                                "--export-steps", "3,10,30", "--export-keep", str(a.keep), "--export-seed", str(a.seed * 1000 + i)], capture_output=True, text=True)
             if r.returncode != 0 or not (tmp / "index.json").exists():
                 log.write(json.dumps({"name": name, "error": (r.stderr or r.stdout)[-400:]}) + "\n"); log.flush(); continue
             solve_s = time.time() - t
-            kept = sample(tmp, out / name, a.keep, seed=a.seed * 1000 + i)
-            shutil.rmtree(tmp)
+            kept = len(json.loads((tmp / "index.json").read_text())["records"])
             t = time.time()
             r = subprocess.run([a.pontiac, "label-turns", str(out / name), "--jobs", str(a.threads)], capture_output=True, text=True)
             log.write(json.dumps({"name": name, "depth": depth, "flop": flop, "ranges": ranges, "solve_seconds": round(solve_s, 1),

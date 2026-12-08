@@ -33,7 +33,7 @@ Run them from the repository's top folder.
 | `train.py` | training and the stage-1 report (errors in percent of the pot, by hold-out, kind, depth and flop) |
 | `curve.py` | the learning curve |
 | `export_weights.py` | the weights as plain arrays (`weights.json` + `weights.bin`) and the whole calculation in plain numpy, for the Rust side to match |
-| `tools/` | `make_small_set.py` and `sample_export.py`: a small labelled set for testing this code. Not training data |
+| `tools/` | `make_small_set.py`: a small labelled set for testing this code. Not training data |
 | `tests/` | `pytest neural/tests`: checks that need no solver and no data |
 
 ## What a report's numbers mean
