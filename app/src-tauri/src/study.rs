@@ -90,6 +90,22 @@ pub fn study_hand(
     state.get(slot).lock().unwrap().hand(which == "locked", &history, player, &hand)
 }
 
+/// The trainer: deals both players a hand at a decision of the solve on screen.
+#[tauri::command]
+pub fn study_drill_deal(state: tauri::State<Slots>, slot: Option<u32>, which: String, start: Vec<usize>, hero: usize, seed: f64) -> Result<DrillDeal, String> {
+    state.get(slot).lock().unwrap().drill_deal(which == "locked", &start, hero, seed as u64)
+}
+/// The trainer: plays the solve on until it is the player's turn or the hand ends.
+#[tauri::command]
+pub fn study_drill_step(state: tauri::State<Slots>, slot: Option<u32>, which: String, history: Vec<usize>, hero: usize, hero_hand: String, villain_hand: String, seed: f64) -> Result<DrillStep, String> {
+    state.get(slot).lock().unwrap().drill_step(which == "locked", &history, hero, &hero_hand, &villain_hand, seed as u64)
+}
+/// The trainer: what each action is worth for one hand at one decision.
+#[tauri::command]
+pub fn study_drill_price(state: tauri::State<Slots>, slot: Option<u32>, which: String, history: Vec<usize>, hand: String) -> Result<DrillPrice, String> {
+    state.get(slot).lock().unwrap().drill_price(which == "locked", &history, &hand)
+}
+
 #[tauri::command]
 pub fn study_range_grid(range: String) -> Result<Vec<f32>, String> {
     range_grid(&range)

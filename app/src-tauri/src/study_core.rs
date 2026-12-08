@@ -2207,3 +2207,311 @@ pub fn class_values(spec: &StudySpec, prog: &StudyProgress) -> Result<([Vec<f64>
     }
     Ok((vals, out.summary.base_expl_pct, mass))
 }
+
+
+// ---------- the trainer: hands dealt through a finished solve ----------
+
+/// The two hands of a practice deal.
+#[derive(Serialize, Clone, Debug, Default)]
+pub struct DrillDeal { pub hero_hand: String, pub villain_hand: String }
+
+/// One thing the solve did on its own between two of the player's decisions.
+#[derive(Serialize, Clone, Debug, Default)]
+pub struct DrillEvent {
+    /// "action" or "card"
+    pub kind: String,
+    pub who: usize,
+    pub label: String,
+    pub amount: i32,
+    pub card: String,
+    /// the number of this step in the solve's own line
+    pub index: usize,
+}
+
+/// What each action is worth for one exact hand at one decision.
+#[derive(Serialize, Clone, Debug, Default)]
+pub struct DrillPrice {
+    pub actions: Vec<String>,
+    pub amounts: Vec<i32>,
+    /// how often the solve takes each action with this hand
+    pub freqs: Vec<f64>,
+    /// what each action is worth, in the solve's chips
+    pub evs: Vec<f64>,
+    pub best: usize,
+    /// the share of this hand's starting weight that the solve still has here (0: it always played it another way before)
+    pub hand_weight: f64,
+}
+
+/// Where a practice hand stands after the solve has played up to the player's next decision.
+#[derive(Serialize, Clone, Debug, Default)]
+pub struct DrillStep {
+    pub history: Vec<usize>,
+    pub events: Vec<DrillEvent>,
+    pub board: Vec<String>,
+    pub street: String,
+    pub pot: i32,
+    /// chips each player has put in since the start of the spot, [out of position, in position]
+    pub bets: [i32; 2],
+    pub stack: i32,
+    /// the player's decision; absent when the hand is over or waits for a turn to be solved
+    pub price: Option<DrillPrice>,
+    /// set when the hand is over: "fold_hero", "fold_villain", "showdown" or "unsolved"
+    pub over: Option<String>,
+    /// showdown: "win", "lose" or "split"
+    pub result: String,
+    /// "unsolved": why the hand stops here
+    pub note: String,
+    /// a library file: the line (ending in a turn card) that has to be solved before the hand can go on
+    pub need_turn: Option<Vec<usize>>,
+}
+
+fn drill_rng(seed: u64, salt: u64) -> u64 {
+    let mut z = seed.wrapping_add(salt.wrapping_mul(0x9E3779B97F4A7C15)).wrapping_add(0x9E3779B97F4A7C15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58476D1CE4E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D049BB133111EB);
+    z ^ (z >> 31)
+}
+fn drill_unit(seed: u64, salt: u64) -> f64 { (drill_rng(seed, salt) >> 11) as f64 / (1u64 << 53) as f64 }
+fn drill_pick(weights: &[f64], u: f64) -> Option<usize> {
+    let total: f64 = weights.iter().sum();
+    if !(total > 0.0) { return None; }
+    let mut x = u * total;
+    let mut last = None;
+    for (i, &w) in weights.iter().enumerate() {
+        if w <= 0.0 { continue; }
+        last = Some(i);
+        if x < w { return Some(i); }
+        x -= w;
+    }
+    last
+}
+fn drill_hand(hand: &str) -> Result<(u8, u8), String> {
+    let h = hand.trim();
+    if h.len() != 4 { return Err("A hand is two cards, like AsKd.".into()); }
+    let c1 = card_from_str(&h[..2]).map_err(|e| e.to_string())?;
+    let c2 = card_from_str(&h[2..]).map_err(|e| e.to_string())?;
+    Ok(if c1 < c2 { (c1, c2) } else { (c2, c1) })
+}
+fn drill_name(c: (u8, u8)) -> String {
+    let (hi, lo) = if c.0 / 4 >= c.1 / 4 { (c.0, c.1) } else { (c.1, c.0) };
+    format!("{}{}", card_to_string(hi).unwrap_or_default(), card_to_string(lo).unwrap_or_default())
+}
+fn drill_find<G: Solved>(game: &G, player: usize, key: (u8, u8)) -> Option<usize> {
+    game.private_cards(player).iter().position(|&p| p == key || p == (key.1, key.0))
+}
+
+/// The value of the best five cards out of seven: higher wins.
+pub fn seven_card_value(cards: &[u8]) -> u32 {
+    let mut ranks = [0u8; 13]; let mut suits = [0u8; 4];
+    for &c in cards { ranks[(c / 4) as usize] += 1; suits[(c % 4) as usize] += 1; }
+    let straight_top = |has: &dyn Fn(usize) -> bool| -> Option<u32> {
+        for top in (4..13).rev() { if (0..5).all(|k| has(top - k)) { return Some(top as u32); } }
+        if has(12) && (0..4).all(|k| has(k)) { return Some(3); }
+        None
+    };
+    let pack = |cat: u32, v: &[u32]| -> u32 { let mut x = cat; for i in 0..5 { x = x * 13 + v.get(i).copied().unwrap_or(0); } x };
+    let flush = (0..4).find(|&s| suits[s] >= 5);
+    if let Some(s) = flush {
+        let has = |r: usize| cards.iter().any(|&c| (c % 4) as usize == s && (c / 4) as usize == r);
+        if let Some(t) = straight_top(&has) { return pack(8, &[t]); }
+    }
+    let by = |n: u8| -> Vec<u32> { (0..13).rev().filter(|&r| ranks[r] == n).map(|r| r as u32).collect() };
+    let (four, three, two, one) = (by(4), by(3), by(2), by(1));
+    let rest = |skip: &[u32], n: usize| -> Vec<u32> { (0..13u32).rev().filter(|r| ranks[*r as usize] > 0 && !skip.contains(r)).take(n).collect() };
+    if let Some(&q) = four.first() { let mut v = vec![q]; v.extend(rest(&[q], 1)); return pack(7, &v); }
+    if !three.is_empty() && (three.len() > 1 || !two.is_empty()) {
+        let p = if three.len() > 1 { three[1].max(two.first().copied().unwrap_or(0)) } else { two[0] };
+        return pack(6, &[three[0], p]);
+    }
+    if let Some(s) = flush {
+        let v: Vec<u32> = (0..13u32).rev().filter(|&r| cards.iter().any(|&c| (c % 4) as usize == s && (c / 4) as u32 == r)).take(5).collect();
+        return pack(5, &v);
+    }
+    if let Some(t) = straight_top(&|r| ranks[r] > 0) { return pack(4, &[t]); }
+    if let Some(&t) = three.first() { let mut v = vec![t]; v.extend(rest(&[t], 2)); return pack(3, &v); }
+    if two.len() >= 2 { let mut v = vec![two[0], two[1]]; v.extend(rest(&[two[0], two[1]], 1)); return pack(2, &v); }
+    if let Some(&p) = two.first() { let mut v = vec![p]; v.extend(rest(&[p], 3)); return pack(1, &v); }
+    let _ = one;
+    pack(0, &rest(&[], 5))
+}
+
+/// Deals both players a hand at the decision `start`, as often as the solve has each hand there.
+pub fn drill_deal<G: Solved>(game: &mut G, start: &[usize], hero: usize, seed: u64) -> Result<DrillDeal, String> {
+    let hero = hero.min(1); let vil = 1 - hero;
+    game.back_to_root();
+    game.apply_history(start);
+    if game.is_terminal_node() || game.is_chance_node() { return Err("Practice starts at a decision, not at a card or at the end of a hand.".into()); }
+    game.cache_normalized_weights();
+    let wh: Vec<f64> = game.normalized_weights(hero).iter().map(|&x| x.max(0.0) as f64).collect();
+    let i = drill_pick(&wh, drill_unit(seed, 1)).ok_or("The solve never gets to this decision, so there are no hands to deal here.")?;
+    let h = game.private_cards(hero)[i];
+    let vc = game.private_cards(vil);
+    let wv: Vec<f64> = game.weights(vil).iter().zip(vc.iter()).map(|(&w, &c)| if c.0 == h.0 || c.0 == h.1 || c.1 == h.0 || c.1 == h.1 { 0.0 } else { w.max(0.0) as f64 }).collect();
+    let j = drill_pick(&wv, drill_unit(seed, 2)).ok_or("The other player has no hand left to hold here.")?;
+    Ok(DrillDeal { hero_hand: drill_name(h), villain_hand: drill_name(vc[j]) })
+}
+
+/// What each action is worth for `hand` at the decision `history` leads to (the player to act there).
+pub fn drill_price<G: Solved>(game: &mut G, history: &[usize], hand: &str) -> Result<DrillPrice, String> {
+    let key = drill_hand(hand)?;
+    game.back_to_root();
+    game.apply_history(history);
+    drill_price_here(game, key)
+}
+fn drill_price_here<G: Solved>(game: &mut G, key: (u8, u8)) -> Result<DrillPrice, String> {
+    if game.is_terminal_node() || game.is_chance_node() { return Err("There is no decision here.".into()); }
+    let player = game.current_player();
+    let i = drill_find(game, player, key).ok_or("This hand is not in the range the solve gives this player.")?;
+    game.cache_normalized_weights();
+    let acts = game.available_actions();
+    let labels: Vec<(String, i32)> = acts.iter().map(action_label).collect();
+    let n = game.private_cards(player).len(); let na = acts.len();
+    let s = game.strategy(); let ev = game.expected_values_detail(player);
+    let evs: Vec<f64> = (0..na).map(|a| ev[a * n + i] as f64).collect();
+    if evs.iter().any(|x| !x.is_finite()) { return Err("The solve has no value for this hand here.".into()); }
+    let best = (0..na).max_by(|&a, &b| evs[a].partial_cmp(&evs[b]).unwrap_or(std::cmp::Ordering::Equal)).unwrap_or(0);
+    Ok(DrillPrice {
+        actions: labels.iter().map(|l| l.0.clone()).collect(), amounts: labels.iter().map(|l| l.1).collect(),
+        freqs: (0..na).map(|a| s[a * n + i] as f64).collect(), evs, best,
+        hand_weight: game.weights(player)[i] as f64,
+    })
+}
+
+/// Plays the solve on from `history` until it is `hero`'s turn or the hand ends: the other player
+/// acts as the solve does with the hand it holds, and cards come off the deck. The same seed and
+/// line always give the same cards and actions.
+pub fn drill_step<G: Solved>(game: &mut G, history: &[usize], hero: usize, hero_hand: &str, villain_hand: &str, seed: u64, needs_turn: &dyn Fn(&mut G, &[usize]) -> Result<bool, String>) -> Result<DrillStep, String> {
+    let hero = hero.min(1); let vil = 1 - hero;
+    let hk = drill_hand(hero_hand)?; let vk = drill_hand(villain_hand)?;
+    let held = [hk.0, hk.1, vk.0, vk.1];
+    game.back_to_root();
+    let mut out = DrillStep::default();
+    let mut hist: Vec<usize> = Vec::with_capacity(history.len() + 4);
+    let mut last_fold: Option<usize> = None;
+    // set when the player took an action that the solve takes with (almost) none of its hands
+    let mut never = false;
+    for &a in history {
+        let mine = !game.is_terminal_node() && !game.is_chance_node() && game.current_player() == hero;
+        let before: f64 = if mine { game.weights(hero).iter().map(|&x| x as f64).sum() } else { 0.0 };
+        if game.is_terminal_node() { return Err("The line goes on after the hand has ended.".into()); }
+        if game.is_chance_node() { game.prepare_card(a)?; last_fold = None; }
+        else {
+            let acts = game.available_actions();
+            if a >= acts.len() { return Err("The line names an action the solve does not have.".into()); }
+            last_fold = if matches!(acts[a], Action::Fold) { Some(game.current_player()) } else { None };
+        }
+        hist.push(a); game.play(a);
+        if mine {
+            let after: f64 = game.weights(hero).iter().map(|&x| x as f64).sum();
+            if !(after >= before * 1e-3) { never = true; }
+        }
+    }
+    loop {
+        let t = game.total_bet_amount();
+        out.bets = t; out.pot = game.starting_pot() + t[0] + t[1]; out.stack = game.effective_stack();
+        let board = game.current_board();
+        out.board = board.iter().map(|&c| card_to_string(c).unwrap_or_default()).collect();
+        out.street = ["flop", "turn", "river"][board.len().clamp(3, 5) - 3].to_string();
+        if game.is_terminal_node() {
+            if let Some(p) = last_fold { out.over = Some(if p == hero { "fold_hero" } else { "fold_villain" }.into()); break; }
+            // all the chips went in before the river: the rest of the board is dealt here
+            let mut full = board.clone();
+            let mut k = 0u64;
+            while full.len() < 5 {
+                let free: Vec<u8> = (0..52u8).filter(|c| !full.contains(c) && !held.contains(c)).collect();
+                let c = free[(drill_unit(seed, 900 + k + hist.len() as u64) * free.len() as f64) as usize % free.len()];
+                k += 1; full.push(c);
+                out.events.push(DrillEvent { kind: "card".into(), card: card_to_string(c).unwrap_or_default(), index: c as usize, ..Default::default() });
+            }
+            out.board = full.iter().map(|&c| card_to_string(c).unwrap_or_default()).collect();
+            let v = |h: (u8, u8)| { let mut c = full.clone(); c.push(h.0); c.push(h.1); seven_card_value(&c) };
+            let (a, b) = (v(hk), v(vk));
+            out.over = Some("showdown".into());
+            out.result = if a > b { "win" } else if a < b { "lose" } else { "split" }.into();
+            break;
+        }
+        // nothing sound comes after an action the solve never takes with any hand
+        if never {
+            out.over = Some("unsolved".into());
+            out.note = "The solve takes that action with fewer than 1 hand in 1,000 here, so it has not worked out what should happen after it. The hand stops here.".into();
+            break;
+        }
+        if game.is_chance_node() {
+            let possible = game.possible_cards();
+            let free: Vec<u8> = (0..52u8).filter(|&c| possible & (1u64 << c) != 0 && !held.contains(&c)).collect();
+            if free.is_empty() { return Err("No card is left to deal.".into()); }
+            let c = free[(drill_unit(seed, 500 + hist.len() as u64) * free.len() as f64) as usize % free.len()];
+            let mut with = hist.clone(); with.push(c as usize);
+            if needs_turn(game, &with)? { out.history = hist; out.need_turn = Some(with); return Ok(out); }
+            game.prepare_card(c as usize)?;
+            out.events.push(DrillEvent { kind: "card".into(), card: card_to_string(c).unwrap_or_default(), index: c as usize, ..Default::default() });
+            hist.push(c as usize); game.play(c as usize); last_fold = None;
+            continue;
+        }
+        let player = game.current_player();
+        if player == hero { out.price = Some(drill_price_here(game, hk)?); break; }
+        let j = drill_find(game, vil, vk).ok_or("The other player's hand is not in its range.")?;
+        let acts = game.available_actions();
+        let n = game.private_cards(vil).len();
+        let s = game.strategy();
+        let w: Vec<f64> = (0..acts.len()).map(|a| s[a * n + j].max(0.0) as f64).collect();
+        let a = drill_pick(&w, drill_unit(seed, 100 + hist.len() as u64)).unwrap_or(0);
+        let (label, amount) = action_label(&acts[a]);
+        out.events.push(DrillEvent { kind: "action".into(), who: vil, label, amount, index: a, ..Default::default() });
+        last_fold = if matches!(acts[a], Action::Fold) { Some(vil) } else { None };
+        hist.push(a); game.play(a);
+    }
+    out.history = hist;
+    Ok(out)
+}
+
+impl StudyState {
+    pub fn drill_deal(&mut self, locked: bool, start: &[usize], hero: usize, seed: u64) -> Result<DrillDeal, String> {
+        if let Some(lib) = self.lib.as_mut() {
+            if lib.needs_turn(start)?.is_some() { return Err(TURN_NOT_SOLVED.into()); }
+            lib.show_locked = locked;
+            let v = drill_deal(lib, start, hero, seed);
+            lib.show_locked = false;
+            return v;
+        }
+        drill_deal(self.game(locked)?, start, hero, seed)
+    }
+    pub fn drill_price(&mut self, locked: bool, history: &[usize], hand: &str) -> Result<DrillPrice, String> {
+        if let Some(lib) = self.lib.as_mut() {
+            if lib.needs_turn(history)?.is_some() { return Err(TURN_NOT_SOLVED.into()); }
+            lib.show_locked = locked;
+            let v = drill_price(lib, history, hand);
+            lib.show_locked = false;
+            return v;
+        }
+        drill_price(self.game(locked)?, history, hand)
+    }
+    pub fn drill_step(&mut self, locked: bool, history: &[usize], hero: usize, hero_hand: &str, villain_hand: &str, seed: u64) -> Result<DrillStep, String> {
+        if let Some(lib) = self.lib.as_mut() {
+            if lib.needs_turn(history)?.is_some() { return Err(TURN_NOT_SOLVED.into()); }
+            lib.show_locked = locked;
+            let v = drill_step(lib, history, hero, hero_hand, villain_hand, seed, &|g: &mut plib::LibGame, h: &[usize]| Ok(g.needs_turn(h)?.is_some()));
+            lib.show_locked = false;
+            return v;
+        }
+        drill_step(self.game(locked)?, history, hero, hero_hand, villain_hand, seed, &|_, _| Ok(false))
+    }
+}
+
+#[cfg(test)]
+mod drill_tests {
+    use super::*;
+    fn c(s: &str) -> Vec<u8> { (0..s.len() / 2).map(|i| card_from_str(&s[i * 2..i * 2 + 2]).unwrap()).collect() }
+    #[test]
+    fn seven_cards_rank_in_order() {
+        let order = ["AsKsQsJsTs2d3c", "5s4s3s2sAs9d9c", "9s9d9c9hKs2d3c", "9s9d9cKhKs2d3c", "As9s7s3s2sKdKc", "5s4d3c2hAsKdQc", "9s9d9cKhQs2d3c", "9s9dKcKhQs2d3c", "9s9dAcKhQs2d3c", "As9dJcKh7s2d3c"];
+        let v: Vec<u32> = order.iter().map(|h| seven_card_value(&c(h))).collect();
+        for w in v.windows(2) { assert!(w[0] > w[1], "{v:?}"); }
+        // the wheel is the lowest straight; two pair uses the best kicker; three pairs keep the top two
+        assert!(seven_card_value(&c("6s5d4c3h2sKdQc")) > seven_card_value(&c("5s4d3c2hAsKdQc")));
+        assert!(seven_card_value(&c("9s9dKcKhAs2d3c")) > seven_card_value(&c("9s9dKcKhQs2d3c")));
+        assert_eq!(seven_card_value(&c("9s9dKcKh2s2dAc")), seven_card_value(&c("9s9dKcKh3s4dAc")));
+        // two trips make a full house
+        assert!(seven_card_value(&c("9s9d9cKhKsKd3c")) > seven_card_value(&c("9s9d9cAhAs2d3c")));
+    }
+}

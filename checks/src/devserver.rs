@@ -153,6 +153,21 @@ fn handle(mut req: tiny_http::Request, slots: Arc<Slots>, prog: Arc<StudyProgres
         "study_cards" => { let hist: Vec<usize> = serde_json::from_value(args["history"].clone()).unwrap_or_default(); Ok(serde_json::to_value(state.lock().unwrap().card_notes(&hist)?).unwrap()) }
         "study_turn_note" => { let hist: Vec<usize> = serde_json::from_value(args["history"].clone()).unwrap_or_default(); Ok(serde_json::to_value(state.lock().unwrap().turn_note(&hist)?).unwrap()) }
         "library_open_two" => Ok(serde_json::to_value(state.lock().unwrap().library_open(args["id"].as_str().unwrap_or(""))?).unwrap()),
+        "study_drill_deal" => {
+            let start: Vec<usize> = serde_json::from_value(args["start"].clone()).unwrap_or_default();
+            let v = state.lock().unwrap().drill_deal(args["which"].as_str() == Some("locked"), &start, args["hero"].as_u64().unwrap_or(0) as usize, args["seed"].as_f64().unwrap_or(0.0) as u64)?;
+            Ok(serde_json::to_value(v).unwrap())
+        }
+        "study_drill_step" => {
+            let hist: Vec<usize> = serde_json::from_value(args["history"].clone()).unwrap_or_default();
+            let v = state.lock().unwrap().drill_step(args["which"].as_str() == Some("locked"), &hist, args["hero"].as_u64().unwrap_or(0) as usize, args["heroHand"].as_str().unwrap_or(""), args["villainHand"].as_str().unwrap_or(""), args["seed"].as_f64().unwrap_or(0.0) as u64)?;
+            Ok(serde_json::to_value(v).unwrap())
+        }
+        "study_drill_price" => {
+            let hist: Vec<usize> = serde_json::from_value(args["history"].clone()).unwrap_or_default();
+            let v = state.lock().unwrap().drill_price(args["which"].as_str() == Some("locked"), &hist, args["hand"].as_str().unwrap_or(""))?;
+            Ok(serde_json::to_value(v).unwrap())
+        }
         "study_review" => {
             let which = args["which"].as_str().unwrap_or("base").to_string();
             let steps: Vec<ReviewStep> = serde_json::from_value(args["steps"].clone()).map_err(|e| e.to_string())?;

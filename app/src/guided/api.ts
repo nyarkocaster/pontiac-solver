@@ -89,6 +89,24 @@ export type ReviewStep = { kind: "action"; who: number; verb: "fold" | "check" |
 export interface ReviewRow { history: number[]; street: string; board: string[]; pot: number; hero: boolean; actions: string[]; amounts: number[]; chosen: number; played_as: string | null; freqs: number[]; evs: number[]; best: number; loss: number }
 export interface Review { rows: ReviewRow[]; total_loss: number; stopped: string | null }
 export const studyReview = (which: "base" | "locked", hero: number, hand: string, steps: ReviewStep[]) => call<Review>("study_review", { which, hero, hand, steps });
+// ---- the trainer: hands dealt through the solve on screen
+export interface DrillDeal { hero_hand: string; villain_hand: string }
+export interface DrillEvent { kind: "action" | "card"; who: number; label: string; amount: number; card: string; index: number }
+/** What each action is worth for one exact hand at one decision, in the solve's chips. */
+export interface DrillPrice { actions: string[]; amounts: number[]; freqs: number[]; evs: number[]; best: number; hand_weight: number }
+export interface DrillStep {
+  history: number[]; events: DrillEvent[]; board: string[]; street: string; pot: number; bets: [number, number]; stack: number;
+  price: DrillPrice | null;
+  /** "fold_hero" | "fold_villain" | "showdown" | "unsolved" when the hand is over */
+  over: string | null; result: string; note: string;
+  /** a library file: the line whose turn has to be solved (studyTurn) before the hand can go on */
+  need_turn: number[] | null;
+}
+/** Deals both players a hand at the decision `start`, as often as the solve has each hand there. `seed`: a whole number under 2^53. */
+export const studyDrillDeal = (which: "base" | "locked", start: number[], hero: number, seed: number) => call<DrillDeal>("study_drill_deal", { which, start, hero, seed });
+/** Plays the solve on from `history` until it is `hero`'s turn or the hand ends. The same seed and line give the same cards and actions. */
+export const studyDrillStep = (which: "base" | "locked", history: number[], hero: number, heroHand: string, villainHand: string, seed: number) => call<DrillStep>("study_drill_step", { which, history, hero, heroHand, villainHand, seed });
+export const studyDrillPrice = (which: "base" | "locked", history: number[], hand: string) => call<DrillPrice>("study_drill_price", { which, history, hand });
 export const studyRangeGrid = (range: string) => call<number[]>("study_range_grid", { range });
 
 // hand-made locks and the saved-solve library
