@@ -1,0 +1,54 @@
+{
+ "players": [
+  "BB",
+  "SB"
+ ],
+ "oop": "BB",
+ "board": "QcJd7d",
+ "pot_bb": 5.0,
+ "effective_stack_bb": 47.5,
+ "ranges": {
+  "SB": "22+,A2s+,A9o+,K8s+,KJo+,Q9s+,QJo,J9s+,T8s+,97s+,87s,76s",
+  "BB": "99-55,ATs-A5s,KJs-KTs,QJs-QTs,JTs,AJo,ATo,KQo,KJo"
+ },
+ "bet_tree": {
+  "flop": {
+   "bet": [
+    "33%"
+   ],
+   "raise": [
+    "2.5x"
+   ]
+  },
+  "turn": {
+   "bet": [
+    "66%"
+   ],
+   "raise": [
+    "2.5x"
+   ]
+  },
+  "river": {
+   "bet": [
+    "66%"
+   ],
+   "raise": [
+    "2.5x"
+   ]
+  }
+ },
+ "target_exploitability_pct": 1.0,
+ "max_iterations": 2000,
+ "max_seconds": 3600,
+ "depth_bb": 50,
+ "neural": {
+  "run": "first25k",
+  "name": "p132",
+  "split": "train",
+  "source": "deep_50",
+  "line": "stand-in: button open, big blind call (study 1)",
+  "nudged": false,
+  "flop_type": "7cJcQd"
+ },
+ "max_memory_mb": 11000
+}

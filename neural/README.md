@@ -54,3 +54,16 @@ All in percent of the pot at the turn start.
   otherwise packing stops and says so (they are to be labelled again, not dropped).
 - Hands with no label (NaN) are left out of the loss and the scoring.
 - The network is given the range as exported, without the label's floor.
+
+## Example-making runs (`runs/`)
+
+| File | What it does |
+|---|---|
+| `runs/make_spots.py` | writes a run's spot files: which flops, depths, lines and ranges, which solves are held out, and the order |
+| `runs/chart_lines.json` | the flop-reaching lines of the finished heads-up charts with their ranges (our own charts) |
+| `runs/run_examples.bat` | the run on a Windows machine: flop solve, 100 records kept, a label for each; then second labels at 0.1% for the held-out solves |
+| `runs/run_examples.sh` | the same sequence on Linux, used to test it |
+| `runs/first25k/` | the first run as generated: 300 spot files, `order.txt`, `held.txt`, `spots.json` |
+| `tools/label_error.py` | the label error from the second labels: the floor under any error measured for the network |
+
+A run folder on the machine holds `run_examples.bat`, `pontiac-np.exe` and `spots\`; everything it writes goes into `turns\`.

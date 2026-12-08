@@ -1,0 +1,54 @@
+{
+ "players": [
+  "BB",
+  "SB"
+ ],
+ "oop": "BB",
+ "board": "KcQd8c",
+ "pot_bb": 11.0,
+ "effective_stack_bb": 9.5,
+ "ranges": {
+  "SB": "A7s:0.04,A6s:0.12,A5s:0.02,A4s:0.04,A3s:0.05,A2s:0.99,KK:0.01,K8s:0.69,K7s:0.55,K6s:0.84,K5s:0.70,K2s:0.03,QQ:0.35,QJs:0.27,QTs:0.27,Q9s:0.58,Q8s:0.89,Q7s:0.63,Q6s:0.01,Q5s:0.05,KJo:0.06,QJo:0.44,JJ:0.31,J9s:0.57,J8s:0.94,J7s:0.35,KTo:0.01,QTo:0.05,T8s:0.79,T7s:0.74,T6s:0.36,99:0.15,98s:0.13,97s:0.94,96s:0.06,88:0.10,87s:0.88,86s:0.83,85s:0.05,A7o:0.36,77:0.10,76s:0.09,75s:0.01,A6o:0.01,66:0.16,65s:0.60,54s:0.21,44:0.19,A2o:0.04",
+  "BB": "AKs:0.06,AQs:0.03,AJs:0.97,ATs:0.28,A9s:0.31,A8s:0.98,A7s:0.75,A6s:0.32,A5s:0.03,KQs:0.03,K7s:0.02,K6s:0.02,AQo:0.65,KQo:0.15,AJo:0.08,KJo:0.18,QJo:0.07,JTs:0.01,ATo:0.02,KTo:0.16,QTo:0.04,JTo:0.05,T9o:0.01,98s:0.48,A8o:0.01,Q8o:0.01,88:0.01,87s:0.18,86s:0.32,A7o:0.15,K7o:0.01,77:0.10,76s:0.44,75s:0.04,A6o:0.10,K6o:0.01,66:0.07,65s:0.21,64s:0.01,54s:0.01,83o:0.02,T2o:0.06,92o:0.02,82o:0.24,72o:0.31,62o:0.06,42o:0.08"
+ },
+ "bet_tree": {
+  "flop": {
+   "bet": [
+    "33%"
+   ],
+   "raise": [
+    "2.5x"
+   ]
+  },
+  "turn": {
+   "bet": [
+    "66%"
+   ],
+   "raise": [
+    "2.5x"
+   ]
+  },
+  "river": {
+   "bet": [
+    "66%"
+   ],
+   "raise": [
+    "2.5x"
+   ]
+  }
+ },
+ "target_exploitability_pct": 1.0,
+ "max_iterations": 2000,
+ "max_seconds": 3600,
+ "depth_bb": 15,
+ "neural": {
+  "run": "first25k",
+  "name": "p030",
+  "split": "train",
+  "source": "noante_15",
+  "line": "SB limp > BB raise 5.5 > SB call",
+  "nudged": false,
+  "flop_type": "8cQdKc"
+ },
+ "max_memory_mb": 11000
+}

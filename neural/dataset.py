@@ -17,7 +17,8 @@ Splits (spec 2 and the strategy chat's note of 8 December):
     held_flop    every example of some whole flop types (suit swaps of a flop are one type)
     held_solve   every example of some whole flop solves
     train        the rest
-An example is given to the first of these that applies, in that order.
+An example is given to the first of these that applies, in that order. A solve whose spot file names
+its split (the `neural` block written by neural/runs/make_spots.py) keeps that split instead.
 """
 import argparse, json, hashlib, sys, time
 from concurrent.futures import ProcessPoolExecutor
@@ -40,7 +41,8 @@ def _folders(paths):
         if (p / "index.json").exists():
             out.append(p)
         else:
-            out += sorted(q.parent for q in p.glob("*/index.json"))
+            # NAME_b is a second-label copy of some of NAME's records (neural/tools/label_error.py), not more examples
+            out += sorted(q.parent for q in p.glob("*/index.json") if not q.parent.name.endswith("_b"))
     return out
 
 
@@ -76,6 +78,7 @@ def pack(out, folders, hold_depth=None, hold_flops=0.1, hold_solves=0.1, allow_m
         spot = index["spot"]
         depth = spot.get("depth_bb") or round(spot["effective_stack_bb"] + spot["pot_bb"] / 2, 1)
         flop = C.parse_board(spot["board"])[:3]
+        tag = spot.get("neural") or {}              # written by neural/runs/make_spots.py
         for r in index["records"]:
             lab = labels.get(r["n"])
             if lab is None or "error" in lab:
@@ -89,7 +92,9 @@ def pack(out, folders, hold_depth=None, hold_flops=0.1, hold_solves=0.1, allow_m
             rows.append({"board": C.parse_board(r["board"]), "pot_bb": r["pot_bb"], "behind_bb": r["behind_bb"], "kind": r["kind"],
                          "step": r.get("step"), "line_reach": r["line_reach"], "solve": f.name, "flop_type": C.flop_type(flop),
                          "texture": C.flop_texture(flop), "depth": depth, "met": bool(lab.get("met", True)),
-                         "label_seconds": lab.get("seconds"), "label_gain_pct": lab.get("gain_pct"), "floor": lab.get("floor")})
+                         "label_seconds": lab.get("seconds"), "label_gain_pct": lab.get("gain_pct"), "floor": lab.get("floor"),
+                         "accuracy_pct": lab.get("accuracy_pct"), "split": tag.get("split"), "source": tag.get("source"), "line": tag.get("line"),
+                         "nudged": tag.get("nudged"), "from_n": r.get("from_n"), "n": r["n"]})
             W.append(np.array(data[r["n"], 0:2], dtype=np.float32)); V.append(v)
     if not rows:
         raise SystemExit("no labelled records found")
@@ -102,6 +107,8 @@ def pack(out, folders, hold_depth=None, hold_flops=0.1, hold_solves=0.1, allow_m
     keep = [i for i, r in enumerate(rows) if r["met"] or over]
     rows = [rows[i] for i in keep]; W = np.stack([W[i] for i in keep]); V = np.stack([V[i] for i in keep])
     for r in rows:
+        if r.get("split"):
+            continue                                # the run's spot file said which split this solve belongs to
         if hold_depth is not None and abs(r["depth"] - hold_depth) < 1e-6:
             r["split"] = "held_depth"
         elif _share(r["flop_type"], seed + "flop") < hold_flops:
