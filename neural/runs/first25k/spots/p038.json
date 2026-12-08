@@ -4,7 +4,7 @@
   "SB"
  ],
  "oop": "BB",
- "board": "Jc6d4h",
+ "board": "QcJc3d",
  "pot_bb": 2.25,
  "effective_stack_bb": 14.0,
  "ranges": {
@@ -48,7 +48,7 @@
   "source": "ante_15",
   "line": "SB limp > BB check",
   "nudged": false,
-  "flop_type": "4c6dJh"
+  "flop_type": "3cJdQd"
  },
  "max_memory_mb": 11000
 }

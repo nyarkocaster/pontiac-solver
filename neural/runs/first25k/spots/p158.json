@@ -4,12 +4,12 @@
   "SB"
  ],
  "oop": "BB",
- "board": "KcTd6h",
- "pot_bb": 5.0,
- "effective_stack_bb": 97.5,
+ "board": "Jc6c2c",
+ "pot_bb": 2.0,
+ "effective_stack_bb": 9.0,
  "ranges": {
-  "SB": "AA,KK:0.96,QQ:0.67,JJ,TT:0.49,99,88,77:0.89,66,55,44:0.73,33:0.99,22:0.74,AKs:0.84,AQs,AJs,ATs,A9s,A8s:0.73,A7s:0.66,A6s,A5s:0.70,A4s:0.96,A3s,A2s:0.73,AKo,AQo:0.77,AJo:0.93,ATo:0.83,A9o,KQs,KJs,KTs,K9s:0.60,K8s,KQo,KJo:0.77,QJs:0.80,QTs,Q9s,QJo,JTs:0.57,J9s:0.64,T9s:0.73,T8s,98s,97s,87s:0.76,76s:0.82",
-  "BB": "99,88,77:0.98,66,55:0.83,ATs,A9s,A8s:0.66,A7s:0.67,A6s,A5s:0.62,KJs:0.96,KTs,QJs:0.87,QTs,JTs:0.75,AJo,ATo,KQo:0.42,KJo:0.57"
+  "SB": "AA,AKs:0.49,AQs,AJs:0.65,ATs:0.99,A9s,A8s:0.77,A7s,A6s,A5s,A4s:0.54,AKo:0.57,KK:0.74,KQs:0.65,KJs:0.73,KTs,K9s:0.58,K8s:0.76,K7s:0.85,K6s,K5s:0.89,AQo,KQo:0.71,QQ,QJs:0.67,QTs,Q9s,Q8s:0.91,Q7s:0.94,Q6s:0.09,Q4s:0.01,Q3s:0.69,Q2s,KJo,QJo:0.01,JJ:0.90,JTs,J9s,J8s,J7s:0.85,J6s:0.73,J5s:0.46,J4s,J3s:0.89,J2s:0.60,KTo:0.37,QTo:0.24,JTo:0.06,TT:0.82,T9s:0.78,T8s,T6s:0.93,T5s,T4s:0.80,T3s:0.50,T2s,Q9o:0.66,J9o:0.70,99,98s:0.57,97s:0.67,96s:0.35,95s,94s:0.81,93s:0.78,92s,Q8o,J8o:0.90,T8o,98o:0.76,88:0.92,87s:0.03,84s:0.55,83s,82s,Q7o:0.84,J7o,T7o:0.96,97o,87o:0.88,77:0.58,74s,73s:0.57,72s:0.87,Q6o:0.93,J6o,T6o,96o,86o,76o,66:0.74,63s,62s,K5o:0.13,Q5o,J5o:0.95,T5o,95o,85o:0.87,75o,65o,55:0.86,53s,52s:0.75,K4o:0.03,Q4o:0.72,J4o:0.74,T4o,94o:0.69,84o:0.60,74o:0.94,64o:0.72,54o,43s,42s,K3o,Q3o:0.71,J3o:0.75,T3o:0.94,93o:0.05,53o:0.28,32s,K2o:0.63,Q2o:0.84,J2o:0.81,T2o:0.43,92o:0.03",
+  "BB": "K8s:0.04,K7s,K6s:0.69,K5s,K4s:0.72,K3s:0.42,K2s:0.97,QJs:0.59,QTs:0.15,Q9s,Q8s:0.90,Q7s,Q6s:0.66,Q5s:0.72,Q4s,Q3s:0.96,Q2s:0.74,QJo:0.92,JTs:0.10,J9s:0.81,J8s,J7s,J6s,J5s:0.99,J4s:0.45,J3s,J2s,QTo:0.29,JTo:0.55,T9s,T8s:0.71,T7s,T6s,T5s,T4s,T3s:0.96,T2s,Q9o,J9o:0.98,T9o:0.12,98s:0.50,97s:0.63,96s:0.84,95s:0.58,94s,93s:0.48,92s,Q8o:0.49,J8o,T8o,98o:0.63,87s:0.73,86s:0.21,85s,84s:0.82,83s,82s:0.97,Q7o:0.77,J7o,T7o,97o,87o:0.88,75s:0.34,74s:0.78,73s:0.89,72s:0.97,K6o:0.15,Q6o,J6o,T6o:0.82,96o:0.80,86o:0.89,65s:0.11,64s:0.71,63s:0.83,62s:0.63,K5o,Q5o:0.64,J5o:0.35,T5o:0.77,95o:0.86,85o,75o:0.71,65o:0.63,54s:0.28,53s:0.72,52s:0.06,K4o:0.09,Q4o:0.50,J4o:0.39,T4o,94o:0.72,84o:0.93,74o:0.66,64o:0.55,54o:0.47,43s,42s,J3o:0.82,T3o:0.96,93o:0.47,83o:0.35,73o:0.48,63o:0.76,53o:0.84,43o:0.58,32s:0.63,Q2o:0.02,J2o:0.58,T2o:0.33,92o:0.41,82o:0.48,72o,62o,52o,42o,32o"
  },
  "bet_tree": {
   "flop": {
@@ -40,15 +40,15 @@
  "target_exploitability_pct": 1.0,
  "max_iterations": 2000,
  "max_seconds": 3600,
- "depth_bb": 100,
+ "depth_bb": 10,
  "neural": {
   "run": "first25k",
   "name": "p158",
   "split": "train",
-  "source": "deep_100",
-  "line": "stand-in: button open, big blind call (study 1)",
+  "source": "noante_10",
+  "line": "SB limp > BB check",
   "nudged": true,
-  "flop_type": "6cTdKh"
+  "flop_type": "2c6cJc"
  },
  "max_memory_mb": 11000
 }

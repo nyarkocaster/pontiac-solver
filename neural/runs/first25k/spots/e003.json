@@ -1,0 +1,54 @@
+{
+ "players": [
+  "BB",
+  "SB"
+ ],
+ "oop": "BB",
+ "board": "8c2d2c",
+ "pot_bb": 5.0,
+ "effective_stack_bb": 72.5,
+ "ranges": {
+  "SB": "AA:0.79,KK:0.91,QQ:0.69,JJ,TT,99,88,77,66:0.73,55,44:0.79,33:0.81,22:0.94,AKs:0.64,AQs:0.73,AJs,ATs,A9s,A8s:0.91,A7s:0.73,A6s,A5s:0.82,A4s:0.72,A3s,A2s,AKo:0.83,AQo,AJo:0.60,ATo:0.81,A9o,KQs,KJs:0.68,KTs:0.94,K9s,K8s:0.94,KQo,KJo,QJs:0.85,QTs,Q9s,QJo:0.66,JTs:0.85,J9s:0.91,T9s,T8s,98s:0.50,97s:0.45,87s:0.99,76s:0.85",
+  "BB": "99,88:0.55,77,66,55,ATs,A9s:0.44,A8s:0.73,A7s:0.43,A6s,A5s,KJs,KTs,QJs:0.87,QTs:0.71,JTs,AJo,ATo:0.81,KQo:0.73,KJo:0.94"
+ },
+ "bet_tree": {
+  "flop": {
+   "bet": [
+    "33%"
+   ],
+   "raise": [
+    "2.5x"
+   ]
+  },
+  "turn": {
+   "bet": [
+    "66%"
+   ],
+   "raise": [
+    "2.5x"
+   ]
+  },
+  "river": {
+   "bet": [
+    "66%"
+   ],
+   "raise": [
+    "2.5x"
+   ]
+  }
+ },
+ "target_exploitability_pct": 1.0,
+ "max_iterations": 2000,
+ "max_seconds": 3600,
+ "depth_bb": 75,
+ "neural": {
+  "run": "first25k",
+  "name": "e003",
+  "split": "held_depth",
+  "source": "deep_75",
+  "line": "stand-in: button open, big blind call (study 1)",
+  "nudged": true,
+  "flop_type": "2c2d8c"
+ },
+ "max_memory_mb": 11000
+}

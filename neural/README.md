@@ -63,7 +63,8 @@ All in percent of the pot at the turn start.
 | `runs/chart_lines.json` | the flop-reaching lines of the finished heads-up charts with their ranges (our own charts) |
 | `runs/run_examples.bat` | the run on a Windows machine: flop solve, 100 records kept, a label for each; then second labels at 0.1% for the held-out solves |
 | `runs/run_examples.sh` | the same sequence on Linux, used to test it |
-| `runs/first25k/` | the first run as generated: 300 spot files, `order.txt`, `held.txt`, `spots.json` |
+| `runs/first25k/` | the first run as generated: 350 spot files (250 pool, 100 held out for good), `order.txt`, `held.txt`, `spots.json` |
+| `tools/run_report.py` | what a run has cost so far by kind of spot, and an estimate for the rest; needs only Python |
 | `tools/label_error.py` | the label error from the second labels: the floor under any error measured for the network |
 
 A run folder on the machine holds `run_examples.bat`, `pontiac-np.exe` and `spots\`; everything it writes goes into `turns\`.

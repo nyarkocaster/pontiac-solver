@@ -4,12 +4,12 @@
   "SB"
  ],
  "oop": "BB",
- "board": "8c3d2h",
+ "board": "9c6d4h",
  "pot_bb": 5.0,
  "effective_stack_bb": 97.5,
  "ranges": {
-  "SB": "AA:0.71,KK:0.87,QQ:0.51,JJ,TT:0.94,99:0.95,88,77,66:0.99,55:0.87,44,33:0.45,22:0.76,AKs,AQs,AJs,ATs:0.69,A9s,A8s,A7s,A6s,A5s:0.79,A4s,A3s:0.75,A2s,AKo,AQo,AJo:0.60,ATo,A9o,KQs,KJs:0.72,KTs,K9s:0.81,K8s,KQo:0.86,KJo,QJs:0.83,QTs:0.53,Q9s,QJo:0.83,JTs:0.52,J9s,T9s,T8s,98s,97s,87s,76s",
-  "BB": "99,88:0.86,77,66,55,ATs:0.64,A9s,A8s,A7s,A6s:0.89,A5s:0.66,KJs,KTs:0.31,QJs:0.81,QTs,JTs,AJo:0.83,ATo,KQo,KJo"
+  "SB": "AA:0.56,KK,QQ:0.71,JJ,TT:0.84,99,88,77:0.43,66,55,44,33,22:0.82,AKs,AQs:0.92,AJs:0.73,ATs,A9s:0.75,A8s:0.79,A7s:0.79,A6s,A5s:0.57,A4s:0.68,A3s:0.61,A2s:0.96,AKo:0.85,AQo:0.95,AJo,ATo:0.99,A9o,KQs,KJs:0.62,KTs,K9s,K8s,KQo,KJo,QJs:0.58,QTs,Q9s:0.74,QJo,JTs:0.76,J9s:0.82,T9s:0.62,T8s:0.53,98s:0.83,97s,87s:0.73,76s",
+  "BB": "99:0.75,88,77,66,55:0.74,ATs,A9s:0.87,A8s,A7s,A6s,A5s,KJs,KTs,QJs:0.39,QTs,JTs:0.95,AJo,ATo,KQo:0.98,KJo:0.71"
  },
  "bet_tree": {
   "flop": {
@@ -48,7 +48,7 @@
   "source": "deep_100",
   "line": "stand-in: button open, big blind call (study 1)",
   "nudged": true,
-  "flop_type": "2c3d8h"
+  "flop_type": "4c6d9h"
  },
  "max_memory_mb": 11000
 }

@@ -4,12 +4,12 @@
   "SB"
  ],
  "oop": "BB",
- "board": "JcTd6d",
+ "board": "KcQc6d",
  "pot_bb": 5.0,
- "effective_stack_bb": 97.5,
+ "effective_stack_bb": 47.5,
  "ranges": {
-  "SB": "AA,KK:0.82,QQ:0.58,JJ:0.77,TT:0.94,99:0.91,88:0.73,77,66:0.72,55,44:0.59,33,22:0.69,AKs:0.99,AQs:0.88,AJs:0.93,ATs,A9s:0.43,A8s:0.67,A7s:0.65,A6s,A5s,A4s:0.93,A3s:0.74,A2s:0.76,AKo:0.95,AQo,AJo,ATo,A9o:0.51,KQs,KJs:0.96,KTs,K9s:0.88,K8s,KQo,KJo:0.84,QJs,QTs,Q9s,QJo:0.59,JTs,J9s:0.84,T9s:0.78,T8s:0.98,98s:0.74,97s:0.81,87s,76s:0.84",
-  "BB": "99:0.84,88,77:0.98,66:0.70,55:0.95,ATs,A9s:0.73,A8s:0.73,A7s,A6s:0.74,A5s:0.93,KJs:0.66,KTs:0.68,QJs,QTs,JTs,AJo,ATo:0.70,KQo,KJo"
+  "SB": "22+,A2s+,A9o+,K8s+,KJo+,Q9s+,QJo,J9s+,T8s+,97s+,87s,76s",
+  "BB": "99-55,ATs-A5s,KJs-KTs,QJs-QTs,JTs,AJo,ATo,KQo,KJo"
  },
  "bet_tree": {
   "flop": {
@@ -40,15 +40,15 @@
  "target_exploitability_pct": 1.0,
  "max_iterations": 2000,
  "max_seconds": 3600,
- "depth_bb": 100,
+ "depth_bb": 50,
  "neural": {
   "run": "first25k",
   "name": "f006",
   "split": "held_flop",
-  "source": "deep_100",
+  "source": "deep_50",
   "line": "stand-in: button open, big blind call (study 1)",
-  "nudged": true,
-  "flop_type": "6cTcJd"
+  "nudged": false,
+  "flop_type": "6cQdKd"
  },
  "max_memory_mb": 11000
 }

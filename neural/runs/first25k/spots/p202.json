@@ -4,7 +4,7 @@
   "SB"
  ],
  "oop": "BB",
- "board": "8c3d2d",
+ "board": "Kc4d3d",
  "pot_bb": 4.0,
  "effective_stack_bb": 18.0,
  "ranges": {
@@ -48,7 +48,7 @@
   "source": "noante_20",
   "line": "SB raise 2 > BB call",
   "nudged": false,
-  "flop_type": "2c3c8d"
+  "flop_type": "3c4cKd"
  },
  "max_memory_mb": 11000
 }

@@ -4,12 +4,12 @@
   "SB"
  ],
  "oop": "BB",
- "board": "7c4h4d",
- "pot_bb": 14.25,
- "effective_stack_bb": 23.0,
+ "board": "Ac7d2h",
+ "pot_bb": 5.0,
+ "effective_stack_bb": 47.5,
  "ranges": {
-  "SB": "AA:0.09,AKs:0.14,AQs:0.23,AJs:0.07,ATs:0.08,A9s:0.01,AKo:0.07,KK:0.02,KQs:0.02,AQo:0.14,KQo:0.03,QQ:0.19,AJo:0.04,QJo:0.02,JJ:0.20,ATo:0.01,KTo:0.01,QTo:0.01,JTo:0.03,TT:0.13,T2s:0.03,A9o:0.01,K9o:0.03,Q9o:0.01,J9o:0.01,T9o:0.02,99:0.05,94s:0.02,93s:0.04,92s:0.04,K8o:0.01,Q8o:0.05,J8o:0.02,T8o:0.01,98o:0.02,88:0.07,83s:0.02,82s:0.01,A7o:0.01,K7o:0.01,Q7o:0.01,J7o:0.01,T7o:0.03,97o:0.02,77:0.03,72s:0.01,A6o:0.02,K6o:0.02,Q6o:0.04,J6o:0.02,T6o:0.01,96o:0.02,86o:0.02,76o:0.01,K5o:0.02,Q5o:0.02,J5o:0.06,K4o:0.05,Q4o:0.02,J4o:0.02,54o:0.01,A3o:0.01,K3o:0.03,Q3o:0.01,A2o:0.01,K2o:0.06,Q2o:0.01",
-  "BB": "AQs:0.10,AJs:0.20,ATs:0.65,A9s:0.86,A8s:0.73,A7s:0.97,A6s:0.94,A5s:0.71,A4s:0.14,A3s:0.07,A2s:0.39,KK:0.19,KQs:0.44,KJs:0.83,KTs:0.15,K9s:0.48,K8s:0.69,K7s:0.07,K6s:0.15,K5s:0.01,K2s:0.01,KQo:0.09,QQ:0.02,QJs:0.33,QTs:0.88,Q9s:0.71,Q8s:0.22,Q7s:0.39,Q6s:0.10,Q5s:0.08,Q3s:0.04,Q2s:0.01,KJo:0.94,QJo:0.65,JJ:0.31,JTs:0.02,J9s:0.80,J8s:0.37,J7s:0.26,J6s:0.02,J5s:0.04,J4s:0.03,J3s:0.08,J2s:0.04,KTo:0.49,QTo:0.43,JTo:0.29,TT:0.39,T9s:0.40,T8s:0.29,T7s:0.11,T6s:0.30,T5s:0.01,T4s:0.01,T3s:0.01,K9o:0.26,Q9o:0.16,J9o:0.36,T9o:0.02,99:0.54,98s:0.23,97s:0.18,96s:0.15,95s:0.03,A8o:0.02,K8o:0.04,Q8o:0.01,T8o:0.01,98o:0.01,88:0.41,87s:0.12,86s:0.35,85s:0.20,A7o:0.47,K7o:0.01,Q7o:0.01,87o:0.01,77:0.58,75s:0.03,74s:0.02,A6o:0.05,66:0.11,65s:0.15,64s:0.43,63s:0.03,A5o:0.02,54s:0.45,53s:0.32,52s:0.03,43s:0.44,42s:0.02,32s:0.02,A2o:0.01"
+  "SB": "22+,A2s+,A9o+,K8s+,KJo+,Q9s+,QJo,J9s+,T8s+,97s+,87s,76s",
+  "BB": "99-55,ATs-A5s,KJs-KTs,QJs-QTs,JTs,AJo,ATo,KQo,KJo"
  },
  "bet_tree": {
   "flop": {
@@ -40,15 +40,15 @@
  "target_exploitability_pct": 1.0,
  "max_iterations": 2000,
  "max_seconds": 3600,
- "depth_bb": 30,
+ "depth_bb": 50,
  "neural": {
   "run": "first25k",
   "name": "f008",
   "split": "held_flop",
-  "source": "ante_30",
-  "line": "SB limp > BB raise 3 > SB raise 7 > BB call",
+  "source": "deep_50",
+  "line": "stand-in: button open, big blind call (study 1)",
   "nudged": false,
-  "flop_type": "4c4d7h"
+  "flop_type": "2c7dAh"
  },
  "max_memory_mb": 11000
 }
