@@ -67,6 +67,19 @@ fn handle(mut req: tiny_http::Request, slots: Arc<Slots>, prog: Arc<StudyProgres
             let steps: Vec<multiway::study::Review3Step> = serde_json::from_value(args["steps"].clone()).map_err(|e| e.to_string())?;
             Ok(serde_json::to_value(mslots.review(slot, args["which"].as_str() == Some("locked"), args["hero"].as_u64().unwrap_or(0) as usize, args["hand"].as_str().unwrap_or(""), &steps)?).unwrap())
         }
+        "mw_drill_deal" => {
+            let start: Vec<usize> = serde_json::from_value(args["start"].clone()).unwrap_or_default();
+            Ok(serde_json::to_value(mslots.drill_deal(slot, args["which"].as_str() == Some("locked"), &start, args["hero"].as_u64().unwrap_or(0) as usize, args["seed"].as_f64().unwrap_or(0.0) as u64, args["hand"].as_str().unwrap_or(""))?).unwrap())
+        }
+        "mw_drill_step" => {
+            let hist: Vec<usize> = serde_json::from_value(args["history"].clone()).unwrap_or_default();
+            let hands: [String; 3] = serde_json::from_value(args["hands"].clone()).map_err(|e| e.to_string())?;
+            Ok(serde_json::to_value(mslots.drill_step(slot, args["which"].as_str() == Some("locked"), &hist, args["hero"].as_u64().unwrap_or(0) as usize, &hands, args["seed"].as_f64().unwrap_or(0.0) as u64)?).unwrap())
+        }
+        "mw_drill_price" => {
+            let hist: Vec<usize> = serde_json::from_value(args["history"].clone()).unwrap_or_default();
+            Ok(serde_json::to_value(mslots.drill_price(slot, args["which"].as_str() == Some("locked"), &hist, args["hand"].as_str().unwrap_or(""))?).unwrap())
+        }
         "mw_rare" => Ok(serde_json::to_value(mslots.rare(slot, args["threshold"].as_f64().unwrap_or(0.03))?).unwrap()),
         "mw_park" => { mslots.park(slot.unwrap_or(0), &slot_dir(slot.unwrap_or(0)).join("three.bin"))?; Ok(Value::Null) }
         "mw_drop" => { mslots.drop_slot(slot.unwrap_or(0)); Ok(Value::Null) }

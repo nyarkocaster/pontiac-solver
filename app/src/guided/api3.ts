@@ -74,6 +74,12 @@ export const mwNode = (which: "base" | "locked", history: number[], ev = true, h
 export type Review3Step = { kind: "action"; who: number; verb: "fold" | "check" | "call" | "bet" | "raise"; to: number } | { kind: "card"; card: string };
 export interface Review3Row { history: number[]; street: string; board: string[]; pot: number; player: number; hero: boolean; actions: string[]; chosen: number; played_as: string | null; freqs: number[]; evs: number[]; best: number; loss: number }
 export interface Review3 { rows: Review3Row[]; total_loss: number; stopped: string | null; /** it stopped at a turn card the flop solve did not deal; solving that card exactly lets it go on */ needs_turn: { history: number[]; card: number; card_text: string } | null; /** rows from this index on come from an exact turn solve */ exact_from: number | null }
+// ---- the trainer, three players
+export interface Deal3 { hands: string[] }
+export interface Step3 { history: number[]; events: { kind: string; who: number; label: string; amount: number; card: string; index: number }[]; board: string[]; street: string; pot: number; bets: number[]; stacks: number[]; folded: boolean[]; street_base: number; price: import("./api").DrillPrice | null; over: string | null; winners: number[]; note: string }
+export const mwDrillDeal = (which: "base" | "locked", start: number[], hero: number, seed: number, hand = "") => call<Deal3>("mw_drill_deal", { which, start, hero, seed, hand });
+export const mwDrillStep = (which: "base" | "locked", history: number[], hero: number, hands: string[], seed: number) => call<Step3>("mw_drill_step", { which, history, hero, hands, seed });
+export const mwDrillPrice = (which: "base" | "locked", history: number[], hand: string) => call<import("./api").DrillPrice>("mw_drill_price", { which, history, hand });
 export const mwReview = (which: "base" | "locked", hero: number, hand: string, steps: Review3Step[]) => call<Review3>("mw_review", { which, hero, hand, steps });
 /** A bet or raise the solve hardly uses; `edit` goes into Spec3.removed_lines to solve without it. */
 export interface RareLine3 { edit: string; label: string; player: number; street: string; used: number; reached: number }

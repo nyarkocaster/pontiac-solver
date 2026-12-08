@@ -5,8 +5,7 @@
       <b>Practice</b>
       <label class="flex items-center gap-1">Play as
         <select v-model.number="hero" class="p-input" aria-label="Which player to play" :disabled="midHand">
-          <option :value="0">{{ names[0] }}</option>
-          <option :value="1">{{ names[1] }}</option>
+          <option v-for="(n, i) in names" :key="i" :value="i">{{ n }}</option>
         </select>
       </label>
       <label v-if="lockedName" class="flex items-center gap-1">Against
@@ -50,13 +49,15 @@
       <div class="min-h-0 overflow-y-auto rounded-xl border border-rule bg-surface p-3 flex flex-col gap-3">
         <div v-if="error" class="rounded-lg border border-danger px-3 py-2 text-sm" role="alert">{{ error }} <button class="underline font-bold" @click="deal">Deal another hand</button></div>
         <template v-if="cur">
-          <!-- the other player -->
-          <div class="flex items-center justify-center gap-3">
-            <div class="flex gap-1">
-              <PlayingCard size="md" :card="shownVillain.slice(0, 2)" />
-              <PlayingCard size="md" :card="shownVillain.slice(2)" />
+          <!-- the other players -->
+          <div class="flex items-center justify-center gap-6 flex-wrap">
+            <div v-for="p in others" :key="p" class="flex items-center gap-2" :class="cur.folded[p] ? 'opacity-50' : ''">
+              <div class="flex gap-1">
+                <PlayingCard size="md" :card="shownCards(p).slice(0, 2)" />
+                <PlayingCard size="md" :card="shownCards(p).slice(2)" />
+              </div>
+              <div class="seat"><b>{{ names[p] }}</b><span v-if="cur.folded[p]" class="text-muted">folded</span><span v-else class="tabular-nums">{{ fmt(Math.max(0, cur.stacks[p] - cur.bets[p])) }} behind</span><span v-if="streetIn(p) > 0" class="tabular-nums text-muted">{{ fmt(streetIn(p)) }} in this street</span></div>
             </div>
-            <div class="seat"><b>{{ names[1 - hero] }}</b><span class="tabular-nums">{{ fmt(Math.max(0, cur.stack - cur.bets[1 - hero])) }} behind</span><span v-if="streetIn(1 - hero) > 0" class="tabular-nums text-muted">{{ fmt(streetIn(1 - hero)) }} in this street</span></div>
           </div>
           <!-- the middle -->
           <div class="felt">
@@ -70,10 +71,10 @@
           </div>
           <!-- you -->
           <div class="flex items-center justify-center gap-3">
-            <div class="seat" :class="deciding ? 'ring-2 ring-felt border-felt' : ''"><b>{{ names[hero] }}<span v-if="!names[hero].startsWith('You')" class="font-normal text-muted"> you</span></b><span class="tabular-nums">{{ fmt(Math.max(0, cur.stack - cur.bets[hero])) }} behind</span><span v-if="streetIn(hero) > 0" class="tabular-nums text-muted">{{ fmt(streetIn(hero)) }} in this street</span></div>
+            <div class="seat" :class="deciding ? 'ring-2 ring-felt border-felt' : ''"><b>{{ names[hero] }}<span v-if="!names[hero].startsWith('You')" class="font-normal text-muted"> you</span></b><span class="tabular-nums">{{ fmt(Math.max(0, cur.stacks[hero] - cur.bets[hero])) }} behind</span><span v-if="streetIn(hero) > 0" class="tabular-nums text-muted">{{ fmt(streetIn(hero)) }} in this street</span></div>
             <div class="flex gap-1">
-              <PlayingCard size="lg" :card="deal0?.hero_hand.slice(0, 2) ?? ''" />
-              <PlayingCard size="lg" :card="deal0?.hero_hand.slice(2) ?? ''" />
+              <PlayingCard size="lg" :card="hands?.[hero]?.slice(0, 2) ?? ''" />
+              <PlayingCard size="lg" :card="hands?.[hero]?.slice(2) ?? ''" />
             </div>
           </div>
 
@@ -116,7 +117,7 @@
             <p v-if="shown.price.hand_weight <= 0" class="mt-1 text-xs text-muted">The solve would not be here with this hand: it plays it another way earlier. The numbers are still what each play is worth from here.</p>
             <div class="mt-2 flex flex-wrap gap-2">
               <button v-if="paused" class="p-btn p-go" data-continue @click="resume">{{ over ? "Next hand" : "Carry on" }} <span class="key">Enter</span></button>
-              <button class="p-btn" @click="$emit('show', shown.history)">Open this decision in the result</button>
+              <button v-if="canShow" class="p-btn" @click="$emit('show', shown.history)">Open this decision in the result</button>
             </div>
           </div>
 
@@ -126,7 +127,7 @@
             <span v-if="cur.note" class="block text-muted">{{ cur.note }}</span>
             <span class="block">This hand: {{ handLoss > 0 ? `gave up ${cost(handLoss)}` : "nothing given up" }} over {{ handRows.length }} decision{{ handRows.length === 1 ? "" : "s" }}.</span>
             <ul v-if="stopOn === 'end' && handRows.length" class="mt-1 space-y-0.5">
-              <li v-for="(r, i) in handRows" :key="i"><span class="badge" :class="`b-${r.g.grade}`">{{ GRADE_WORD[r.g.grade] }}</span> {{ r.street }}: {{ r.names[r.chosen] }}. {{ r.g.why }} <button class="underline" @click="$emit('show', r.history)">Open</button></li>
+              <li v-for="(r, i) in handRows" :key="i"><span class="badge" :class="`b-${r.g.grade}`">{{ GRADE_WORD[r.g.grade] }}</span> {{ r.street }}: {{ r.names[r.chosen] }}. {{ r.g.why }} <button v-if="canShow" class="underline" @click="$emit('show', r.history)">Open</button></li>
             </ul>
             <div v-if="!paused || !shown" class="mt-2"><button class="p-btn p-go" data-next @click="deal">Next hand <span class="key">Enter</span></button></div>
           </div>
@@ -163,11 +164,11 @@
             <li v-for="(w, i) in worst" :key="i" class="leading-snug">
               <span class="badge" :class="`b-${w.g.grade}`">{{ GRADE_WORD[w.g.grade] }}</span>
               {{ w.hand }} on {{ w.board }}: {{ w.names[w.chosen] }}, {{ cost(w.g.loss) }}
-              <button class="underline" @click="$emit('show', w.history)">Open</button>
+              <button v-if="canShow" class="underline" @click="$emit('show', w.history)">Open</button>
             </li>
           </ul>
         </template>
-        <p class="mt-3 text-xs text-muted">Keys: 1 to 9 pick a play, Enter carries on, Esc goes back to the result. The other player plays exactly as the {{ foe === "locked" ? "solve with the locks" : "solve" }} does with the hand it holds.</p>
+        <p class="mt-3 text-xs text-muted">Keys: 1 to 9 pick a play, Enter carries on, Esc goes back to the result. {{ names.length > 2 ? "The other players play" : "The other player plays" }} exactly as the {{ foe === "locked" ? "solve with the locks" : "solve" }} does with the {{ names.length > 2 ? "hands they hold" : "hand it holds" }}.</p>
         <button v-if="tally.decisions" class="mt-2 underline text-xs" @click="reset">Start the count again</button>
       </aside>
     </div>
@@ -178,12 +179,17 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import PlayingCard from "./PlayingCard.vue";
 import type * as Api from "../../guided/api";
+import type { PEngine, PStep } from "../../guided/practice";
 import { actionColors } from "../../guided/coach";
 import { addTo, grade, newTally, GRADES, GRADE_WORD, MIXED, type Graded } from "../../guided/practice";
 
 const props = defineProps<{
-  /** the result tab's own functions */
-  api: typeof Api;
+  /** how hands are dealt and priced: two players or three */
+  engine: PEngine;
+  /** whether a decision can be opened in the result from here */
+  canShow?: boolean;
+  /** how a cost is written, when not in big blinds */
+  costFmt?: (chips: number) => string;
   which: "base" | "locked";
   /** what the locked solve on this result is called ("" when there is none) */
   lockedName: string;
@@ -192,15 +198,16 @@ const props = defineProps<{
   start: number[];
   /** whether that line ends at a decision a hand can start from */
   canStartHere: boolean;
-  names: [string, string];
+  names: string[];
   heroDefault: number;
   fmt: (chips: number) => string;
   chipsPerBb: number;
   startPot: number;
   accuracyPct: number;
-  threads: number;
   narrow?: boolean;
   active?: boolean;
+  /** names the spot, so the count is still there the next time Practice is opened on it */
+  sessionKey?: string;
   /** a hand to start with as "My hand" (the hand tracked or reviewed on the result) */
   hand?: string;
 }>();
@@ -233,13 +240,15 @@ const accNow = computed(() => (foe.value === "locked" ? props.lockedAccuracyPct 
 const noise = computed(() => Math.max((accNow.value / 100) * props.startPot, props.chipsPerBb / 100));
 const baseNoise = computed(() => Math.max((props.accuracyPct / 100) * props.startPot, props.chipsPerBb / 100));
 const cost = (chips: number) => {
+  if (props.costFmt) return props.costFmt(chips);
   const bb = chips / props.chipsPerBb;
   return `${bb < 0.995 ? bb.toFixed(2) : bb.toFixed(1)} bb`;
 };
 
 interface Row { base?: { g: Graded; text: string }; baseNote?: string; names: string[]; g: Graded; price: Api.DrillPrice; chosen: number; history: number[]; street: string; hand: string; board: string; timedOut: boolean }
-const deal0 = ref<Api.DrillDeal | null>(null);
-const cur = ref<Api.DrillStep | null>(null);
+const hands = ref<string[] | null>(null);
+const cur = ref<PStep | null>(null);
+const others = computed(() => props.names.map((_n, i) => i).filter((i) => i !== hero.value));
 const seed = ref(0);
 const busy = ref(false);
 const waiting = ref("");
@@ -251,28 +260,34 @@ const handRows = ref<Row[]>([]);
 const all = ref<Row[]>([]);
 const tally = ref(newTally());
 /** chips each player had in when the street on screen began */
-const streetBase = ref<[number, number]>([0, 0]);
+const streetBase = ref<number[]>([0, 0, 0]);
 
 const over = computed(() => !!cur.value?.over);
 const deciding = computed(() => !!cur.value?.price && !over.value && !paused.value && !busy.value);
 const midHand = computed(() => !!cur.value && !over.value && handRows.value.length > 0);
 const colors = computed(() => actionColors(cur.value?.price?.actions ?? []));
 const shownColors = computed(() => actionColors(shown.value?.price.actions ?? []));
-const shownVillain = computed(() => (over.value && cur.value?.over !== "unsolved" ? deal0.value?.villain_hand ?? "" : ""));
+const shownCards = (p: number) => (over.value && cur.value?.over !== "unsolved" ? hands.value?.[p] ?? "" : "");
 const handLoss = computed(() => handRows.value.reduce((s, r) => s + (r.g.grade === "best" || r.g.grade === "good" ? 0 : r.g.loss), 0));
 const worst = computed(() => all.value.filter((r) => r.g.grade !== "best" && r.g.grade !== "good").sort((a, b) => b.g.loss - a.g.loss).slice(0, 6));
-const streetIn = (p: number) => Math.max(0, (cur.value?.bets[p] ?? 0) - streetBase.value[p]);
+const streetIn = (p: number) => Math.max(0, (cur.value?.bets[p] ?? 0) - (cur.value?.street_base ?? streetBase.value[p] ?? 0));
 const endText = computed(() => {
   const c = cur.value; if (!c?.over) return "";
-  if (c.over === "fold_hero") return `You fold. ${props.names[1 - hero.value]} takes the pot.`;
-  if (c.over === "fold_villain") return `${props.names[1 - hero.value]} folds. You take the pot of ${props.fmt(c.pot)}.`;
-  if (c.over === "showdown") return c.result === "win" ? `Showdown: you win the pot of ${props.fmt(c.pot)}.` : c.result === "lose" ? `Showdown: ${props.names[1 - hero.value]} wins the pot of ${props.fmt(c.pot)}.` : "Showdown: the pot is split.";
+  const two = props.names.length === 2;
+  if (c.over === "fold_hero") return two ? `You fold. ${props.names[1 - hero.value]} takes the pot.` : "You fold.";
+  if (c.over === "fold_others") return two ? `${props.names[1 - hero.value]} folds. You take the pot of ${props.fmt(c.pot)}.` : `Everyone else folds. You take the pot of ${props.fmt(c.pot)}.`;
+  if (c.over === "showdown") {
+    const me = c.winners.includes(hero.value);
+    if (me && c.winners.length === 1) return two ? `Showdown: you win the pot of ${props.fmt(c.pot)}.` : "Showdown: you have the best hand.";
+    if (me) return "Showdown: the pot is split.";
+    return two ? `Showdown: ${props.names[c.winners[0]]} wins the pot of ${props.fmt(c.pot)}.` : `Showdown: ${c.winners.map((w) => props.names[w]).join(" and ")} ${c.winners.length > 1 ? "have" : "has"} the best hand.`;
+  }
   return "The hand stops here.";
 });
 
 const curNames = computed(() => {
   const c = cur.value; const p = c?.price; if (!c || !p) return [];
-  const owed = Math.abs(c.bets[0] - c.bets[1]);
+  const owed = Math.max(...c.bets) - c.bets[hero.value];
   return p.actions.map((label, i) => {
     if (label === "Call") return owed > 0 ? `Call ${props.fmt(owed)}` : "Call";
     return p.amounts[i] ? `${label.replace(/\s*-?\d+(\.\d+)?$/, "")} ${props.fmt(p.amounts[i])}` : label;
@@ -284,13 +299,13 @@ function actNote(p: Api.DrillPrice, i: number): string {
   return c.pot > 0 ? `${Math.round((p.amounts[i] / c.pot) * 100)}% of the pot` : "";
 }
 
-function note(step: Api.DrillStep) {
+function note(step: PStep) {
   let seen = step.board.length - step.events.filter((e) => e.kind === "card").length;
   for (const e of step.events) {
     if (e.kind === "card") {
       log.value.push(`${seen <= 3 ? "Turn" : "River"}: ${e.card}`); seen += 1;
       // the player has not acted since the card came, so what the player has in is what both had in when the street began
-      streetBase.value = [step.bets[hero.value], step.bets[hero.value]];
+      streetBase.value = [step.bets[hero.value], step.bets[hero.value], step.bets[hero.value]];
     }
     else {
       const name = props.names[e.who];
@@ -301,23 +316,23 @@ function note(step: Api.DrillStep) {
 }
 
 async function advance(history: number[]) {
-  const d = deal0.value; if (!d) return;
+  const d = hands.value; if (!d) return;
   for (let tries = 0; tries < 4; tries++) {
-    const s = await props.api.studyDrillStep(foe.value, history, hero.value, d.hero_hand, d.villain_hand, seed.value);
+    const s = await props.engine.step(foe.value, history, hero.value, d, seed.value);
     if (s.need_turn) {
       // a library file: the turn that was dealt is solved here, then the same step is asked for again
       note(s);
       waiting.value = "Solving this turn card…";
-      await props.api.studyTurn(s.need_turn, 0.1, 60, props.threads);
+      await props.engine.solveTurn?.(s.need_turn);
       waiting.value = "";
       history = s.history;
       continue;
     }
     note(s);
     // a hand that starts part-way down a line: what both had in before the bet being faced
-    if (startMid) { startMid = false; if (!s.events.some((e) => e.kind === "card")) { const m = Math.min(s.bets[0], s.bets[1]); streetBase.value = [m, m]; } }
+    if (startMid) { startMid = false; if (!s.events.some((e) => e.kind === "card")) { const m = Math.min(...s.bets); streetBase.value = [m, m, m]; } }
     cur.value = s;
-    if (s.over) { tally.value.hands += 1; stopClock(); }
+    if (s.over) { tally.value.hands += 1; stopClock(); keep(); }
     else startClock();
     return;
   }
@@ -330,23 +345,23 @@ async function deal() {
   try {
     seed.value = Math.floor(Math.random() * 9007199254740000);
     const start = fromHere.value && props.canStartHere ? props.start : [];
-    deal0.value = await props.api.studyDrillDeal(foe.value, start, hero.value, seed.value, fixed.value);
-    streetBase.value = [0, 0]; startMid = start.length > 0;
+    hands.value = await props.engine.deal(foe.value, start, hero.value, seed.value, fixed.value);
+    streetBase.value = [0, 0, 0]; startMid = start.length > 0;
     await advance(start);
   } catch (e) { error.value = String((e as Error).message ?? e).replace(/^Error: /, ""); }
   busy.value = false;
 }
 
 async function choose(i: number, timedOut = false) {
-  const c = cur.value; const d = deal0.value;
+  const c = cur.value; const d = hands.value?.[hero.value];
   if (!c?.price || !d || busy.value || paused.value || over.value) return;
   stopClock();
   const g = grade(c.price, i, c.pot, noise.value, cost);
-  const row: Row = { names: curNames.value, g, price: c.price, chosen: i, history: [...c.history], street: c.street, hand: d.hero_hand, board: c.board.join(" "), timedOut };
+  const row: Row = { names: curNames.value, g, price: c.price, chosen: i, history: [...c.history], street: c.street, hand: d, board: c.board.join(" "), timedOut };
   if (foe.value === "locked") {
     // the same decision priced in the balanced solve: is this a play balanced poker makes, and what is the adjustment worth
     try {
-      const bp = await props.api.studyDrillPrice("base", c.history, d.hero_hand);
+      const bp = await props.engine.price("base", c.history, d);
       if (bp.reach < 0.001 || bp.actions.length !== c.price.actions.length) row.baseNote = "Balanced play never comes to this decision, so there is no balanced grade here.";
       else {
         const bg = grade(bp, i, c.pot, baseNoise.value, cost);
@@ -388,7 +403,20 @@ async function resume() {
   try { await advance(next); } catch (e) { error.value = String((e as Error).message ?? e).replace(/^Error: /, ""); }
   busy.value = false;
 }
-function reset() { tally.value = newTally(); all.value = []; adjust.value = { spots: 0, found: 0 }; }
+// the count is kept for the spot: closing Practice, or the app, does not lose it
+const storeAt = () => (props.sessionKey ? `pontiac-practice-count:${props.sessionKey}` : "");
+function keep() {
+  if (!storeAt()) return;
+  try { localStorage.setItem(storeAt(), JSON.stringify({ tally: tally.value, adjust: adjust.value, worst: worst.value })); } catch { /* not kept */ }
+}
+function bringBack() {
+  if (!storeAt()) return;
+  try {
+    const s = JSON.parse(localStorage.getItem(storeAt()) || "null");
+    if (s?.tally?.counts && typeof s.tally.decisions === "number") { tally.value = { ...newTally(), ...s.tally }; adjust.value = s.adjust ?? { spots: 0, found: 0 }; all.value = Array.isArray(s.worst) ? s.worst : []; }
+  } catch { /* start from nothing */ }
+}
+function reset() { tally.value = newTally(); all.value = []; adjust.value = { spots: 0, found: 0 }; keep(); }
 
 // ---- the clock
 const left = ref(0);
@@ -425,7 +453,7 @@ function onKey(ev: KeyboardEvent) {
   const n = Number(ev.key);
   if (n >= 1 && n <= 9 && deciding.value && cur.value?.price && n <= cur.value.price.actions.length) { ev.preventDefault(); void choose(n - 1); }
 }
-onMounted(() => { window.addEventListener("keydown", onKey); void deal(); });
+onMounted(() => { bringBack(); window.addEventListener("keydown", onKey); void deal(); });
 onBeforeUnmount(() => { window.removeEventListener("keydown", onKey); stopClock(); });
 </script>
 

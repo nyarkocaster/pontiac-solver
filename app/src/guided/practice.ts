@@ -1,6 +1,51 @@
 // Grading for the trainer: what a decision cost, and what to call it.
 import type { DrillPrice } from "./api";
 
+import type * as Api2 from "./api";
+import type * as Api3 from "./api3";
+
+/** A practice hand as the screen needs it, whatever the number of players. */
+export interface PStep {
+  history: number[]; events: { kind: string; who: number; label: string; amount: number; card: string; index: number }[];
+  board: string[]; street: string; pot: number; bets: number[]; stacks: number[]; folded: boolean[];
+  /** the largest amount in when the street began, where the solve keeps it */
+  street_base?: number;
+  price: DrillPrice | null; over: string | null; winners: number[]; note: string; need_turn: number[] | null;
+}
+export interface PEngine {
+  deal(which: "base" | "locked", start: number[], hero: number, seed: number, hand: string): Promise<string[]>;
+  step(which: "base" | "locked", history: number[], hero: number, hands: string[], seed: number): Promise<PStep>;
+  price(which: "base" | "locked", history: number[], hand: string): Promise<DrillPrice>;
+  solveTurn?(history: number[]): Promise<unknown>;
+}
+/** Two players: the solve of a result tab. */
+export function engine2(api: typeof Api2, threads: () => number): PEngine {
+  return {
+    async deal(which, start, hero, seed, hand) { const d = await api.studyDrillDeal(which, start, hero, seed, hand); const out = ["", ""]; out[hero] = d.hero_hand; out[1 - hero] = d.villain_hand; return out; },
+    async step(which, history, hero, hands, seed) {
+      const s = await api.studyDrillStep(which, history, hero, hands[hero], hands[1 - hero], seed);
+      const winners = s.over !== "showdown" ? [] : s.result === "win" ? [hero] : s.result === "lose" ? [1 - hero] : [0, 1];
+      return { ...s, stacks: [s.stack, s.stack], folded: [s.over === "fold_hero" ? hero === 0 : s.over === "fold_villain" ? hero === 1 : false, s.over === "fold_hero" ? hero === 1 : s.over === "fold_villain" ? hero === 0 : false], over: s.over === "fold_villain" ? "fold_others" : s.over, winners };
+    },
+    price: (which, history, hand) => api.studyDrillPrice(which, history, hand),
+    solveTurn: (history) => api.studyTurn(history, 0.1, 60, threads()),
+  };
+}
+/** Three players. The solve counts a bet from the start of the spot; the screen shows it within the street. */
+export function engine3(api: typeof Api3): PEngine {
+  const word = (label: string) => label.replace(/\s*-?\d+(\.\d+)?$/, "");
+  return {
+    async deal(which, start, hero, seed, hand) { return (await api.mwDrillDeal(which, start, hero, seed, hand)).hands; },
+    async step(which, history, hero, hands, seed) {
+      const s = await api.mwDrillStep(which, history, hero, hands, seed);
+      // the labels carry the solve's own count of chips (from the start of the spot); the amounts are within the street
+      const price = s.price ? { ...s.price, actions: s.price.actions.map((l, i) => (s.price!.amounts[i] > 0 ? `${word(l)} ${Math.round(s.price!.amounts[i])}` : word(l))) } : null;
+      return { ...s, price, need_turn: null };
+    },
+    async price(which, history, hand) { return api.mwDrillPrice(which, history, hand); },
+  };
+}
+
 export type Grade = "best" | "good" | "slip" | "mistake" | "blunder";
 export const GRADES: Grade[] = ["best", "good", "slip", "mistake", "blunder"];
 export const GRADE_WORD: Record<Grade, string> = { best: "Best", good: "Good", slip: "Slip", mistake: "Mistake", blunder: "Blunder" };

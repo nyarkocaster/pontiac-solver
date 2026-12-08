@@ -29,7 +29,7 @@
       </div>
 
       <!-- ================= RESULTS: the page never scrolls; each column scrolls on its own ================= -->
-      <Practice v-if="step === 'results' && node && practiceOn" :api="sapi" :which="view === 'locked' && summary?.locked ? 'locked' : 'base'" :start="history" :can-start-here="node.kind === 'player' && history.length > 0" :names="[built.oopName, built.ipName]" :hero-default="heroIdx" :fmt="fmt" :chips-per-bb="chipsPerBb" :start-pot="built.pot" :locked-name="summary?.locked ? (setRows.find((x) => x.id === curSet)?.name || solvedWith || 'the locked solve') : ''" :locked-accuracy-pct="summary?.locked_expl_pct || 0" :accuracy-pct="summary?.base_expl_pct || 0" :threads="threads" :narrow="narrow" :active="active" :hand="myHand || lastHeroHand" @close="practiceOn = false" @show="showFromPractice" />
+      <Practice v-if="step === 'results' && node && practiceOn" :engine="pEngine" can-show :session-key="`2:${built.description}:${board.join('')}:${built.pot}`" :which="view === 'locked' && summary?.locked ? 'locked' : 'base'" :start="history" :can-start-here="node.kind === 'player' && history.length > 0" :names="[built.oopName, built.ipName]" :hero-default="heroIdx" :fmt="fmt" :chips-per-bb="chipsPerBb" :start-pot="built.pot" :locked-name="summary?.locked ? (setRows.find((x) => x.id === curSet)?.name || solvedWith || 'the locked solve') : ''" :locked-accuracy-pct="summary?.locked_expl_pct || 0" :accuracy-pct="summary?.base_expl_pct || 0" :narrow="narrow" :active="active" :hand="myHand || lastHeroHand" @close="practiceOn = false" @show="showFromPractice" />
       <div v-if="step === 'results' && node && !practiceOn" class="flex-1 min-h-0 flex flex-col">
         <!-- which solve is on screen -->
         <div v-if="summary?.locked || lockSets.length" class="shrink-0 rounded-lg border border-mine bg-mine-light px-3 py-1.5">
@@ -588,6 +588,7 @@ import LockSetList from "./LockSetList.vue";
 import { useLockSets } from "../../guided/lockSets";
 import TableView from "./TableView.vue";
 import Practice from "./Practice.vue";
+import { engine2 } from "../../guided/practice";
 import NotebookDrawer from "./NotebookDrawer.vue";
 import { verbOf, type ReviewOutcome } from "../../guided/leaks";
 import { notebook, addNote } from "../../guided/notebook";
@@ -1374,6 +1375,7 @@ const kbd = ref(-1);
 watch(node, () => { kbd.value = -1; reroll(); });
 // the trainer takes the place of the result while it is open
 const practiceOn = ref(false);
+const pEngine = engine2(sapi, () => threads.value);
 async function showFromPractice(h: number[]) { practiceOn.value = false; await jumpTo(h); }
 function onKey(ev: KeyboardEvent) {
   if (practiceOn.value) return;

@@ -1013,7 +1013,8 @@ pub fn review3(game: &Game, hero: usize, hand: &str, steps: &[Review3Step]) -> R
             if z[k] <= 0.0 { out.stopped = Some("The other players' ranges leave no hands that can be held alongside this one here, so it cannot be priced.".into()); break; }
             row.freqs = (0..na).map(|a| s[a * nh + k] as f64).collect();
             row.evs = (0..na).map(|a| {
-                let cfv = game.walk(node.children[a], hero, [&r[0], &r[1], &r[2]], Mode::Average);
+                // best play from there on: the solve has no sound later strategy for a hand it never brings down a line
+                let cfv = game.walk(node.children[a], hero, [&r[0], &r[1], &r[2]], Mode::BestResponse);
                 cfv[k] as f64 / z[k] as f64 + node.invested[hero]
             }).collect();
             row.best = (0..na).max_by(|&a, &b| row.evs[a].partial_cmp(&row.evs[b]).unwrap_or(std::cmp::Ordering::Equal)).unwrap_or(0);
@@ -1282,6 +1283,19 @@ impl Slots3 {
         let st = self.awake(slot)?; let st = st.read().unwrap();
         st.review(locked, hero, hand, steps)
     }
+    /// The trainer: see `drill::deal3`, `drill::step3`, `drill::price3`.
+    pub fn drill_deal(&self, slot: Option<u32>, locked: bool, start: &[usize], hero: usize, seed: u64, fixed: &str) -> Result<crate::drill::Deal3, String> {
+        let st = self.awake(slot)?; let st = st.read().unwrap();
+        crate::drill::deal3(st.pick(locked)?, start, hero, seed, fixed)
+    }
+    pub fn drill_step(&self, slot: Option<u32>, locked: bool, history: &[usize], hero: usize, hands: &[String; 3], seed: u64) -> Result<crate::drill::Step3, String> {
+        let st = self.awake(slot)?; let st = st.read().unwrap();
+        crate::drill::step3(st.pick(locked)?, history, hero, hands, seed)
+    }
+    pub fn drill_price(&self, slot: Option<u32>, locked: bool, history: &[usize], hand: &str) -> Result<crate::drill::Price3, String> {
+        let st = self.awake(slot)?; let st = st.read().unwrap();
+        crate::drill::price3(st.pick(locked)?, history, hand)
+    }
     /// The rarely used bets and raises of the normal solve in a slot.
     pub fn rare(&self, slot: Option<u32>, threshold: f64) -> Result<Vec<RareLine3>, String> {
         let st = self.awake(slot)?; let st = st.read().unwrap();
@@ -1432,6 +1446,10 @@ impl State3 {
     }
 
     pub fn view(&self, locked: bool, history: &[usize], with_ev: bool) -> Result<NodeView3, String> { self.view_tracked(locked, history, with_ev, None) }
+    /// The normal solve, or the locked one when asked for and there is one.
+    pub fn pick(&self, locked: bool) -> Result<&Game, String> {
+        (if locked { self.locked.as_ref().or(self.base.as_ref()) } else { self.base.as_ref() }).ok_or_else(|| "solve a spot first".to_string())
+    }
 
     /// A played hand priced against this solve; see `Slots3::review`.
     pub fn review(&self, locked: bool, hero: usize, hand: &str, steps: &[Review3Step]) -> Result<Review3, String> {

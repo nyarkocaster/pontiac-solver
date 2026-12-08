@@ -9,7 +9,8 @@
       </div>
 
       <!-- ================= RESULTS: laid out like the two-player result; the page never scrolls, each column scrolls on its own ================= -->
-      <div v-if="step === 'results' && node && summary" class="flex-1 min-h-0 flex flex-col">
+      <Practice v-if="step === 'results' && node && summary && practiceOn" :engine="pEngine" :session-key="`3:${spotTitle}:${startPot}`" :which="which === 'locked' && summary.locked ? 'locked' : 'base'" :locked-name="summary.locked ? (setRows.find((x) => x.id === curSet)?.name || 'the locked solve') : ''" :locked-accuracy-pct="Math.max(0, ...(summary.locked_gain_pct ?? [0]))" :accuracy-pct="Math.max(0, ...(summary.base_gain_pct ?? [0]))" :start="history" :can-start-here="node.kind === 'player' && history.length > 0" :names="players.map((p) => p.name)" :hero-default="hero" :fmt="money" :cost-fmt="money1" :chips-per-bb="solvedScale > 1 ? solvedScale : 1" :start-pot="startPot" :narrow="narrow" :active="active" :hand="myHand" @close="practiceOn = false" />
+      <div v-if="step === 'results' && node && summary && !practiceOn" class="flex-1 min-h-0 flex flex-col">
         <!-- which solve is on screen -->
         <div v-if="summary.locked || lockSets.length" class="shrink-0 rounded-lg border border-mine bg-mine-light px-3 py-1.5">
           <LockSetBar :sets="setRows" :cur="curSet" :view="which" :busy="setsBusy || relocking" :can-add="!setsFull" @normal="setWhich('base')" @pick="pickSet" @add="newSet" />
@@ -19,6 +20,7 @@
         <ActionBar class="mt-1 shrink-0" :start="['Flop', 'Turn', 'River'][startLen - 3]" :board="node.board" :compact="narrow" :pre="spotTitle" pre-title="Three players" :pre-lines="startLines" :steps="steps" :now="nowText" :pot="money(node.pot)" @goto="goto">
           <template #before>
             <button v-if="!narrow" class="btn-quiet shrink-0 self-center" @click="newSpot">New spot</button>
+            <button v-if="!summary.icm" class="btn-quiet shrink-0 self-center" title="Play hands through this solve: the other two players play as the solve does, and every decision is priced" :disabled="relocking" @click="startPot = rootPot(); practiceOn = true">Practice</button>
             <h1 class="sr-only" :title="spotTitle">{{ spotTitle }}</h1>
           </template>
           <template #after>
@@ -529,6 +531,8 @@ import { classify } from "../../guided/handClass";
 import CardReport, { type CardRow } from "./CardReport.vue";
 import PlayingCard from "./PlayingCard.vue";
 import TableView3 from "./TableView3.vue";
+import Practice from "./Practice.vue";
+import { engine3 } from "../../guided/practice";
 import NotebookDrawer from "./NotebookDrawer.vue";
 import { verbOf, type ReviewOutcome } from "../../guided/leaks";
 import { notebook, addNote } from "../../guided/notebook";
@@ -1377,7 +1381,14 @@ const lineProb = computed(() => line.value[line.value.length - 1]?.p ?? 1);
 const probText = (p: number) => (p >= 0.1 ? pct(p) : p >= 0.01 ? `${(p * 100).toFixed(1)}%` : "under 1%");
 // a clicked square belongs to the player who was acting: it is dropped when someone else is to act
 watch(() => (node.value?.kind === "player" ? node.value.player : -1), () => { selected.value = null; });
+// the trainer takes the place of the result while it is open
+const practiceOn = ref(false);
+const pEngine = engine3(sapi);
+const startPot = ref(0);
+/** the pot when the spot began: the pot on screen less what has gone in since */
+const rootPot = () => { const v = node.value; return v ? v.pot - v.invested.reduce((a, b) => a + b, 0) : pot.value; };
 function onKey(ev: KeyboardEvent) {
+  if (practiceOn.value) return;
   if (!props.active || step.value !== "results" || relocking.value || ev.ctrlKey || ev.metaKey || ev.altKey) return;
   const t = ev.target as HTMLElement | null;
   if (t && (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName))) return;

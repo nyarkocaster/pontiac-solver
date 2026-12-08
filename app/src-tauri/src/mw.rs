@@ -40,6 +40,20 @@ pub fn mw_review(state: tauri::State<Slots3>, slot: Option<u32>, which: String, 
     state.review(slot, which == "locked", hero, &hand, &steps)
 }
 
+/// The trainer on a three-player solve: deal, play on to the player's next decision, price one decision.
+#[tauri::command(async)]
+pub fn mw_drill_deal(state: tauri::State<Slots3>, slot: Option<u32>, which: String, start: Vec<usize>, hero: usize, seed: f64, hand: Option<String>) -> Result<multiway::drill::Deal3, String> {
+    state.drill_deal(slot, which == "locked", &start, hero, seed as u64, hand.as_deref().unwrap_or(""))
+}
+#[tauri::command(async)]
+pub fn mw_drill_step(state: tauri::State<Slots3>, slot: Option<u32>, which: String, history: Vec<usize>, hero: usize, hands: [String; 3], seed: f64) -> Result<multiway::drill::Step3, String> {
+    state.drill_step(slot, which == "locked", &history, hero, &hands, seed as u64)
+}
+#[tauri::command(async)]
+pub fn mw_drill_price(state: tauri::State<Slots3>, slot: Option<u32>, which: String, history: Vec<usize>, hand: String) -> Result<multiway::drill::Price3, String> {
+    state.drill_price(slot, which == "locked", &history, &hand)
+}
+
 /// The bets and raises the normal solve uses less than `threshold` of the time, over every card.
 #[tauri::command(async)]
 pub fn mw_rare(state: tauri::State<Slots3>, slot: Option<u32>, threshold: f64) -> Result<Vec<RareLine3>, String> {
