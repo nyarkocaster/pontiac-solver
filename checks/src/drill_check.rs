@@ -92,6 +92,41 @@ fn main() {
     }
     println!("always the least-used action: {seen} decisions priced, {odd} with numbers that cannot be right, {stopped} hands stopped as unsolved");
     if odd > 0 { fails += 1; }
+    // Is a hand priced soundly after it has left the solve's own path? An action's value includes how the
+    // solve then plays the hand. If the solve had no real strategy for a hand it never brings down a line,
+    // that later play would be poor and the action would look worse than it is. Measured here: at decisions
+    // reached with a hand the solve never has there, how much the solve's own mix for that hand gives up
+    // against that hand's best action, next to the same figure for hands the solve does bring there.
+    let (mut off, mut on): (Vec<f64>, Vec<f64>) = (vec![], vec![]);
+    for hero in 0..2usize {
+        for k in 0..4000u64 {
+            let seed = 500_000 + k * 104_729 + hero as u64;
+            let d = st.drill_deal(false, &[], hero, seed, "").unwrap();
+            let mut hist: Vec<usize> = vec![];
+            for depth in 0..12 {
+                let s = st.drill_step(false, &hist, hero, &d.hero_hand, &d.villain_hand, seed).unwrap();
+                if s.over.is_some() { break; }
+                let p = s.price.unwrap();
+                let own: f64 = p.freqs.iter().zip(&p.evs).map(|(f, e)| f * e).sum();
+                let gap = (p.evs[p.best] - own) / s.pot as f64;
+                if depth > 0 { if p.hand_weight < 1e-4 { off.push(gap); } else if p.hand_weight > 0.01 { on.push(gap); } }
+                // an action the range takes often enough for the line to be solved, but this hand takes least
+                let range = st.view(false, &s.history).unwrap().action_freqs;
+                let a = (0..p.freqs.len()).filter(|&i| p.actions[i] != "Fold" && range[i] >= 0.05).min_by(|&x, &y| p.freqs[x].partial_cmp(&p.freqs[y]).unwrap());
+                let Some(a) = a else { break };
+                hist = s.history.clone(); hist.push(a);
+            }
+        }
+    }
+    let stat = |v: &mut Vec<f64>| { v.sort_by(|a, b| a.partial_cmp(b).unwrap()); let n = v.len().max(1); (v.len(), v.iter().sum::<f64>() / n as f64 * 100.0, v[(n * 95 / 100).min(n - 1)] * 100.0, v[n - 1] * 100.0) };
+    if off.is_empty() || on.is_empty() { println!("off-path check: no decisions found"); fails += 1; }
+    else {
+        let (a, b) = (stat(&mut off), stat(&mut on));
+        println!("the solve's own mix against the hand's best action, in percent of the pot (decisions, mean, 95 in 100 under, worst):");
+        println!("   hands the solve never has there: {} decisions, {:.2}, {:.2}, {:.2}", a.0, a.1, a.2, a.3);
+        println!("   hands the solve does have there: {} decisions, {:.2}, {:.2}, {:.2}", b.0, b.1, b.2, b.3);
+        if a.1 > 1.0 { println!("   FAIL: hands off the solve's path are played poorly later, so unusual plays are overpriced"); fails += 1; }
+    }
     println!("{}", if fails == 0 { "ALL PASS" } else { "FAILED" });
     if fails > 0 { std::process::exit(1); }
 }
