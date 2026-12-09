@@ -1,7 +1,7 @@
 <template>
   <!-- The trainer: hands dealt through the solve on screen, one decision at a time, each one priced. -->
   <div class="practice flex-1 min-h-0 flex flex-col gap-2" data-practice>
-    <div class="shrink-0 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border border-rule bg-surface px-3 py-1.5 text-sm">
+    <div class="shrink-0 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border border-rule bg-surface px-3 py-1.5 text-sm" @change="letGo">
       <b>Practice</b>
       <label class="flex items-center gap-1">Play as
         <select v-model.number="hero" class="p-input" aria-label="Which player to play" :disabled="midHand">
@@ -31,6 +31,13 @@
         <button v-if="hand && hand.length === 4 && fixed !== hand" class="underline text-xs" :disabled="midHand" data-usehand @click="fixedIn = hand; setFixed()">use {{ hand }}</button>
         <button v-else-if="fixed" class="underline text-xs" :disabled="midHand" @click="fixedIn = ''; setFixed()">any hand</button>
       </label>
+      <label class="flex items-center gap-1" title="Close decisions: only hands whose first decision has two plays within 3% of the pot of each other, the ones worth practising. Missed hands: a hand that cost something comes back every third hand until it is played without a costly play.">Deal
+        <select v-model="dealKind" class="p-input" aria-label="Which hands to deal" :disabled="midHand">
+          <option value="all">every hand</option>
+          <option value="close">close decisions only</option>
+        </select>
+      </label>
+      <label class="flex items-center gap-1" title="Shows a number from 1 to 100 at each decision, for choosing between plays the way a mixed strategy asks: say, bet when it is 30 or under."><input v-model="roll" type="checkbox" class="accent-felt" /> Roll</label>
       <label class="flex items-center gap-1">Stop
         <select v-model="stopOn" class="p-input" aria-label="When to stop and show the answer">
           <option value="wrong">only when a play costs something</option>
@@ -56,6 +63,7 @@
         <div v-if="error" class="rounded-lg border border-danger px-3 py-2 text-sm" role="alert">{{ error }} <button class="underline font-bold" @click="deal">Deal another hand</button></div>
         <template v-if="cur">
           <div v-if="rotate && spotName" class="text-center text-xs text-muted" data-spot>{{ spotName }}</div>
+          <div v-if="again" class="text-center text-xs font-bold text-felt" data-again>Back again: this hand cost something earlier</div>
           <!-- the other players -->
           <div class="flex items-center justify-center gap-6 flex-wrap">
             <div v-for="p in others" :key="p" class="flex items-center gap-2" :class="cur.folded[p] ? 'opacity-50' : ''">
@@ -88,6 +96,7 @@
           <!-- the decision -->
           <div v-if="deciding && cur.price" class="flex flex-col items-center gap-1.5">
             <div v-if="clock" class="w-full max-w-md h-1.5 rounded bg-rule overflow-hidden" role="timer" :aria-label="`${Math.ceil(left)} seconds left`"><div class="h-full bg-felt" :style="{ width: `${Math.max(0, (left / clock) * 100)}%` }"></div></div>
+            <div v-if="roll" class="text-sm tabular-nums" data-roll>Roll: <b>{{ rolled }}</b></div>
             <div class="flex flex-wrap justify-center gap-2">
               <button v-for="(a, i) in cur.price.actions" :key="i" class="act" :style="{ borderColor: colors[i] }" :disabled="busy" :data-act="i" @click="choose(i)">
                 <span class="key">{{ i + 1 }}</span>
@@ -152,6 +161,7 @@
           <span>Right</span><span class="text-right font-bold">{{ tally.decisions ? Math.round(((tally.counts.best + tally.counts.good) / tally.decisions) * 100) + "%" : "–" }}</span>
           <span title="Everything the plays graded Slip, Mistake or Blunder gave up, divided by all decisions">Given up a decision</span><span class="text-right font-bold">{{ tally.decisions ? cost(tally.loss / tally.decisions) : "–" }}</span>
           <span v-if="adjust.spots" title="Decisions where the best play against this opponent is one that balanced play makes under 5% of the time with the hand, and how many of them you found">Adjustments found</span><span v-if="adjust.spots" class="text-right font-bold" data-adjust>{{ adjust.found }} of {{ adjust.spots }}</span>
+          <span v-if="missed.length" title="Hands that cost something. Every third hand dealt is one of these, until it is played without a costly play.">Waiting to come back</span><span v-if="missed.length" class="text-right font-bold" data-due>{{ missed.length }}</span>
           <span v-if="tally.timeouts">Out of time</span><span v-if="tally.timeouts" class="text-right font-bold">{{ tally.timeouts }}</span>
         </div>
         <div class="mt-2 space-y-1">
@@ -228,6 +238,14 @@ const hero = ref(props.heroDefault);
 /** which solve the other player plays from, and the grades are made against */
 const foe = ref<"base" | "locked">(props.lockedName ? props.which : "base");
 const adjust = ref({ spots: 0, found: 0 });
+/** which hands are dealt, and the dice for mixed plays */
+const dealKind = ref<"all" | "close">("all");
+const roll = ref(false);
+const rolled = ref(1);
+/** hands that cost something, waiting to be dealt again; and whether the hand on the table is one of them */
+const missed = ref<{ hero: number; hand: string }[]>([]);
+const again = ref(false);
+let dealt = 0;
 /** each new hand on another library spot */
 const rotate = ref(false);
 /** the hand dealt every time; empty: hands come as the solve holds them */
@@ -345,8 +363,16 @@ async function advance(history: number[]) {
     // a hand that starts part-way down a line: what both had in before the bet being faced
     if (startMid) { startMid = false; if (!s.events.some((e) => e.kind === "card")) { const m = Math.min(...s.bets); streetBase.value = [m, m, m]; } }
     cur.value = s;
-    if (s.over) { tally.value.hands += 1; stopClock(); keep(); }
-    else startClock();
+    if (s.over) {
+      tally.value.hands += 1; stopClock(); keep();
+      // a hand that cost something waits to come back; one played clean on its return is done with
+      const mine = hands.value?.[hero.value];
+      if (mine && s.over !== "unsolved") {
+        const at = missed.value.findIndex((m) => m.hero === hero.value && m.hand === mine);
+        if (handLoss.value > 0) { if (at < 0) missed.value.push({ hero: hero.value, hand: mine }); }
+        else if (at >= 0 && again.value) missed.value.splice(at, 1);
+      }
+    } else { rolled.value = 1 + Math.floor(Math.random() * 100); startClock(); }
     return;
   }
   throw new Error("The turn could not be solved.");
@@ -359,9 +385,21 @@ async function deal() {
     seed.value = Math.floor(Math.random() * 9007199254740000);
     if (rotate.value && props.nextSpot) { waiting.value = "Opening the next spot…"; await props.nextSpot(); waiting.value = ""; }
     const start = !rotate.value && fromHere.value && props.canStartHere ? props.start : [];
-    hands.value = await props.engine.deal(foe.value, start, hero.value, seed.value, fixed.value);
-    streetBase.value = [0, 0, 0]; startMid = start.length > 0;
-    await advance(start);
+    dealt += 1;
+    // every third hand is one that cost something earlier, until it is played clean
+    const back = !fixed.value && !rotate.value && dealt % 3 === 0 ? missed.value.find((m) => m.hero === hero.value) : undefined;
+    again.value = !!back;
+    for (let tries = 0; ; tries++) {
+      if (tries) seed.value = Math.floor(Math.random() * 9007199254740000);
+      hands.value = await props.engine.deal(foe.value, start, hero.value, seed.value, back ? back.hand : fixed.value);
+      streetBase.value = [0, 0, 0]; startMid = start.length > 0; log.value = []; cur.value = null;
+      await advance(start);
+      if (dealKind.value !== "close" || back || fixed.value || tries >= 60) break;
+      // a close decision: the two best plays within 3% of the pot of each other (and never closer than the solve can tell)
+      const p = (cur.value as PStep | null)?.price; const pot = (cur.value as PStep | null)?.pot ?? 0;
+      if (p && p.evs.length > 1) { const v = [...p.evs].sort((x, y) => y - x); if (v[0] - v[1] <= Math.max(0.03 * pot, noise.value)) break; }
+      if ((cur.value as PStep | null)?.over) tally.value.hands -= 1;
+    }
   } catch (e) { error.value = String((e as Error).message ?? e).replace(/^Error: /, ""); waiting.value = ""; }
   busy.value = false;
 }
@@ -454,8 +492,11 @@ function startClock() {
 watch(clock, () => { if (deciding.value) startClock(); });
 watch(rotate, () => { tally.value = newTally(); all.value = []; adjust.value = { spots: 0, found: 0 }; bringBack(); if (!midHand.value) void deal(); });
 watch(() => props.lockedName, (n) => { if (!n) foe.value = "base"; });
+watch(dealKind, () => { if (!midHand.value) void deal(); });
 watch([hero, fromHere, foe], () => { if (!midHand.value) void deal(); });
 
+/** after a choice in the bar, the keys go back to the table (a text box keeps them until Enter) */
+function letGo(ev: Event) { const t = ev.target as HTMLElement | null; if (t && (t.tagName === "SELECT" || (t as HTMLInputElement).type === "checkbox")) t.blur(); }
 function onKey(ev: KeyboardEvent) {
   if (props.active === false || ev.ctrlKey || ev.metaKey || ev.altKey) return;
   if (ev.key === "Escape") { ev.preventDefault(); emit("close"); return; }
