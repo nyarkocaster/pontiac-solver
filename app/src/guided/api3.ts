@@ -27,7 +27,7 @@ export interface Spec3 {
   accuracy_pct: number; max_iter: number; leaks: Leak3[];
   stacks?: [number, number, number] | null; rake_rate?: number; rake_cap?: number;
   /** play for tournament prize money: prizes (first place first) and the stacks of players not in the hand, in the spot's chips */
-  icm_payouts?: number[]; icm_others?: number[];
+  icm_payouts?: number[]; icm_others?: number[]; icm_bounties?: number[]; icm_bounty_paid_pct?: number; icm_bounty_added_pct?: number;
   /** bets and raises left out of the tree, as mwRare lists them */
   removed_lines?: string[];
   /** sizes added at single decisions: NodeView3.edit_line, "+", chips (a bet's size, or what a raise goes to on that street) */
@@ -121,9 +121,9 @@ export interface PushFold {
 }
 export const pushfoldSolve = (stack: number, sb: number, ante: number) => call<PushFold>("pushfold_solve", { stack, sb, ante });
 
-export interface Spot3P { stacks: [number, number, number]; small_blind: number; ante: number; bb_ante: number; payouts: number[]; others: number[]; iterations?: number }
+export interface Spot3P { stacks: [number, number, number]; small_blind: number; ante: number; bb_ante: number; payouts: number[]; others: number[]; bounties?: number[]; bounty_paid_pct?: number; bounty_added_pct?: number; iterations?: number }
 export interface Decision3 { id: string; title: string; pct: number; freq: number[]; edge: number[]; range: string }
-export interface PushFold3 {
+export interface PushFold3 { bounties?: number[]; bounty_worth?: number[];
   players: string[]; stacks_bb: number[]; playing_for: string; value_unit: string; value: number[]; value_before: number[] | null;
   max_gain: number[]; decisions: Decision3[]; classes: string[]; iterations: number;
 }

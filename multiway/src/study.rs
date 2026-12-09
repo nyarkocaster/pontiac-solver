@@ -82,6 +82,15 @@ pub struct Spec3 {
     /// stacks of players still in the tournament who are not in this hand, in the spot's chips
     #[serde(default)]
     pub icm_others: Vec<f64>,
+    /// knockout bounties on the three players, in the units of the prizes (needs `icm_payouts`); empty = none
+    #[serde(default)]
+    pub icm_bounties: Vec<f64>,
+    /// percent of a bounty paid at once (absent = 100; 50 for a progressive knockout)
+    #[serde(default)]
+    pub icm_bounty_paid_pct: Option<f64>,
+    /// what the part added to the winner's own bounty is counted at, in percent (absent = 0)
+    #[serde(default)]
+    pub icm_bounty_added_pct: Option<f64>,
     /// stop after this many seconds and keep the result so far (0 = no limit)
     #[serde(default)]
     pub max_seconds: f64,
@@ -338,7 +347,7 @@ pub fn build_game(spec: &Spec3, allocate: bool) -> Result<Game, String> {
         turn_max_raises: turn_max, max_raises, allin_spr: spec.allin_spr.max(0.0),
         turn_cards: spec.turn_cards, river_cards: spec.river_cards,
         extra: Extra { min_bet: spec.min_bet.max(0.0), stacks: spec.stacks, folded: spec.folded, rake_rate: spec.rake_rate.max(0.0), rake_cap: spec.rake_cap.max(0.0), raise_mults: parse_mults(&spec.raise_mults)?, removed: spec.removed_lines.clone(), removed_start: 0, added: spec.added_sizes.clone(),
-            icm: if spec.icm_payouts.is_empty() { None } else { Some(crate::icm3::IcmCfg { payouts: spec.icm_payouts.clone(), others: spec.icm_others.clone() }) } },
+            icm: if spec.icm_payouts.is_empty() { None } else { Some(crate::icm3::IcmCfg { payouts: spec.icm_payouts.clone(), others: spec.icm_others.clone(), bounties: spec.icm_bounties.clone(), bounty_paid_pct: spec.icm_bounty_paid_pct, bounty_added_pct: spec.icm_bounty_added_pct }) } },
     }, allocate)
 }
 

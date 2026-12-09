@@ -61,12 +61,19 @@ pub fn spec_from(raw: &Value, players: &[String]) -> Result<(Spec3, [String; 3])
         }
     }
     // prize money: {"payouts": [50, 30, 20], "others_bb": [25, 12]}; the three players' stacks are the spot's own
+    // with it: "bounties": [5, 5, 5] in the order of `players`, in the units of the payouts; "bounty_paid_pct" (default 100;
+    // 50 for a progressive knockout); "bounty_added_pct" (what the part added to the winner's own bounty counts for; default 0)
+    let (mut icm_bounties, mut icm_bounty_paid_pct, mut icm_bounty_added_pct) = (vec![], None, None);
     let (mut icm_payouts, mut icm_others) = (vec![], vec![]);
     if let Some(v) = raw.get("icm").filter(|x| !x.is_null()) {
         let help = "icm: give {\"payouts\": [50, 30, 20], \"others_bb\": [25, 12]} (others are players not in this hand; the three players' stacks are the spot's)";
         let list = |k: &str| -> Result<Vec<f64>, String> { match v.get(k) { None => Ok(vec![]), Some(x) => x.as_array().ok_or(help)?.iter().map(|y| y.as_f64().filter(|z| *z >= 0.0).ok_or(help.to_string())).collect() } };
         icm_payouts = list("payouts")?; icm_others = list("others_bb")?.iter().map(|x| x * CHIPS).collect();
         if icm_payouts.is_empty() { return Err(help.into()); }
+        icm_bounties = list("bounties")?;
+        if !icm_bounties.is_empty() && icm_bounties.len() != 3 { return Err("icm.bounties: give three amounts, in the order of `players`".into()); }
+        let pct = |k: &str| -> Result<Option<f64>, String> { match v.get(k) { None => Ok(None), Some(x) => x.as_f64().map(Some).ok_or(format!("icm.{k} needs a number from 0 to 100")) } };
+        icm_bounty_paid_pct = pct("bounty_paid_pct")?; icm_bounty_added_pct = pct("bounty_added_pct")?;
     }
     let (rake_rate, rake_cap) = match raw.get("rake") {
         Some(Value::Object(o)) => (o.get("rate").and_then(|x| x.as_f64()).unwrap_or(0.0), o.get("cap_bb").and_then(|x| x.as_f64()).unwrap_or(0.0) * CHIPS),
@@ -111,7 +118,7 @@ pub fn spec_from(raw: &Value, players: &[String]) -> Result<(Spec3, [String; 3])
         accuracy_pct: num("target_exploitability_pct").unwrap_or(0.5), max_iter: num("max_iterations").unwrap_or([400.0, 300.0, 600.0][cards.clamp(3, 5) - 3]) as u32,
         max_seconds: num("max_seconds").unwrap_or(600.0), threads: num("threads").unwrap_or(0.0) as usize,
         turn_cards, river_cards, rake_rate, rake_cap, leaks, node_locks, names: Some(names.clone()), chips_per_bb: CHIPS,
-        icm_payouts, icm_others, removed_lines: vec![], added_sizes: vec![],
+        icm_payouts, icm_others, icm_bounties, icm_bounty_paid_pct, icm_bounty_added_pct, removed_lines: vec![], added_sizes: vec![],
     };
     // the engine needs explicit sizes on the street the spot starts on or later; an empty street is check/call only
     Ok((spec, names))

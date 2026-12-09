@@ -328,11 +328,13 @@ The small blind moves all-in or folds; the big blind calls or folds. `stack_bb` 
 r = pontiac.pushfold3([12, 8, 15])                               # button, small blind, big blind; chips
 r = pontiac.pushfold3([12, 8, 15], payouts=[50, 30, 20])         # play for prize money
 r = pontiac.pushfold3([12, 8, 15], payouts=[50, 30, 20], others_bb=[6], bb_ante=1)   # a fourth player waiting; big-blind ante
+r = pontiac.pushfold3([12, 8, 15], payouts=[50, 30, 20], bounties=[5, 5, 5])         # knockout bounties, all paid at once
+r = pontiac.pushfold3([12, 8, 15], payouts=[50, 30, 20], bounties=[10, 10, 10], bounty_paid_pct=50)   # progressive: half paid at once
 {d["id"]: d["pct"] for d in r["decisions"]}     # btn_jam, sb_call, sb_jam, bb_call_btn, bb_call_sb, bb_call_both
 pontiac.icm([5000, 3000, 2000], [50, 30, 20])["prize_value"]     # [38.39, 32.75, 28.86]
 ```
 
-Command line: `pontiac pushfold --stacks 12,8,15 [--payouts 50,30,20] [--others 6] [--ante 0.125] [--bb-ante 1]` and `pontiac icm --stacks ... --payouts ...`.
+Command line: `pontiac pushfold --stacks 12,8,15 [--payouts 50,30,20] [--others 6] [--ante 0.125] [--bb-ante 1] [--bounties 5,5,5] [--bounty-paid 50] [--bounty-added 0]` and `pontiac icm --stacks ... --payouts ...`.
 
 - Stacks are in big blinds before antes and blinds. Each decision has `pct`, `range` (text), and `freq` / `edge` per hand class; `edge` is what committing gains over folding each time the spot comes up.
 - `value` is each player's average result: big blinds per hand for chips, expected prize for prize money (`value_before` is the stack's prize value before the hand). `max_gain` is the most any one player could gain by changing only their own ranges.
@@ -353,6 +355,7 @@ Add an `icm` block to a two-player spot file and every result of the hand is val
 - A win, a loss and a split are each valued with the Independent Chip Model from the stacks they leave. Because the players sitting out gain when the two in the pot clash, the game is no longer zero-sum: the two players' `ev_bb` add up to less than the pot.
 - `ev_bb`, the EVs in node reports and `exploitability_pct` are then in chip-sized units of prize money (prize pool divided by chips in play, per chip), so they read like big blinds. The result gains `icm.prize_pool_share_pct` (each player's expected share of the prize pool after the spot), `icm.if_pot_were_split_pct` and `icm.if_player_gave_up_the_pot_pct` for comparison.
 - Checked: with one prize and no other players the answer equals the chip solve; on a bubble the player at risk calls an all-in less often (both in the smoke tests). `examples/icm_bubble_river.json` is a sample.
+- **Knockout bounties** (with `icm` only): two players `"bounties": {"SB": 5, "BB": 5}`, three players `"bounties": [5, 5, 5]` in the order of `players`, in the units of the payouts. Whoever wins all of a player's chips at a showdown wins that player's bounty (the best hand among the players who put in at least as much; shared on a tie). `"bounty_paid_pct"` is the share paid at once: 100 by default (a plain knockout, or a mystery bounty's average), 50 for a progressive knockout. `"bounty_added_pct"` is what the rest, which goes on the winner's own bounty, is counted at: 0 by default, so only the money paid at once counts; what that part is really worth is an estimate, not a fact. With bounties, `ev_bb` and the prize shares include the bounty money won on average.
 - **Three players:** add `"icm": {"payouts": [50, 30, 20], "others_bb": [30, 12]}` to a three-player spot; the three stacks are the spot's `stacks_bb`. Every finishing order of a showdown is valued, side pots included, and a player who has folded keeps a stake in how the other two finish (someone busting moves them up). Showdown weights are exact, checked against a count of every pair of opposing hands. With one of the three folded from the start, the answer matches the two-player engine's (in the smoke tests). Prize-money steps cost about one and a half times a chip step. A player folded before the spot starts is reported at their value if the pot were shared, not solved for.
 - In the app: Study a spot, Tournament, a two-player or three-player pot, then tick "Play for prize money, not chips" beside the Solve button. The stacks of the players who folded are taken from the table you set up.
 - Limits for now: no rake, no `--save` from the command line (the app's library does keep prize-money solves), and node locks and habits work but their reports are in the same prize-money units.

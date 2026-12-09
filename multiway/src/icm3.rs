@@ -38,7 +38,46 @@ pub fn icm_values(stacks: &[f64], payouts: &[f64]) -> Vec<f64> {
 
 /// Settings: the prizes (first place first) and the stacks of players not in this hand.
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
-pub struct IcmCfg { pub payouts: Vec<f64>, pub others: Vec<f64> }
+pub struct IcmCfg {
+    pub payouts: Vec<f64>, pub others: Vec<f64>,
+    /// knockout bounties on the three players, in the units of the prizes; empty = none
+    #[serde(default)]
+    pub bounties: Vec<f64>,
+    /// percent of a bounty paid at once to whoever knocks the player out (absent = 100; 50 for a progressive knockout)
+    #[serde(default)]
+    pub bounty_paid_pct: Option<f64>,
+    /// what the rest, added to the winner's own bounty, is counted at, in percent (absent = 0)
+    #[serde(default)]
+    pub bounty_added_pct: Option<f64>,
+}
+
+impl IcmCfg {
+    /// What knocking each player out is worth to the player who does it, in prize units.
+    pub fn bounty_worth(&self) -> Result<[f64; 3], String> {
+        if self.bounties.is_empty() { return Ok([0.0; 3]); }
+        if self.bounties.len() != 3 { return Err("bounties: give three, one for each player in the hand, or none".into()); }
+        if self.bounties.iter().any(|&b| !(b >= 0.0) || !b.is_finite()) { return Err("a bounty cannot be negative".into()); }
+        let (paid, added) = (self.bounty_paid_pct.unwrap_or(100.0), self.bounty_added_pct.unwrap_or(0.0));
+        if !(0.0..=100.0).contains(&paid) || !(0.0..=100.0).contains(&added) { return Err("the bounty percentages run from 0 to 100".into()); }
+        let k = paid / 100.0 + (1.0 - paid / 100.0) * added / 100.0;
+        Ok([self.bounties[0] * k, self.bounties[1] * k, self.bounties[2] * k])
+    }
+}
+
+/// Bounty money won at a showdown. `strength[p]`: higher is better, equal is a tie. A player is knocked out
+/// when all their chips went in and none came back; the bounty goes to the best hand among the players
+/// still in who put in at least as much, shared on a tie.
+pub fn showdown_bounties(start: [f64; 3], invested: [f64; 3], folded: [bool; 3], fin: [f64; 3], strength: [u8; 3], worth: [f64; 3]) -> [f64; 3] {
+    let mut out = [0.0; 3];
+    for p in 0..3 {
+        if folded[p] || worth[p] == 0.0 || fin[p] > 1e-9 || invested[p] < start[p] - 1e-9 { continue; }
+        let cover: Vec<usize> = (0..3).filter(|&q| q != p && !folded[q] && invested[q] >= invested[p] - 1e-9).collect();
+        let Some(best) = cover.iter().map(|&q| strength[q]).max() else { continue };
+        let winners: Vec<usize> = cover.into_iter().filter(|&q| strength[q] == best).collect();
+        for &q in &winners { out[q] += worth[p] / winners.len() as f64; }
+    }
+    out
+}
 
 /// Class of a finish from one player's side: 9 * (first opponent vs me) + 3 * (second opponent
 /// vs me) + (first opponent vs second), each 0 = lower, 1 = tied, 2 = higher.
@@ -70,6 +109,7 @@ impl Icm3 {
         if cfg.others.iter().any(|x| !x.is_finite() || *x < 0.0) { return Err("prize money: other players' stacks cannot be negative".into()); }
         if cfg.others.len() > 7 { return Err("prize money: at most 7 players outside the hand".into()); }
         if g.cfg.extra.rake_rate > 0.0 { return Err("prize money cannot be combined with rake".into()); }
+        let worth = cfg.bounty_worth()?;
         let n = 3 + cfg.others.len();
         let total: f64 = g.stacks.iter().sum::<f64>() + g.cfg.pot + cfg.others.iter().sum::<f64>();
         let prize: f64 = cfg.payouts.iter().take(n).sum();
@@ -102,7 +142,11 @@ impl Icm3 {
                         for &w in &winners { fin[w] += amount / winners.len() as f64; }
                     }
                 }
-                let e = value(fin);
+                let mut e = value(fin);
+                if node.kind == Kind::Showdown {
+                    let b = showdown_bounties(g.stacks, node.invested, node.folded, fin, st, worth);
+                    for p in 0..3 { e[p] += b[p]; }
+                }
                 for h in 0..3 {
                     let (o1, o2) = ((h + 1) % 3, (h + 2) % 3);
                     let cls = 9 * rel(st[o1], st[h]) + 3 * rel(st[o2], st[h]) + rel(st[o1], st[o2]);
@@ -654,6 +698,56 @@ mod tests {
         // a player with no chips gets the last prize
         let v = icm_values(&[10.0, 10.0, 0.0], &[50.0, 30.0, 20.0]);
         assert!((v[2] - 20.0).abs() < 1e-9 && (v[0] - 40.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn bounties_at_a_showdown() {
+        let (start, w) = ([40.0, 100.0, 65.0], [1.0, 10.0, 100.0]);
+        // all three all-in as far as they can be: 40, 65 and 65 in. Strengths: higher is better.
+        let inv = [40.0, 65.0, 65.0]; let no = [false; 3];
+        // seat 1 best: seats 0 and 2 are out (seat 2 put in all 65), both to seat 1
+        assert_eq!(showdown_bounties(start, inv, no, [0.0, 205.0, 0.0], [0, 2, 1], w), [0.0, 101.0, 0.0]);
+        // seat 0 best, then seat 2: seat 0 wins the main pot, seat 1 loses the side pot but has chips left: nobody is out
+        assert_eq!(showdown_bounties(start, inv, no, [120.0, 35.0, 50.0], [2, 0, 1], w), [0.0; 3]);
+        // seat 0 best, then seat 1: seat 2 is out, to seat 1, the only one who put in as much
+        assert_eq!(showdown_bounties(start, inv, no, [120.0, 85.0, 0.0], [2, 1, 0], w), [0.0, 100.0, 0.0]);
+        // seats 1 and 2 tie above seat 0: they share seat 0's bounty
+        assert_eq!(showdown_bounties(start, inv, no, [0.0, 120.0, 85.0], [0, 1, 1], w), [0.0, 0.5, 0.5]);
+        // a player who folded can neither be knocked out here nor win a bounty
+        assert_eq!(showdown_bounties(start, [40.0, 10.0, 40.0], [false, true, false], [0.0, 90.0, 115.0], [0, 2, 1], w), [0.0, 0.0, 1.0]);
+        // a player with chips behind who loses is not out
+        assert_eq!(showdown_bounties(start, [30.0, 30.0, 30.0], no, [10.0, 160.0, 35.0], [0, 2, 1], w), [0.0; 3]);
+    }
+
+    /// With bounties the payoff table moves by exactly the bounty where a player is knocked out, and nowhere else.
+    #[test]
+    fn bounties_change_only_the_knockouts() {
+        let spec = |b: Vec<f64>, paid: Option<f64>| Spec3 {
+            min_bet: 0.0, ranges: ["99-66,A9s-A6s".into(), "TT-77,AJs-A8s".into(), "AA-88,AKs-ATs".into()],
+            board: "Kh9s6d4c2s".into(), pot: 15.0, stack: 100.0, stacks: Some([40.0, 100.0, 65.0]),
+            bet_sizes: "50%".into(), raise_sizes: "60%".into(), max_raises: 1, allin_spr: 3.0, threads: 1, turn_cards: 0, river_cards: 0,
+            icm_payouts: vec![50.0, 30.0, 20.0], icm_others: vec![30.0, 12.0], icm_bounties: b, icm_bounty_paid_pct: paid, ..Default::default()
+        };
+        let plain = build_game(&spec(vec![], None), false).unwrap();
+        let zero = build_game(&spec(vec![0.0, 0.0, 0.0], None), false).unwrap();
+        let with = build_game(&spec(vec![8.0, 6.0, 4.0], Some(50.0)), false).unwrap();
+        let (ip, iz, iw) = (plain.icm.as_ref().unwrap(), zero.icm.as_ref().unwrap(), with.icm.as_ref().unwrap());
+        assert_eq!(ip.util, iz.util, "bounties of nothing change nothing");
+        let (mut knock, mut same) = (0, 0);
+        for (id, node) in plain.nodes.iter().enumerate() {
+            if !matches!(node.kind, Kind::FoldEnd | Kind::Showdown) { continue; }
+            let (a, b) = (&ip.util[ip.node_util[id] as usize], &iw.util[iw.node_util[id] as usize]);
+            // seat 0 (40 chips, the shortest) all-in at a showdown with both others in: whoever is strongest gets half of 8
+            let seat0_in = node.kind == Kind::Showdown && !node.folded[0] && (node.invested[0] - 40.0).abs() < 1e-9;
+            if !seat0_in { if node.kind == Kind::FoldEnd { assert_eq!(a, b); same += 1; } continue; }
+            if node.folded[1] || node.folded[2] { continue; }
+            // class for seat 1: seat 2 below me (0), seat 0 below me (0), seat 2 against seat 0 either way: 9*0 + 3*0 + x
+            for x in 0..3 { let d = (b[1][x] - a[1][x]) * iw.per_chip; assert!((d - 4.0).abs() < 1e-9 || (d - 4.0 - 2.0).abs() < 1e-9, "seat 1 strongest wins seat 0's bounty (and seat 2's when seat 2 is all-in too): {d}"); }
+            // seat 0 strongest: it wins no bounty unless it covers someone, and it covers nobody
+            for x in 0..3 { let cls = 9 * 0 + 3 * 0 + x; assert!(((b[0][cls] - a[0][cls]) * iw.per_chip).abs() < 1e-9); }
+            knock += 1;
+        }
+        assert!(knock > 0 && same > 0, "{knock} {same}");
     }
 
     /// Every kind of showdown against a count of every pair of opposing hands.

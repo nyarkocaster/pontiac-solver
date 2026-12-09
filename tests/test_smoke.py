@@ -557,3 +557,43 @@ def test_each_action_is_priced_per_hand(tmp_path):
         assert abs(sum(ev[a] * fr[a] for a in ev) - row["ev_bb"]) < 0.01
         # folding gives up everything the hand was worth; an action it takes often costs next to nothing
         assert cost["fold"] > 2 and cost[max(fr, key=fr.get)] < 0.1
+
+
+def test_knockout_bounties_in_prize_money_solves():
+    spot = json.loads((Path(__file__).parent.parent / "examples" / "icm_bubble_river.json").read_text())
+    names = spot["players"]
+    stacks = spot["icm"]["stacks_bb"]
+    short, big = sorted(names, key=lambda n: stacks[n])
+    plain = pontiac.solve(spot)
+    with_icm = lambda extra: {**spot, "icm": {**spot["icm"], **extra}}
+    # bounties of nothing change nothing
+    zero = pontiac.solve(with_icm({"bounties": {n: 0 for n in names}}))
+    assert zero["ev_bb"] == plain["ev_bb"]
+    # the bigger stack can knock the shorter one out: its result goes up, and it calls the short stack's all-in more often
+    ko = pontiac.solve(with_icm({"bounties": {n: 8 for n in names}}))
+    assert ko["ev_bb"][big] > plain["ev_bb"][big] + 0.01
+    # a progressive bounty of twice the size, half paid at once and the rest not counted, is the same game
+    pko = pontiac.solve(with_icm({"bounties": {n: 16 for n in names}, "bounty_paid_pct": 50}))
+    assert pko["ev_bb"] == ko["ev_bb"]
+    # counting part of what goes on the winner's own bounty is worth more to the player who can win one
+    more = pontiac.solve(with_icm({"bounties": {n: 16 for n in names}, "bounty_paid_pct": 50, "bounty_added_pct": 50}))
+    assert more["ev_bb"][big] > pko["ev_bb"][big]
+    for bad in ({"bounties": {names[0]: 5}}, {"bounties": {n: -1 for n in names}}, {"bounties": {n: 5 for n in names}, "bounty_paid_pct": 150}):
+        with pytest.raises(pontiac.SolverError): pontiac.solve(with_icm(bad))
+
+
+def test_knockout_bounties_with_three_players():
+    spot = {**THREE, "rake": None, "icm": {"payouts": [50, 30, 20], "others_bb": [30, 12]}}
+    spot.pop("rake")
+    plain = pontiac.solve(spot)
+    zero = pontiac.solve({**spot, "icm": {**spot["icm"], "bounties": [0, 0, 0]}})
+    assert zero["ev_bb"] == plain["ev_bb"]
+    ko = pontiac.solve({**spot, "icm": {**spot["icm"], "bounties": [10, 10, 10]}})
+    names = spot["players"]
+    stacks = spot["stacks_bb"]
+    biggest = max(names, key=lambda n: stacks[n])
+    # the biggest stack cannot be knocked out and can win bounties: its result goes up
+    assert ko["ev_bb"][biggest] > plain["ev_bb"][biggest]
+    pko = pontiac.solve({**spot, "icm": {**spot["icm"], "bounties": [20, 20, 20], "bounty_paid_pct": 50}})
+    assert pko["ev_bb"] == ko["ev_bb"]
+    with pytest.raises(pontiac.SolverError): pontiac.solve({**spot, "icm": {**spot["icm"], "bounties": [5, 5]}})

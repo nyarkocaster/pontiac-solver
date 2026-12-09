@@ -179,12 +179,19 @@ def preflop(stack_bb, open_sizes=(2.0,), limp=True, reraise=3.0, small_blind=0.5
     return _run(args)
 
 
-def pushfold3(stacks_bb, payouts=None, others_bb=None, small_blind=0.5, ante=0.0, bb_ante=0.0, iterations=200):
+def pushfold3(stacks_bb, payouts=None, others_bb=None, small_blind=0.5, ante=0.0, bb_ante=0.0, iterations=200,
+              bounties=None, bounty_paid_pct=None, bounty_added_pct=None):
     """Three-handed push/fold. `stacks_bb` is (button, small blind, big blind) before antes and
     blinds. With `payouts` (first prize first) players play for prize money (ICM) instead of chips;
     `others_bb` lists stacks of players still in the tournament but not in the hand. Returns six
     decisions (`btn_jam`, `sb_call`, `sb_jam`, `bb_call_btn`, `bb_call_sb`, `bb_call_both`), each
-    with `pct`, `range`, and `freq` / `edge` per hand class."""
+    with `pct`, `range`, and `freq` / `edge` per hand class.
+
+    `bounties` (button, small blind, big blind, in the units of the payouts; needs `payouts`) adds
+    knockout bounties: whoever knocks a player out wins that player's bounty. `bounty_paid_pct` is the
+    share paid at once (100 for a plain knockout or a mystery bounty's average, 50 for a progressive
+    knockout); `bounty_added_pct` is what the rest, which goes on the winner's own bounty, is counted
+    at (default 0: only the money paid at once counts)."""
     join = lambda xs: ",".join(str(x) for x in (xs or []))
     args = ["pushfold", "--stacks", join(stacks_bb), "--sb", str(small_blind), "--ante", str(ante),
             "--bb-ante", str(bb_ante), "--iterations", str(iterations)]
@@ -192,6 +199,12 @@ def pushfold3(stacks_bb, payouts=None, others_bb=None, small_blind=0.5, ante=0.0
         args += ["--payouts", join(payouts)]
     if others_bb:
         args += ["--others", join(others_bb)]
+    if bounties:
+        args += ["--bounties", join(bounties)]
+        if bounty_paid_pct is not None:
+            args += ["--bounty-paid", str(bounty_paid_pct)]
+        if bounty_added_pct is not None:
+            args += ["--bounty-added", str(bounty_added_pct)]
     return _run(args)
 
 

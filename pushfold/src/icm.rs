@@ -65,6 +65,8 @@ pub struct PotIcm {
     pub prize: f64,
     /// each player's prize-money value if the pot at the start of the spot were split
     pub split_value: [f64; 2],
+    /// what knocking each player out is worth to the other, in prize units ([out of position, in position]; zero: no bounties)
+    pub bounty_worth: [f64; 2],
 }
 
 impl PotIcm {
@@ -74,9 +76,22 @@ impl PotIcm {
         if others.len() > 7 { return Err("Prize money: at most 7 other players.".into()); }
         let total: f64 = behind[0] + behind[1] + pot + others.iter().sum::<f64>();
         let prize: f64 = payouts.iter().take(2 + others.len()).sum();
-        let mut s = PotIcm { behind, others, payouts, pot, per_chip: prize / total, prize, split_value: [0.0; 2] };
+        let mut s = PotIcm { behind, others, payouts, pot, per_chip: prize / total, prize, split_value: [0.0; 2], bounty_worth: [0.0; 2] };
         s.split_value = s.value([behind[0] + pot / 2.0, behind[1] + pot / 2.0]);
         Ok(s)
+    }
+    /// Adds knockout bounties: `bounties` on [out of position, in position] in prize units, `paid_pct` the share
+    /// paid at once (absent = 100; 50 for a progressive knockout), `added_pct` what the rest, which goes on the
+    /// winner's own bounty, is counted at (absent = 0).
+    pub fn with_bounties(mut self, bounties: &[f64], paid_pct: Option<f64>, added_pct: Option<f64>) -> Result<PotIcm, String> {
+        if bounties.is_empty() { return Ok(self); }
+        if bounties.len() != 2 { return Err("Bounties: give two, one for each player in the hand, or none.".into()); }
+        if bounties.iter().any(|&b| !(b >= 0.0) || !b.is_finite()) { return Err("A bounty cannot be negative.".into()); }
+        let (paid, added) = (paid_pct.unwrap_or(100.0), added_pct.unwrap_or(0.0));
+        if !(0.0..=100.0).contains(&paid) || !(0.0..=100.0).contains(&added) { return Err("The bounty percentages run from 0 to 100.".into()); }
+        let k = paid / 100.0 + (1.0 - paid / 100.0) * added / 100.0;
+        self.bounty_worth = [bounties[0] * k, bounties[1] * k];
+        Ok(self)
     }
     /// Prize-money value for both players given their final stacks.
     pub fn value(&self, stacks: [f64; 2]) -> [f64; 2] {
@@ -95,7 +110,10 @@ impl PotIcm {
                 let q = 1 - p;
                 let mut win = [0.0; 2]; win[p] = self.behind[p] + self.pot + a_f; win[q] = self.behind[q] - a_f;
                 let mut lose = [0.0; 2]; lose[p] = self.behind[p] - a_f; lose[q] = self.behind[q] + self.pot + a_f;
-                row[p] = [(self.value(win)[p] - self.split_value[p]) / self.per_chip, 0.0, (self.value(lose)[p] - self.split_value[p]) / self.per_chip];
+                // winning every chip the other player had knocks them out and pays their bounty. A hand that ends
+                // in a fold never does: a player with the whole stack in cannot fold.
+                let knocked = if a_f >= self.behind[q] - 0.5 { self.bounty_worth[q] } else { 0.0 };
+                row[p] = [(self.value(win)[p] + knocked - self.split_value[p]) / self.per_chip, 0.0, (self.value(lose)[p] - self.split_value[p]) / self.per_chip];
             }
             (a, row)
         }).collect()
@@ -106,4 +124,33 @@ impl PotIcm {
     pub fn split_pct(&self, player: usize) -> f64 { self.split_value[player] / self.prize * 100.0 }
     /// Share of the prize pool (percent) if this player gave the pot up now.
     pub fn give_up_pct(&self, player: usize) -> f64 { let mut st = self.behind; st[1 - player] += self.pot; self.value(st)[player] / self.prize * 100.0 }
+}
+
+#[cfg(test)]
+mod bounty_tests {
+    use super::PotIcm;
+    #[test]
+    fn a_bounty_is_paid_only_for_winning_the_other_players_whole_stack() {
+        // out of position has 300 behind, in position 800; the pot is 100; one more player waits with 500
+        let plain = PotIcm::new([300.0, 800.0], vec![500.0], vec![50.0, 30.0, 20.0], 100.0).unwrap();
+        let none = plain.clone().with_bounties(&[], None, None).unwrap();
+        let with = plain.clone().with_bounties(&[6.0, 9.0], Some(50.0), None).unwrap();
+        assert_eq!(with.bounty_worth, [3.0, 4.5]);
+        let amounts = [0, 100, 299, 300];
+        assert_eq!(format!("{:?}", plain.table(&amounts)), format!("{:?}", none.table(&amounts)));
+        let (a, b) = (plain.table(&amounts), with.table(&amounts));
+        for k in 0..amounts.len() {
+            let all_in = amounts[k] == 300;
+            // in position (1) wins: it gets the short stack's bounty only when all 300 went in
+            let d = (b[k].1[1][0] - a[k].1[1][0]) * with.per_chip;
+            assert!((d - if all_in { 3.0 } else { 0.0 }).abs() < 1e-9, "{k}: {d}");
+            // out of position (0) wins: in position still has chips, so nothing is paid
+            assert!((b[k].1[0][0] - a[k].1[0][0]).abs() < 1e-12);
+            // losing and tying are unchanged for both
+            for p in 0..2 { assert_eq!(b[k].1[p][1], a[k].1[p][1]); assert_eq!(b[k].1[p][2], a[k].1[p][2]); }
+        }
+        // counting half of the part that goes on the winner's own bounty
+        assert_eq!(plain.clone().with_bounties(&[6.0, 9.0], Some(50.0), Some(50.0)).unwrap().bounty_worth, [4.5, 6.75]);
+        assert!(plain.clone().with_bounties(&[1.0], None, None).is_err() && plain.with_bounties(&[1.0, -1.0], None, None).is_err());
+    }
 }

@@ -364,6 +364,7 @@
           <b>Solved for prize money.</b>
           After this spot you hold <b>{{ summary.icm.base_share[heroIdx].toFixed(2) }}%</b> of the prize pool on average<template v-if="summary.locked"> (<b>{{ summary.icm.locked_share[heroIdx].toFixed(2) }}%</b> {{ manualLocks.length ? "with the locks in place" : "against this player" }})</template>,
           against {{ summary.icm.split[heroIdx].toFixed(2) }}% if the pot were split and {{ summary.icm.give_up[heroIdx].toFixed(2) }}% if you gave it up now.
+          <span v-if="hasBounty" data-bounty-note>The figure after the spot includes the bounty money won on average.</span>
           Amounts won and lost on this screen are prize money in chip-sized units, so the two players' shares of the pot add up to less than the pot: the players sitting out gain when you two clash.
         </div>
                 <div v-if="summary?.locked" class="rounded-xl border border-mine bg-mine-light p-3">
@@ -653,6 +654,8 @@ const secs = (s: number) => (s < 90 ? `${Math.round(s)}s` : `${Math.round(s / 60
 // a spot handed over by the spot builder replaces the built-in scenarios
 const custom = ref<{ res: ScenarioResult; format: "live" | "hu" } | null>(null);
 const override = ref<Record<string, unknown>>({});
+/** whether the prize-money solve on screen counts knockout bounties */
+const hasBounty = computed(() => !!(override.value?.icm as { bounties?: number[] } | undefined)?.bounties?.some((x) => x > 0));
 const built = computed(() => custom.value?.res ?? scenario.value.build(seat.value, opponent.value, openSize.value, stackIn.value));
 const emit = defineEmits<{ (e: "new"): void }>();
 // `slot`: which backend solve this screen shows. `active`: it is the result on screen that takes the

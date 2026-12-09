@@ -177,7 +177,15 @@ fn icm_setup(spot: &Spot) -> Result<Option<Icm>, String> {
     }
     if (behind[0].min(behind[1]) - eff).abs() > 0.5 { return Err("icm.stacks_bb: the smaller of the two stacks must equal effective_stack_bb".into()); }
     if spot.tree.rake_rate > 0.0 { return Err("icm cannot be combined with rake".into()); }
-    let icm = Icm::new(behind, others, payouts, spot.tree.starting_pot as f64)?;
+    // "bounties": {"SB": 5, "BB": 5} in the units of the payouts; "bounty_paid_pct" (default 100; 50 for a progressive
+    // knockout) and "bounty_added_pct" (what the part added to the winner's own bounty counts for; default 0)
+    let mut bounties: Vec<f64> = vec![];
+    if let Some(b) = v.get("bounties") {
+        let b = b.as_object().ok_or("icm.bounties: give an amount for each player by name, like {\"SB\": 5, \"BB\": 5}")?;
+        for p in 0..2 { bounties.push(b.get(&spot.names[p]).and_then(|x| x.as_f64()).ok_or(format!("icm.bounties needs both players: {} and {}", spot.names[0], spot.names[1]))?); }
+    }
+    let pct = |k: &str| -> Result<Option<f64>, String> { match v.get(k) { None => Ok(None), Some(x) => x.as_f64().map(Some).ok_or(format!("icm.{k} needs a number from 0 to 100")) } };
+    let icm = Icm::new(behind, others, payouts, spot.tree.starting_pot as f64)?.with_bounties(&bounties, pct("bounty_paid_pct")?, pct("bounty_added_pct")?)?;
     Ok(Some(icm))
 }
 
@@ -1035,7 +1043,9 @@ fn main() {
             let st = list("--stacks")?;
             if st.len() != 3 { return Err("--stacks needs three numbers in big blinds: button, small blind, big blind (use --stack for heads-up)".into()); }
             let spot = pushfold::three::Spot3 { stacks: [st[0], st[1], st[2]], small_blind: num("--sb", 0.5)?, ante: num("--ante", 0.0)?, bb_ante: num("--bb-ante", 0.0)?,
-                payouts: list("--payouts")?, others: list("--others")?, iterations: num("--iterations", 200.0)? as usize };
+                payouts: list("--payouts")?, others: list("--others")?,
+                bounties: list("--bounties")?, bounty_paid_pct: flag("--bounty-paid").map(|_| num("--bounty-paid", 100.0)).transpose()?, bounty_added_pct: flag("--bounty-added").map(|_| num("--bounty-added", 0.0)).transpose()?,
+                iterations: num("--iterations", 200.0)? as usize };
             let r = pushfold::three::solve(&spot)?;
             let mut v = serde_json::to_value(&r).map_err(|e| e.to_string())?;
             let m = v.as_object_mut().unwrap();

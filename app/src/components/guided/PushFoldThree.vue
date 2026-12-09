@@ -35,6 +35,23 @@
         </label>
         <label v-if="playFor === 'prizes'" class="field"><span>Prizes, first first</span><input v-model="payoutText" class="input w-full" placeholder="50, 30, 20" /></label>
         <label v-if="playFor === 'prizes'" class="field col-span-2"><span>Other players' stacks (not in this hand)</span><input v-model="othersText" class="input w-full" placeholder="none, or e.g. 1800, 2400" /></label>
+        <label v-if="playFor === 'prizes'" class="field">
+          <span>Bounties</span>
+          <select v-model="bountyKind" class="input w-full" aria-label="Kind of bounty">
+            <option value="none">None</option>
+            <option value="ko">Knockout or mystery (all paid at once)</option>
+            <option value="pko">Progressive (half paid at once)</option>
+          </select>
+        </label>
+        <label v-if="playFor === 'prizes' && bountyKind !== 'none'" class="field"><span>Button, small blind, big blind</span><input v-model="bountyText" class="input w-full" placeholder="5, 5, 5" aria-label="Bounty on the button, the small blind and the big blind, in the units of the prizes" /></label>
+        <p v-if="playFor === 'prizes' && bountyKind !== 'none'" class="col-span-2 text-xs text-muted">
+          In the same units as the prizes. {{ bountyKind === "pko" ? "Half of a bounty is paid at once; the other half goes on the winner's own bounty." : "For a mystery bounty, enter the average bounty." }}
+          <template v-if="bountyKind === 'pko'">
+            What that second half is worth is an estimate, so it is a setting: count it at
+            <input v-model.number="bountyAdded" type="number" min="0" max="100" step="5" class="input !w-16 !py-0 inline-block" aria-label="Percent of the half added to the winner's bounty that is counted" />%.
+            At 0 only the money paid at once counts.
+          </template>
+        </p>
       </div>
       <button class="btn-go w-full mt-4" :disabled="busy || !!problem" @click="run">{{ busy ? "Working…" : "Find the ranges" }}</button>
       <p v-if="problem" class="text-sm font-bold text-danger mt-2" role="alert">{{ problem }}</p>
@@ -52,7 +69,7 @@
             <div v-if="res.value_before" class="text-xs text-muted tabular-nums">before: {{ res.value_before[i].toFixed(2) }}<br />({{ signed(res.value[i] - res.value_before[i]) }})</div>
           </div>
         </div>
-        <p v-if="res.value_before" class="hint fact mt-2">Figures are expected prize money, in the units you typed the prizes in. "Before" is the value of the stack before antes and blinds; the difference is what this seat costs or earns on average.</p>
+        <p v-if="res.value_before" class="hint fact mt-2">Figures are expected prize money{{ res.bounty_worth?.some((x) => x > 0) ? ", with the bounty money each seat wins on average," : "," }} in the units you typed the prizes in. "Before" is the value of the stack before antes and blinds; the difference is what this seat costs or earns on average.</p>
       </div>
 
       <div class="panel mt-3 text-sm">
@@ -121,6 +138,9 @@ const ante = ref(1);
 const playFor = ref<"prizes" | "chips">("prizes");
 const payoutText = ref("50, 30, 20");
 const othersText = ref("");
+const bountyKind = ref<"none" | "ko" | "pko">("none");
+const bountyText = ref("5, 5, 5");
+const bountyAdded = ref(0);
 const res = ref<PushFold3 | null>(null);
 const busy = ref(false);
 const error = ref("");
@@ -135,6 +155,11 @@ const problem = computed(() => {
     const p = nums(payoutText.value);
     if (!p.length || p.some((x) => !(x >= 0))) return "Enter the prizes as numbers, first place first.";
     if (nums(othersText.value).some((x) => !(x > 0))) return "Other stacks must be numbers above zero.";
+    if (bountyKind.value !== "none") {
+      const b = nums(bountyText.value);
+      if (b.length !== 3 || b.some((x) => !(x >= 0))) return "Enter three bounties: button, small blind, big blind.";
+      if (bountyKind.value === "pko" && !(bountyAdded.value >= 0 && bountyAdded.value <= 100)) return "The share counted runs from 0 to 100.";
+    }
   }
   return "";
 });
@@ -154,6 +179,7 @@ async function run() {
       stacks: [stackBb.value[0], stackBb.value[1], stackBb.value[2]], small_blind: sb.value / bb.value,
       ante: anteKind.value === "each" ? a : 0, bb_ante: anteKind.value === "bb" ? a : 0,
       payouts: playFor.value === "prizes" ? nums(payoutText.value) : [], others: playFor.value === "prizes" ? nums(othersText.value).map((x) => x / bb.value) : [],
+      ...(playFor.value === "prizes" && bountyKind.value !== "none" ? { bounties: nums(bountyText.value), bounty_paid_pct: bountyKind.value === "pko" ? 50 : 100, bounty_added_pct: bountyKind.value === "pko" ? bountyAdded.value || 0 : 0 } : {}),
     });
   } catch (e) { error.value = String((e as Error).message ?? e); }
   finally { busy.value = false; }

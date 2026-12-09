@@ -23,7 +23,7 @@ async function call0<T>(cmd: string, args0: Record<string, unknown> = {}): Promi
 
 export interface Leak { player: number; street: string; effect: string; strength: number }
 /** Prize-money setup, in the same chip units as the spot's pot and stack. */
-export interface IcmSpec { payouts: number[]; oop_stack: number; ip_stack: number; others: number[] }
+export interface IcmSpec { payouts: number[]; oop_stack: number; ip_stack: number; others: number[]; bounties?: number[]; bounty_paid_pct?: number; bounty_added_pct?: number }
 export interface StudySpec {
   oop_range: string; ip_range: string; board: string; pot: number; stack: number;
   oop_flop_bet: string; ip_flop_bet: string; turn_bet: string; river_bet: string; raise: string;

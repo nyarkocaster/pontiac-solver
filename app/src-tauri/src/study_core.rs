@@ -376,6 +376,15 @@ pub struct IcmSpec {
     /// stacks of players still in the tournament who are not in this hand
     #[serde(default)]
     pub others: Vec<f64>,
+    /// knockout bounties on [out of position, in position], in the units of the prizes; empty = none
+    #[serde(default)]
+    pub bounties: Vec<f64>,
+    /// percent of a bounty paid at once (absent = 100; 50 for a progressive knockout)
+    #[serde(default)]
+    pub bounty_paid_pct: Option<f64>,
+    /// what the part added to the winner's own bounty is counted at, in percent (absent = 0)
+    #[serde(default)]
+    pub bounty_added_pct: Option<f64>,
 }
 
 /// What the solve means in prize money: shares of the prize pool, in percent, [out of position, in position].
@@ -392,7 +401,7 @@ pub fn pot_icm(spec: &StudySpec) -> Result<Option<pushfold::icm::PotIcm>, String
     let eff = spec.stack as f64;
     let behind = [if i.oop_stack > 0.0 { i.oop_stack } else { eff }, if i.ip_stack > 0.0 { i.ip_stack } else { eff }];
     if (behind[0].min(behind[1]) - eff).abs() > 0.5 { return Err("Prize money: the smaller of the two players' stacks must equal the stack behind set for the spot.".into()); }
-    pushfold::icm::PotIcm::new(behind, i.others.clone(), i.payouts.clone(), spec.pot as f64).map(Some)
+    pushfold::icm::PotIcm::new(behind, i.others.clone(), i.payouts.clone(), spec.pot as f64)?.with_bounties(&i.bounties, i.bounty_paid_pct, i.bounty_added_pct).map(Some)
 }
 
 fn default_one() -> f32 {

@@ -34,8 +34,50 @@ pub struct Spot3 {
     /// stacks of players still in the tournament who are not in this hand
     #[serde(default)]
     pub others: Vec<f64>,
+    /// knockout bounties on the button, small blind and big blind, in the units of the prizes; empty = none.
+    /// Only with prizes: a bounty is money, and a hand played for chips has nothing to set it against.
+    #[serde(default)]
+    pub bounties: Vec<f64>,
+    /// percent of a bounty paid at once to whoever knocks the player out: 100 for a plain knockout or a
+    /// mystery bounty (give the average bounty), 50 for a progressive knockout. Absent = 100.
+    #[serde(default)]
+    pub bounty_paid_pct: Option<f64>,
+    /// what the rest, which is added to the winner's own bounty, is counted at, in percent. Absent = 0:
+    /// only the money paid at once is counted.
+    #[serde(default)]
+    pub bounty_added_pct: Option<f64>,
     #[serde(default)]
     pub iterations: usize,
+}
+
+/// What knocking each player out is worth to the player who does it.
+pub fn bounty_worth(bounties: &[f64], paid_pct: Option<f64>, added_pct: Option<f64>) -> Result<[f64; 3], String> {
+    if bounties.is_empty() { return Ok([0.0; 3]); }
+    if bounties.len() != 3 { return Err("give three bounties, one for each player in the hand, or none".into()); }
+    if bounties.iter().any(|&b| !(b >= 0.0) || !b.is_finite()) { return Err("a bounty cannot be negative".into()); }
+    let paid = paid_pct.unwrap_or(100.0); let added = added_pct.unwrap_or(0.0);
+    if !(0.0..=100.0).contains(&paid) || !(0.0..=100.0).contains(&added) { return Err("the bounty percentages run from 0 to 100".into()); }
+    let k = paid / 100.0 + (1.0 - paid / 100.0) * added / 100.0;
+    Ok([bounties[0] * k, bounties[1] * k, bounties[2] * k])
+}
+
+/// Bounty money won in a three-way all-in. A player is knocked out when all their chips went in and none
+/// came back; the bounty goes to the best hand among the players who had them covered, shared on a tie.
+pub fn bounties_3way(r: [f64; 3], dead: f64, rank: [u8; 3], worth: [f64; 3]) -> [f64; 3] {
+    let mut out = [0.0; 3];
+    if worth.iter().all(|&x| x == 0.0) { return out; }
+    let fin = finals_3way(r, dead, rank);
+    let mut sorted = r; sorted.sort_by(|a, b| b.partial_cmp(a).unwrap());
+    let cap = sorted[1];
+    let c = [r[0].min(cap), r[1].min(cap), r[2].min(cap)];
+    for p in 0..3 {
+        if fin[p] > 1e-9 || worth[p] == 0.0 { continue; }
+        let cover: Vec<usize> = (0..3).filter(|&q| q != p && c[q] >= c[p] - 1e-12).collect();
+        let Some(best) = cover.iter().map(|&q| rank[q]).min() else { continue };
+        let winners: Vec<usize> = cover.into_iter().filter(|&q| rank[q] == best).collect();
+        for &q in &winners { out[q] += worth[p] / winners.len() as f64; }
+    }
+    out
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -47,6 +89,8 @@ pub struct PushFold3 {
     pub stacks_bb: [f64; 3],
     pub small_blind: f64, pub ante: f64, pub bb_ante: f64,
     pub payouts: Vec<f64>, pub others_bb: Vec<f64>,
+    /// the bounties as given, and what knocking each player out was counted as worth (all zero: no bounties)
+    pub bounties: Vec<f64>, pub bounty_worth: [f64; 3],
     /// "chips" or "prize money"
     pub playing_for: String,
     /// what `value` and `edge` are measured in
@@ -103,6 +147,8 @@ impl Spot3 {
         if self.payouts.iter().any(|&p| p < 0.0) || self.others.iter().any(|&p| p <= 0.0) { return Err("prizes cannot be negative and other stacks must be above zero".into()); }
         if self.payouts.len() > 6 || self.others.len() > 7 { return Err("at most 6 prizes and 7 other stacks".into()); }
         let icm_mode = !self.payouts.is_empty();
+        let worth = bounty_worth(&self.bounties, self.bounty_paid_pct, self.bounty_added_pct)?;
+        if !icm_mode && worth.iter().any(|&x| x > 0.0) { return Err("bounties need prizes: give the payouts too".into()); }
         let value = |f: [f64; 3]| -> [f64; 3] {
             if !icm_mode { return [f[0] - s[0], f[1] - s[1], f[2] - s[2]]; }
             let mut all = f.to_vec(); all.extend_from_slice(&self.others);
@@ -118,6 +164,8 @@ impl Spot3 {
                 let mut f = [r[0] - extra[0], r[1] - extra[1], r[2] - extra[2]];
                 f[win] += m + pot; f[lose] -= m;
                 out[n] = value(f);
+                // the loser is out when the winner had them covered
+                if f[lose] <= 1e-9 { out[n][win] += worth[lose]; }
             }
             // a tie: each keeps their own chips and they share what was already in the middle
             let mut f = [r[0] - extra[0], r[1] - extra[1], r[2] - extra[2]];
@@ -128,7 +176,11 @@ impl Spot3 {
         let base = tri_base();
         let counts = |t: usize| u16::from_le_bytes([THREE[t * 2], THREE[t * 2 + 1]]) as f32;
         let probs = |t: usize, o: usize| THREE[NTRI * 2 + t * 13 + o] as f32 / 255.0;
-        let pat_val: Vec<[f64; 3]> = PATTERNS.iter().map(|p| value(finals_3way(r, dead, *p))).collect();
+        let pat_val: Vec<[f64; 3]> = PATTERNS.iter().map(|p| {
+            let (mut v, b) = (value(finals_3way(r, dead, *p)), bounties_3way(r, dead, *p, worth));
+            for q in 0..3 { v[q] += b[q]; }
+            v
+        }).collect();
         let n3 = NC * NC * NC;
         let mut w = vec![0f32; n3];
         let mut ug = [vec![0f32; n3], vec![0f32; n3], vec![0f32; n3]];
@@ -285,10 +337,58 @@ pub fn solve(spot: &Spot3) -> Result<PushFold3, String> {
     Ok(PushFold3 {
         players: ["BTN".into(), "SB".into(), "BB".into()], stacks_bb: spot.stacks, small_blind: spot.small_blind, ante: spot.ante, bb_ante: spot.bb_ante,
         payouts: spot.payouts.clone(), others_bb: spot.others.clone(),
+        bounties: spot.bounties.clone(), bounty_worth: bounty_worth(&spot.bounties, spot.bounty_paid_pct, spot.bounty_added_pct)?,
         playing_for: if icm_mode { "prize money".into() } else { "chips".into() },
-        value_unit: if icm_mode { "prize, in the units the payouts were given in".into() } else { "big blinds per hand".into() },
+        value_unit: if icm_mode { if spot.bounties.iter().any(|&b| b > 0.0) { "prize and bounty money, in the units the payouts were given in".into() } else { "prize, in the units the payouts were given in".into() } } else { "big blinds per hand".into() },
         value: [r(ev[0], 4), r(ev[1], 4), r(ev[2], 4)], value_before: before,
         max_gain: [r(gain[0], 5), r(gain[1], 5), r(gain[2], 5)],
         decisions, classes, iterations: iters,
     })
+}
+
+#[cfg(test)]
+mod bounty_tests {
+    use super::*;
+    fn spot(stacks: [f64; 3], bounties: Vec<f64>) -> Spot3 {
+        Spot3 { stacks, small_blind: 0.5, ante: 0.0, bb_ante: 0.0, payouts: vec![50.0, 30.0, 20.0], others: vec![], bounties, bounty_paid_pct: None, bounty_added_pct: None, iterations: 0 }
+    }
+    #[test]
+    fn what_a_bounty_is_counted_as() {
+        assert_eq!(bounty_worth(&[], None, None).unwrap(), [0.0; 3]);
+        assert_eq!(bounty_worth(&[10.0, 20.0, 30.0], None, None).unwrap(), [10.0, 20.0, 30.0]);
+        // progressive: half in cash, the other half not counted unless asked for
+        assert_eq!(bounty_worth(&[10.0, 20.0, 30.0], Some(50.0), None).unwrap(), [5.0, 10.0, 15.0]);
+        assert_eq!(bounty_worth(&[10.0, 20.0, 30.0], Some(50.0), Some(50.0)).unwrap(), [7.5, 15.0, 22.5]);
+        assert!(bounty_worth(&[1.0, 2.0], None, None).is_err() && bounty_worth(&[1.0, -2.0, 3.0], None, None).is_err());
+    }
+    #[test]
+    fn a_heads_up_all_in_pays_the_bounty_only_when_the_loser_was_covered() {
+        // small blind 8, big blind 15: the big blind covers. Button folded.
+        let (plain, with) = (spot([12.0, 8.0, 15.0], vec![]).build().unwrap(), spot([12.0, 8.0, 15.0], vec![4.0, 6.0, 9.0]).build().unwrap());
+        // uc = small blind against big blind: [small blind wins, big blind wins, tie], each a value per seat
+        for seat in 0..3 { assert!((with.uc[2][seat] - plain.uc[2][seat]).abs() < 1e-12, "a tie pays no bounty"); }
+        // the big blind wins and knocks the small blind out: the big blind gets the small blind's 6
+        assert!((with.uc[1][2] - plain.uc[1][2] - 6.0).abs() < 1e-12);
+        assert!((with.uc[1][1] - plain.uc[1][1]).abs() < 1e-12 && (with.uc[1][0] - plain.uc[1][0]).abs() < 1e-12);
+        // the small blind wins: the big blind still has 7 big blinds, nobody is out, nothing is paid
+        for seat in 0..3 { assert!((with.uc[0][seat] - plain.uc[0][seat]).abs() < 1e-12); }
+        // folds pay nothing
+        for seat in 0..3 { assert_eq!(with.ua[seat], plain.ua[seat]); assert_eq!(with.ud[seat], plain.ud[seat]); }
+    }
+    #[test]
+    fn three_way_all_ins_with_a_side_pot() {
+        let (r, w) = ([5.0, 10.0, 20.0], [1.0, 10.0, 100.0]);
+        // seat 1 best, seat 2 next, seat 0 worst: seat 0 is out, to seat 1; seat 1 wins and stays
+        assert_eq!(bounties_3way(r, 0.0, [2, 0, 1], w), [0.0, 1.0, 0.0]);
+        // seat 2 best: both others are out, both bounties to seat 2
+        assert_eq!(bounties_3way(r, 0.0, [1, 2, 0], w), [0.0, 0.0, 11.0]);
+        // seat 0 best takes the main pot; seat 1 loses the side pot to seat 2, the only player covering it
+        assert_eq!(bounties_3way(r, 0.0, [0, 2, 1], w), [0.0, 0.0, 10.0]);
+        // seats 1 and 2 tie for best: they share seat 0's bounty; neither is out
+        assert_eq!(bounties_3way(r, 0.0, [1, 0, 0], w), [0.0, 0.5, 0.5]);
+        // seat 0 ties seat 1 for best: seat 0 gets chips back and is not out; nobody is out
+        assert_eq!(bounties_3way(r, 0.0, [0, 0, 1], w), [0.0, 0.0, 0.0]);
+        // the biggest stack can never be knocked out
+        for rank in [[0u8, 1, 2], [0, 2, 1], [1, 0, 2], [2, 0, 1], [1, 2, 0], [2, 1, 0]] { assert!(bounties_3way(r, 0.0, rank, [0.0, 0.0, 7.0]).iter().all(|&x| x == 0.0)); }
+    }
 }

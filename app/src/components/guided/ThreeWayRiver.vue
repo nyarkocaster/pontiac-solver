@@ -268,6 +268,7 @@
           After this spot {{ players[heroSolved].name === "You" || players[heroSolved].name.startsWith("You ") ? "you hold" : players[heroSolved].name + " holds" }}
           <b>{{ (which === "locked" && summary.locked ? summary.icm.locked_share : summary.icm.base_share)[heroSolved].toFixed(2) }}%</b> of the prize pool on average,
           against {{ summary.icm.split[heroSolved].toFixed(2) }}% if the pot were shared out now.
+          <span v-if="icm?.bounties?.some((x) => x > 0)" data-bounty-note>The figures after the spot include the bounty money won on average.</span>
           <span class="text-muted">Others: {{ [0, 1, 2].filter((i) => i !== heroSolved).map((i) => `${players[i].name} ${(which === "locked" && summary!.locked ? summary!.icm!.locked_share : summary!.icm!.base_share)[i].toFixed(2)}%`).join(", ") }}.</span>
           Amounts won and lost on this screen are prize money in chip-sized units, so the three shares of the pot add up to less than the pot: players outside the hand gain when these three clash, and a player who folds still gains or loses by how the others finish.
         </div>
@@ -664,7 +665,9 @@ async function countCombos() {
 }
 
 /** Set when the spot on screen is played for prize money (only from Study a spot, tournaments). */
-const icm = ref<{ payouts: number[]; others: number[] } | null>(null);
+const icm = ref<{ payouts: number[]; others: number[]; bounties?: number[]; bounty_paid_pct?: number; bounty_added_pct?: number } | null>(null);
+/** the bounty settings as the solver takes them (nothing when there are none) */
+const bountySpec = (i: { bounties?: number[]; bounty_paid_pct?: number; bounty_added_pct?: number } | null | undefined) => (i?.bounties?.length === 3 ? { icm_bounties: i.bounties, icm_bounty_paid_pct: i.bounty_paid_pct ?? 100, icm_bounty_added_pct: i.bounty_added_pct ?? 0 } : {});
 const leaks = computed<api.Leak3[]>(() => {
   if (habitSeat.value < 0 || habitSeat.value === hero.value) return [];
   const prof = PROFILES.find((p) => p.id === profileId.value);
@@ -688,7 +691,7 @@ const spec = computed<api.Spec3>(() => {
     bet_sizes: s.bet, raise_sizes: s.raise, max_raises: s.max, allin_spr: 1.0, threads: 0,
     turn_cards: detail.value.turn, river_cards: board.value.length === 5 ? 0 : detail.value.river,
     accuracy_pct: accuracyFor(board.value.length, ownAccuracy.value), max_iter: ([400, 300, 600][board.value.length - 3] ?? 600) * (ownAccuracy.value > 0 ? 10 : 1), leaks: leaks.value,
-    ...(icm.value ? { icm_payouts: icm.value.payouts, icm_others: icm.value.others.map((x) => x * scale.value) } : {}),
+    ...(icm.value ? { icm_payouts: icm.value.payouts, icm_others: icm.value.others.map((x) => x * scale.value), ...bountySpec(icm.value) } : {}),
     ...(removedLines.value.length ? { removed_lines: removedLines.value } : {}),
     ...(addedSizes.value.length ? { added_sizes: addedSizes.value } : {}),
   };
@@ -744,7 +747,7 @@ const progressPct = computed(() => {
   const byIter = progress.value[2] ? progress.value[1] / progress.value[2] : 0;
   return Math.round(100 * Math.max(byAccuracy, byIter));
 });
-type Custom3 = { minBet?: number; format: "cash" | "tourney"; names: string[]; ranges: string[]; hero: number; pot: number; stacks: number[]; board: number[]; rakePct: number; rakeCap: number; habitSeat: number; profile: string | null; sizingId: string; own?: Own3; accuracyPct?: number; laterId: string; icm?: { payouts: number[]; others: number[] }; /** bets and raises left out of the tree (the simpler tree) */ removed?: string[]; /** sizes added at single decisions, as Spec3.added_sizes takes them */ added?: string[]; /** the line to show once solved */ goto?: number[]; /** the cards of a pasted hand, tracked on the result */ heroHand?: string; /** the pasted hand's play after the flop, in the setup's units, for the review */ line?: api.Review3Step[] };
+type Custom3 = { minBet?: number; format: "cash" | "tourney"; names: string[]; ranges: string[]; hero: number; pot: number; stacks: number[]; board: number[]; rakePct: number; rakeCap: number; habitSeat: number; profile: string | null; sizingId: string; own?: Own3; accuracyPct?: number; laterId: string; icm?: { payouts: number[]; others: number[]; bounties?: number[]; bounty_paid_pct?: number; bounty_added_pct?: number }; /** bets and raises left out of the tree (the simpler tree) */ removed?: string[]; /** sizes added at single decisions, as Spec3.added_sizes takes them */ added?: string[]; /** the line to show once solved */ goto?: number[]; /** the cards of a pasted hand, tracked on the result */ heroHand?: string; /** the pasted hand's play after the flop, in the setup's units, for the review */ line?: api.Review3Step[] };
 /** Size and time of a spot from the spot builder, without touching what is on this screen. */
 async function previewCustom(p: Custom3): Promise<{ text: string; problem: string; slow?: string; mb?: number }> {
   const sz = sizingFor(p.sizingId, p.own);
@@ -757,7 +760,7 @@ async function previewCustom(p: Custom3): Promise<{ text: string; problem: strin
     flop_bet_sizes: sz.flop, flop_max_raises: sz.turnMax, turn_bet_sizes: sz.turn, turn_max_raises: sz.turnMax, bet_sizes: sz.bet, raise_sizes: sz.raise, max_raises: sz.max,
     turn_cards: d.turn, river_cards: p.board.length === 5 ? 0 : d.river, leaks: [],
     accuracy_pct: accuracyFor(p.board.length, p.accuracyPct), max_iter: ([400, 300, 600][p.board.length - 3] ?? 600) * (p.accuracyPct ? 10 : 1),
-    icm_payouts: p.icm?.payouts ?? [], icm_others: (p.icm?.others ?? []).map((x) => x * k),
+    icm_payouts: p.icm?.payouts ?? [], icm_others: (p.icm?.others ?? []).map((x) => x * k), ...bountySpec(p.icm),
   };
   try {
     const e = await api.mwEstimate(sp);
@@ -789,7 +792,7 @@ async function applyCustom(p: Custom3) {
   hero.value = p.hero; pot.value = p.pot; stacks.splice(0, 3, p.stacks[0], p.stacks[1], p.stacks[2]);
   board.value = [...p.board]; rakePct.value = p.rakePct; rakeCap.value = p.rakeCap;
   removedLines.value = [...(p.removed ?? [])]; addedSizes.value = [...(p.added ?? [])];
-  habitSeat.value = p.habitSeat; icm.value = p.icm && p.format === "tourney" ? { payouts: [...p.icm.payouts], others: [...p.icm.others] } : null;
+  habitSeat.value = p.habitSeat; icm.value = p.icm && p.format === "tourney" ? { ...p.icm, payouts: [...p.icm.payouts], others: [...p.icm.others] } : null;
   if (p.profile && PROFILES.some((x) => x.id === p.profile)) profileId.value = p.profile;
   await nextTick();
   ownSizes.value = p.own ? { ...p.own } : null; ownAccuracy.value = p.accuracyPct ?? 0;

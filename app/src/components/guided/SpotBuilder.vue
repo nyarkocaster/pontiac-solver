@@ -567,6 +567,26 @@
                 Each result of the hand is valued by what the stacks it leaves are worth in prizes (the Independent Chip Model), so a player who can be knocked out plays tighter.
                 Stacks at this table come from step 1.
               </p>
+              <label class="field mt-2">
+                <span>Bounties</span>
+                <select v-model="bountyKind" class="input w-full" aria-label="Kind of bounty">
+                  <option value="none">None</option>
+                  <option value="ko">Knockout or mystery (all paid at once)</option>
+                  <option value="pko">Progressive (half paid at once)</option>
+                </select>
+              </label>
+              <template v-if="bountyKind !== 'none'">
+                <label class="field mt-2"><span>Bounty on {{ spot.players.map((p) => p.name).join(", ") }}</span><input v-model="bountyText" class="input w-full" :placeholder="spot.players.map(() => '5').join(', ')" aria-label="The bounty on each player in the hand, in the order named, in the units of the prizes" /></label>
+                <p class="hint fact mt-2">
+                  In the same units as the prizes. Whoever wins all of a player's chips at a showdown wins that player's bounty, so a player who has the others covered calls and bets wider.
+                  {{ bountyKind === "pko" ? "Half of a bounty is paid at once; the other half goes on the winner's own bounty." : "For a mystery bounty, enter the average bounty." }}
+                  <template v-if="bountyKind === 'pko'">
+                    What that second half is worth is an estimate, so it is a setting: count it at
+                    <input v-model.number="bountyAdded" type="number" min="0" max="100" step="5" class="input !w-16 !py-0 inline-block" aria-label="Percent of the half added to the winner's bounty that is counted" />%.
+                    At 0 only the money paid at once counts.
+                  </template>
+                </p>
+              </template>
               <p v-if="icmProblem" class="mt-1 font-bold text-danger">{{ icmProblem }}</p>
             </template>
           </div>
@@ -671,7 +691,7 @@ export interface Solve3 {
   /** the pasted hand's play after the flop, for the review: `who` is the index in `names`, amounts in the setup's units */
   line?: Line3Step[];
   /** play for prize money: prizes (first place first) and the stacks, in big blinds, of players not in the hand */
-  icm?: { payouts: number[]; others: number[] };
+  icm?: { payouts: number[]; others: number[]; bounties?: number[]; bounty_paid_pct?: number; bounty_added_pct?: number };
 }
 const emit = defineEmits<{ (e: "done", kind: "guided" | "threeway"): void }>();
 
@@ -853,6 +873,11 @@ const rakePct = ref(0); const rakeCap = ref(0);
 
 // tournament prize money (two-player pots): prizes, plus every stack not in the hand
 const icmOn = ref(false); const icmPayouts = ref("50, 30, 20"); const icmExtra = ref("");
+const bountyKind = ref<"none" | "ko" | "pko">("none"); const bountyText = ref(""); const bountyAdded = ref(0);
+/** the bounties in the order of the players in the hand, with zeros allowed */
+const bountyList = computed(() => bountyText.value.split(/[,\s]+/).filter(Boolean).map(Number));
+/** what goes to the solver with the prizes: nothing when there are no bounties */
+const bountyPart = computed(() => (bountyKind.value === "none" ? {} : { bounties: bountyList.value, bounty_paid_pct: bountyKind.value === "pko" ? 50 : 100, bounty_added_pct: bountyKind.value === "pko" ? Number(bountyAdded.value) || 0 : 0 }));
 const numList = (t: string) => t.split(/[,\s]+/).map((x) => Number(x)).filter((x) => Number.isFinite(x) && x > 0);
 const icmOthers = computed(() => [...pre.value.out.map((x) => x.behind), ...spot.value.left.map((x) => x.behind), ...numList(icmExtra.value)].filter((x) => x > 0));
 const icmActive = computed(() => icmOn.value && table.game === "tourney" && (spot.value.players.length === 2 || spot.value.players.length === 3));
@@ -861,6 +886,11 @@ const icmProblem = computed(() => {
   if (!numList(icmPayouts.value).length) return "Enter at least one prize.";
   if (icmOthers.value.length > 7) return "Prize money works with up to 7 players outside the hand. Combine or drop the smallest stacks.";
   if (!icmOthers.value.length) return "With nobody else left in the tournament, prize money and chips are the same game.";
+  if (bountyKind.value !== "none") {
+    const b = bountyList.value;
+    if (b.length !== spot.value.players.length || b.some((x) => !(x >= 0))) return `Enter ${spot.value.players.length === 2 ? "two" : "three"} bounties, one for each player in the hand, in the order named.`;
+    if (bountyKind.value === "pko" && !(Number(bountyAdded.value) >= 0 && Number(bountyAdded.value) <= 100)) return "The share counted runs from 0 to 100.";
+  }
   return "";
 });
 
@@ -907,7 +937,7 @@ function payload(): { two?: Solve2; three?: Solve3 } {
       },
       format: tourney ? "hu" : "live", chips: k, board: [...board.value], profile, heroHand: heroHand.value, line: board.value.length === 3 ? reviewLine(oop.seat, ip.seat, k) : undefined, autoSizes: autoSizes.value,
       overrides: { oop_flop_bet: oop.raisedLast ? sizes.pfrFlop : sizes.callerFlop, ip_flop_bet: oop.raisedLast ? sizes.callerFlop : sizes.pfrFlop, turn_bet: sizes.turn, river_bet: sizes.river, raise: sizes.raise, accuracy_pct: accuracyPct.value, min_bet: Math.max(1, Math.round(table.bb * k)), ...advOverrides(),
-        ...(icmActive.value && icmOthers.value.length && numList(icmPayouts.value).length ? { icm: { payouts: numList(icmPayouts.value), oop_stack: Math.round(oop.behind * k), ip_stack: Math.round(ip.behind * k), others: icmOthers.value.map((x) => Math.round(x * k)) } } : {}) },
+        ...(icmActive.value && icmOthers.value.length && numList(icmPayouts.value).length ? { icm: { payouts: numList(icmPayouts.value), oop_stack: Math.round(oop.behind * k), ip_stack: Math.round(ip.behind * k), others: icmOthers.value.map((x) => Math.round(x * k)), ...bountyPart.value } } : {}) },
     } };
   }
   return { three: {
@@ -915,7 +945,7 @@ function payload(): { two?: Solve2; three?: Solve3 } {
     board: [...board.value], rakePct: tourney ? 0 : rakePct.value, rakeCap: tourney ? 0 : rakeCap.value, habitSeat: hab ? ps.indexOf(hab) : -1, profile, sizingId: sizing3.value, ...(sizing3.value === "own" ? { own: { ...own3, max: Math.max(1, Math.min(6, Number(own3.max) || 3)) } } : {}), ...(Number(acc3.value) > 0 ? { accuracyPct: Number(acc3.value) } : {}), laterId: later3.value === "own" ? `t${board.value.length === 3 ? ownTurn.value : 0}r${ownRiver.value}` : later3.value,
     ...(heroHand.value ? { heroHand: heroHand.value } : {}),
     ...(board.value.length === 3 && reviewLine3(ps.map((p) => p.seat)) ? { line: reviewLine3(ps.map((p) => p.seat)) } : {}),
-    ...(icmActive.value && icmOthers.value.length && numList(icmPayouts.value).length ? { icm: { payouts: numList(icmPayouts.value), others: [...icmOthers.value] } } : {}),
+    ...(icmActive.value && icmOthers.value.length && numList(icmPayouts.value).length ? { icm: { payouts: numList(icmPayouts.value), others: [...icmOthers.value], ...bountyPart.value } } : {}),
   } };
 }
 
@@ -1073,10 +1103,10 @@ watch(() => (problem.value ? "" : JSON.stringify(payload())), (key) => {
 // ---- the setup as one value: remembered between sessions, saved by name, listed after each solve
 const mineOpen = ref(false); const setupName = ref("");
 interface Setup { v: 1; table: TableSetup; blindId: string; seats: SeatInput[]; hero: string; keep: string[]; edits: Record<string, string>; board: number[]; exploitSeat: string;
-  sizes: typeof sizes; adv: typeof adv; accuracyPct: number; autoSizes: boolean; sizing3: string; later3: string; touched3: boolean; own3?: typeof own3; acc3?: number | ""; ownLater?: [number, number]; rakePct: number; rakeCap: number; icmOn: boolean; icmPayouts: string; icmExtra: string }
+  sizes: typeof sizes; adv: typeof adv; accuracyPct: number; autoSizes: boolean; sizing3: string; later3: string; touched3: boolean; own3?: typeof own3; acc3?: number | ""; ownLater?: [number, number]; rakePct: number; rakeCap: number; icmOn: boolean; bountyKind?: string; bountyText?: string; bountyAdded?: number; icmPayouts: string; icmExtra: string }
 const snapshot = (): Setup => JSON.parse(JSON.stringify({ v: 1, table, blindId: blindId.value, seats, hero: hero.value, keep: keep.value, edits, board: board.value, exploitSeat: exploitSeat.value,
   sizes, adv, accuracyPct: accuracyPct.value, autoSizes: autoSizes.value, sizing3: sizing3.value, later3: later3.value, touched3: touched3.value, own3, acc3: acc3.value, ownLater: [ownTurn.value, ownRiver.value], rakePct: rakePct.value, rakeCap: rakeCap.value,
-  icmOn: icmOn.value, icmPayouts: icmPayouts.value, icmExtra: icmExtra.value }));
+  icmOn: icmOn.value, icmPayouts: icmPayouts.value, icmExtra: icmExtra.value, bountyKind: bountyKind.value, bountyText: bountyText.value, bountyAdded: bountyAdded.value }));
 let restoring = false;
 async function restore(d: unknown): Promise<boolean> {
   const x = d as Partial<Setup> | null;
@@ -1098,6 +1128,7 @@ async function restore(d: unknown): Promise<boolean> {
     accuracyPct.value = x.accuracyPct ?? 0.5; autoSizes.value = !!x.autoSizes;
     rakePct.value = x.rakePct ?? 0; rakeCap.value = x.rakeCap ?? 0;
     icmOn.value = !!x.icmOn; icmPayouts.value = x.icmPayouts ?? icmPayouts.value; icmExtra.value = x.icmExtra ?? "";
+    bountyKind.value = x.bountyKind === "ko" || x.bountyKind === "pko" ? x.bountyKind : "none"; bountyText.value = x.bountyText ?? ""; bountyAdded.value = Number(x.bountyAdded) || 0;
     await nextTick();
     if (x.sizing3) sizing3.value = x.sizing3; if (x.later3) later3.value = x.later3; if (x.own3) Object.assign(own3, x.own3); acc3.value = x.acc3 ?? ""; if (x.ownLater) [ownTurn.value, ownRiver.value] = x.ownLater;
     exploitSeat.value = x.exploitSeat ?? "";
