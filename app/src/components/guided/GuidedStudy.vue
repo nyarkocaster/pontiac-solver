@@ -521,6 +521,31 @@
                 <p v-if="!(node.kind === 'player' && node.combos.length)" class="text-sm text-muted">The list of every hand shows at a decision. Pick a card or go back a step.</p>
               </div>
               <div v-if="sideTab === 'review'" class="mt-3">
+        <div v-if="preReview?.rows.length || preMissing" class="bg-surface border border-rule rounded-xl p-4" data-prereview>
+          <h2 class="font-display font-extrabold text-lg">Before the flop</h2>
+          <p v-if="preMissing" class="hint fact mt-1">{{ preMissing }}</p>
+          <template v-if="preReview?.rows.length">
+            <p class="hint fact mt-1">
+              Each of your plays before the flop, priced for {{ handClass(lastPayloadHand) }} from the solved {{ preReview.chart }} chart. A play the chart makes at least 5% of the time with the hand, or one within 0.02 bb of the best, counts as right.
+              In total: <b :class="preReview.total > 0.25 ? 'text-danger' : ''">{{ preReview.total.toFixed(2) }} bb</b>.
+            </p>
+            <div class="overflow-x-auto">
+              <table class="w-full text-sm mt-3">
+                <thead><tr class="text-left text-xs text-muted border-b border-rule"><th class="font-normal py-1 pr-3">Decision</th><th class="font-normal pr-3">You played</th><th class="font-normal pr-3">The chart, with this hand (what each is worth, bb)</th><th class="font-normal pr-3 text-right">Gave up</th><th class="font-normal"></th></tr></thead>
+                <tbody>
+                  <tr v-for="(r, i) in preReview.rows" :key="i" class="border-b border-rule align-top">
+                    <td class="py-1.5 pr-3">{{ r.situation }}</td>
+                    <td class="py-1.5 pr-3"><b>{{ r.actions[r.chosen] }}</b><div v-if="r.playedAs" class="text-xs text-muted">you made it a {{ r.playedAs }} bb; this is the closest size in the chart</div></td>
+                    <td class="py-1.5 pr-3"><span v-for="(f, a) in r.freqs" :key="a" class="inline-block mr-3 whitespace-nowrap" :class="a === r.best ? 'font-bold' : ''">{{ r.actions[a] }} {{ pct(f) }} <span class="text-muted font-normal">({{ r.values[a].toFixed(2) }})</span></span></td>
+                    <td class="py-1.5 pr-3 text-right tabular-nums font-bold" :class="r.loss >= 0.25 && r.freqs[r.chosen] < 0.05 ? 'text-danger' : ''">{{ r.loss <= 0.02 || r.freqs[r.chosen] >= 0.05 ? "–" : r.loss.toFixed(2) + " bb" }}</td>
+                    <td class="py-1.5">{{ preVerdict(r) }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <p v-if="preReview.note" class="text-sm mt-2">{{ preReview.note }}</p>
+          </template>
+        </div>
         <div v-if="review || reviewError" class="bg-surface border border-rule rounded-xl p-4">
           <h2 class="font-display font-extrabold text-lg">Your hand, decision by decision</h2>
           <p v-if="reviewError" class="text-sm font-bold text-danger mt-1">{{ reviewError }}</p>
@@ -592,6 +617,7 @@ import LockSetList from "./LockSetList.vue";
 import { useLockSets } from "../../guided/lockSets";
 import TableView from "./TableView.vue";
 import Practice from "./Practice.vue";
+import { handClass, preVerdict, reviewPreflop, type PreLine, type PreReview } from "../../guided/preflopReview";
 import DiffView from "./DiffView.vue";
 import { engine2 } from "../../guided/practice";
 import NotebookDrawer from "./NotebookDrawer.vue";
@@ -675,7 +701,7 @@ onBeforeUnmount(() => window.removeEventListener("resize", onResize));
 const wide = computed(() => wideNow.value && !props.narrow);
 const newSpot = () => emit("new"); // the result stays open in its tab
 watch(step, (v) => { if (v === "setup" && custom.value) emit("new"); });
-type Custom2 = { res: ScenarioResult; format: "live" | "hu"; board: number[]; profile: string | null; overrides: Record<string, unknown>; heroHand?: string; line?: api.ReviewStep[]; autoSizes?: boolean; /** chips per big blind for "hu" spots; 10 when missing (spots saved before 0.13.13) */ chips?: number; /** the decision to open the result at (actions and cards from the start) */ goto?: number[] };
+type Custom2 = { pre?: PreLine; res: ScenarioResult; format: "live" | "hu"; board: number[]; profile: string | null; overrides: Record<string, unknown>; heroHand?: string; line?: api.ReviewStep[]; autoSizes?: boolean; /** chips per big blind for "hu" spots; 10 when missing (spots saved before 0.13.13) */ chips?: number; /** the decision to open the result at (actions and cards from the start) */ goto?: number[] };
 /** "Pick the bet sizes for me": a rough first solve tries these sizes (percent of pot) and keeps each player's two most used */
 const SIZES_TRIED = [33, 50, 75, 100, 150];
 const autoSizes = ref(false);
@@ -724,11 +750,21 @@ async function loadCustom(p: Custom2): Promise<{ ok: boolean; error: string }> {
 // ---------- review of a pasted hand ----------
 const lastHeroHand = ref("");
 const review = ref<api.Review | null>(null); const reviewError = ref("");
+/** the hero's plays before the flop in a heads-up hand, priced from a solved chart (when one covers the stack) */
+const preReview = ref<PreReview | null>(null); const preMissing = ref("");
+const lastPayloadHand = computed(() => lastHeroHand.value || myHand.value || "AsAd");
 const reviewRows = computed(() => (review.value?.rows ?? []).map((r, i) => ({ r, i })).filter((x) => x.r.hero));
 /** Prices each of the hero's decisions in the pasted hand against the normal solve. */
 async function runReview() {
-  review.value = null; reviewError.value = "";
+  review.value = null; reviewError.value = ""; preReview.value = null; preMissing.value = "";
   const p = lastPayload;
+  if (p?.pre && p.heroHand) {
+    lastHeroHand.value = p.heroHand;
+    try {
+      preReview.value = await reviewPreflop(p.pre, p.heroHand);
+      if (!preReview.value) preMissing.value = `No solved chart covers ${p.pre.stack} bb ${p.pre.ante ? "with the ante" : "without an ante"} yet, so the plays before the flop are not priced.`;
+    } catch { preReview.value = null; }
+  }
   if (!p?.line?.length || !p.heroHand) return;
   lastHeroHand.value = p.heroHand;
   try { review.value = await sapi.studyReview("base", heroIdx.value, p.heroHand, p.line); }

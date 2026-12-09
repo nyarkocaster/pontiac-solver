@@ -646,6 +646,8 @@
 import { computed, nextTick, reactive, ref, watch } from "vue";
 import RangeSlider from "./RangeSlider.vue";
 import PreflopHU from "./PreflopHU.vue";
+import { reviewPreflop, type PreLine, type PreStep } from "../../guided/preflopReview";
+import { preRows } from "../../guided/leaks";
 import { chartsAt } from "../../guided/preflopCharts";
 import RangePaint from "./RangePaint.vue";
 import { memory } from "../../guided/memory";
@@ -676,7 +678,7 @@ const props = defineProps<{
   /** solves one hand out of sight and prices its decisions, for the leak finder */
   review2: (p: Solve2) => Promise<ReviewOutcome>; review3: (p: Solve3) => Promise<ReviewOutcome>;
 }>();
-export interface Solve2 { autoSizes?: boolean; res: ScenarioResult; format: "live" | "hu"; chips?: number; board: number[]; profile: string | null; heroHand?: string; overrides: Record<string, unknown>;
+export interface Solve2 { /** a heads-up hand's plays before the flop, for pricing them from a solved chart */ pre?: PreLine; autoSizes?: boolean; res: ScenarioResult; format: "live" | "hu"; chips?: number; board: number[]; profile: string | null; heroHand?: string; overrides: Record<string, unknown>;
   /** from a pasted hand history: what happened after the flop, for the hand review (amounts in the solve's chips) */
   line?: ReviewStep[] }
 /** One step of a played hand for the three-player review: `who` is the player's place in the solve. */
@@ -937,7 +939,7 @@ function payload(): { two?: Solve2; three?: Solve3 } {
         stack: Math.max(1, Math.round(Math.min(oop.behind, ip.behind) * k)), pfrIsOop: oop.raisedLast,
         description: pre.value.story + left, oopName: oop.name, ipName: ip.name,
       },
-      format: tourney ? "hu" : "live", chips: k, board: [...board.value], profile, heroHand: heroHand.value, line: board.value.length === 3 ? reviewLine(oop.seat, ip.seat, k) : undefined, autoSizes: autoSizes.value,
+      format: tourney ? "hu" : "live", chips: k, board: [...board.value], profile, heroHand: heroHand.value, ...(preLine() ? { pre: preLine()! } : {}), line: board.value.length === 3 ? reviewLine(oop.seat, ip.seat, k) : undefined, autoSizes: autoSizes.value,
       overrides: { oop_flop_bet: oop.raisedLast ? sizes.pfrFlop : sizes.callerFlop, ip_flop_bet: oop.raisedLast ? sizes.callerFlop : sizes.pfrFlop, turn_bet: sizes.turn, river_bet: sizes.river, raise: sizes.raise, accuracy_pct: accuracyPct.value, min_bet: Math.max(1, Math.round(table.bb * k)), ...advOverrides(),
         ...(icmActive.value && icmOthers.value.length && numList(icmPayouts.value).length ? { icm: { payouts: numList(icmPayouts.value), oop_stack: Math.round(oop.behind * k), ip_stack: Math.round(ip.behind * k), others: icmOthers.value.map((x) => Math.round(x * k)), ...bountyPart.value } } : {}) },
     } };
@@ -999,6 +1001,22 @@ watch(() => store.preflopLine, async (l) => {
 // the ranges of a heads-up line belong to the heads-up table: at any other table size the button and big blind
 // go back to the ranges suggested for their action, unless they were changed by hand since
 const chartSet: Record<string, string> = {};
+/** The plays before the flop of a heads-up tournament hand, as a solved chart names them. Nothing for other tables. */
+function preLine(): PreLine | null {
+  if (table.size !== 2 || !heroHand.value || (table.game === "cash" && rakePct.value > 0)) return null;
+  const btn = seat("BTN"), bb = seat("BB"); if (!btn || !bb) return null;
+  const unit = table.bb; const steps: PreStep[] = [];
+  if (btn.act === "limp") {
+    steps.push({ who: "SB", what: "limp" });
+    if (bb.act === "raise") { steps.push({ who: "BB", what: "raise", size: bb.raiseTo / unit }); steps.push({ who: "SB", what: "call" }); }
+    else steps.push({ who: "BB", what: "check" });
+  } else if (btn.act === "raise") {
+    steps.push({ who: "SB", what: "raise", size: btn.raiseTo / unit });
+    if (bb.act === "raise") { steps.push({ who: "BB", what: "raise", size: bb.raiseTo / unit }); steps.push({ who: "SB", what: "call" }); }
+    else steps.push({ who: "BB", what: "call" });
+  } else return null;
+  return { stack: table.startStack / unit, ante: table.ante === "none" ? 0 : 0.125, heroIsSB: hero.value === "BTN", steps };
+}
 watch(() => table.size, async (n) => {
   if (n === 2 || !fromPreflop.value) return;
   fromPreflop.value = "";
@@ -1333,7 +1351,10 @@ async function runLeaks() {
       row.secs = out.secs;
       if (leakStop && !out.ok) break; // stopped in the middle of this hand: it is not recorded, so it is done again next time
       if (out.ok && outside) row.note = `${outside} is not in the range suggested for this seat; it was added for the review.`;
-      if (out.ok) { row.state = "done"; row.rows = toBb(out, pre.value.pot / (table.game === "cash" ? table.bb : 1)); row.stopped = out.stopped; done++; } else { row.state = "failed"; row.note = out.error; }
+      if (out.ok) { row.state = "done"; row.rows = toBb(out, pre.value.pot / (table.game === "cash" ? table.bb : 1)); row.stopped = out.stopped; done++;
+        // a heads-up hand that a solved chart covers: its plays before the flop join the report
+        if (p.two?.pre && p.two.heroHand) { try { const pr = await reviewPreflop(p.two.pre, p.two.heroHand); if (pr) row.rows = [...preRows(pr.rows), ...row.rows]; } catch { /* the hand is reported without them */ } }
+      } else { row.state = "failed"; row.note = out.error; }
       leaks.value.push(row); keepLeaks();
     }
   } catch (e) { leakError.value = String((e as Error).message ?? e); }

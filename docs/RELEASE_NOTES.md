@@ -2,6 +2,7 @@
 
 **New in 0.15.0 (in progress, not released).** Builds of `main` carry this number so a test build can be told from the 0.14.0 release.
 
+- **Plays before the flop in hand review.** For a heads-up hand at a stack and ante a solved chart covers, the result page has "Before the flop": each of your plays (the open, the reply to a raise) with how the chart plays that kind of hand, what each play is worth in big blinds, and what yours gave up. A play the chart makes at least 5% of the time, or one within 0.02 bb of the best, counts as right. A raise of a size the chart does not have is priced as the nearest size, and says so. Where no chart covers the stack, one line says that. The leak finder adds these plays to its totals under "before the flop".
 - **Turn and river cards by kind.** "Which cards matter" (at any turn or river card of a result, two or three players) now also groups the cards by what they do to the board: pairs the board, makes three of a kind, third or fourth card of a suit, four to a straight, higher than the board, middle, low. Each kind shows how many cards it holds, how often the next player bets on them and how often the tracked player wins, as bars, with one sentence naming the kinds that stand furthest apart ("bets most when the card is a middle card (45%) and least when it pairs the board (27%)"). Each card is counted once, under the first kind it fits. This is the turn report and the river report for the line on screen: the solve already holds every card, so nothing is solved again.
 - **Difference: what changes at a decision between two solves.** "Difference" on a two-player result compares the decision on screen with the same decision in another open result (the same spot with another bet size, another stack, other ranges or another board card) or in this result with its locks. It shows how the whole range's play moves (bets and raises, checks and calls, folds; here, there and the change), what the decision is worth to the player in each, a chart of the change for every kind of hand, and the ten hands that change most. The same line is found in the other tree by the cards and by the kind of each play; where a bet is a different size there, it takes the nearest and says so ("the bet is 33% of the pot here and 75% there"). It also says when the two solves bring different ranges to the decision, and when the other solve has no such line.
 - **A "Blind against blind" quick start** in Study a spot, beside raise and call, raise and two callers, the 3-bet pot and the limped pot.
@@ -215,7 +216,9 @@ The first public release with ready-made downloads. Free and open source (AGPL-3
 
 - Heads-up postflop solving from the flop, turn or river, with node locks and opponent habits.
 - Three-player postflop solving with different stacks, side pots and rake.
-- Tournament prize money (ICM): all-in-or-fold ranges heads-up and three-handed, and postflop spots.
+- Tournament prize money (ICM): all-in-or-fold ranges three-handed, and postflop spots for two and three players, with knockout bounties.
+- Solved heads-up preflop charts, and the play before the flop as part of a heads-up spot.
+- Practice: hands dealt through any solve or chart, every decision graded and priced.
 - Study tools: hand charts, equity graphs, flop reports, blockers, a library of saved solves, hand-history import.
 - A headless interface for scripts: JSON in, JSON out, from the command line or Python (`docs/HEADLESS.md`).
 
@@ -227,8 +230,11 @@ The first public release with ready-made downloads. Free and open source (AGPL-3
 
 ## Known limits
 
-- Preflop: all-in or fold is solved exactly. Limps and small raises are an estimate, not a solution.
-- Three-player solves cannot be saved and reopened; three-player flop spots use a sample of later cards.
+- Preflop: all-in or fold is solved exactly, heads-up and three-handed. Heads-up limps and raises are solved charts at 15, 20, 25 and 30 bb with the ante and at 15 and 20 bb without; at other stacks, and with more players, limps and raises are an estimate, not a solution. The charts are for chips: no prize money, bounties or rake.
+- Three-player flop spots use a sample of later cards.
+- Practice, bounties, the difference view and the other additions of 0.15.0 were checked by the engines' own tests and in the browser development build. They have not yet been tried by a person in the Windows app.
+- Bounties count the money a knockout pays; they do not value a bigger stack for winning bounties in later hands. For a progressive knockout, what the half added to the winner's own bounty is worth is a setting (0 unless changed).
+- Practice from a reviewed decision, the difference view and plays before the flop in hand review are for two players. The leak finder's "before the flop" rows have been type-checked and not yet run on a real session.
 - Three-player solves on Apple-chip Macs run without the fast showdown code written for Intel and AMD chips, so they are slower there.
 
 Problems and suggestions: https://github.com/nyarkocaster/pontiac-solver/issues

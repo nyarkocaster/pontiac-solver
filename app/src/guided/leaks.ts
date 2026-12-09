@@ -33,6 +33,19 @@ export function toBb(o: ReviewOutcome, startPotBb: number): LeakRow[] {
   return o.rows.map((r) => ({ street: r.street, potBb: r.pot * k, did: r.did, best: r.best, didVerb: r.didVerb, bestVerb: r.bestVerb, lossBb: r.loss * k, share: r.share, nearest: r.nearest }));
 }
 
+/** the name the plays before the flop go under in the report */
+export const PRE_STREET = "before the flop";
+/** A heads-up hand's plays before the flop, priced from a solved chart, as rows of the report. Amounts are big blinds already. */
+export function preRows(rows: { actions: string[]; freqs: number[]; chosen: number; best: number; loss: number; playedAs: string }[]): LeakRow[] {
+  const verb = (label: string): Verb => (/^limp/i.test(label) ? "call" : /^re-raise/i.test(label) ? "raise" : verbOf(label));
+  return rows.map((r) => {
+    // a play the chart makes at least 5% of the time, or within 0.02 bb of the best, gives up nothing worth counting
+    const fine = (r.freqs[r.chosen] ?? 0) >= 0.05 || r.loss <= 0.02;
+    const loss = fine ? 0 : r.loss;
+    return { street: PRE_STREET, potBb: 2, did: r.actions[r.chosen], best: r.actions[fine ? r.chosen : r.best], didVerb: verb(r.actions[r.chosen]), bestVerb: verb(r.actions[fine ? r.chosen : r.best]), lossBb: loss, share: loss / 2, nearest: !!r.playedAs };
+  });
+}
+
 const DID: Record<Verb, string> = { fold: "Folded", check: "Checked", call: "Called", bet: "Bet", raise: "Raised", allin: "Went all-in" };
 const BEST: Record<Verb, string> = { fold: "folding", check: "checking", call: "calling", bet: "betting", raise: "raising", allin: "going all-in" };
 /** "Called where folding was best". The same kind of action at another size is its own group. */
@@ -55,7 +68,7 @@ export function summarise(all: LeakHand[], worstCount = 10): LeakSummary {
   const hands = all.filter((h) => h.state === "done");
   const rows = hands.flatMap((h) => h.rows.map((r) => ({ h, r })));
   const totalBb = rows.reduce((a, x) => a + x.r.lossBb, 0);
-  const byStreet = ["flop", "turn", "river"].map((street) => {
+  const byStreet = [PRE_STREET, "flop", "turn", "river"].map((street) => {
     const rs = rows.filter((x) => x.r.street === street);
     return { street, decisions: rs.length, lossBb: rs.reduce((a, x) => a + x.r.lossBb, 0), mistakes: rs.filter((x) => isMistake(x.r)).length };
   }).filter((s) => s.decisions > 0);
