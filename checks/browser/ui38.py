@@ -47,8 +47,8 @@ async def main():
         print("by hand:", " ".join((await h()).split()), "| seat cards:", await sec.locator("select:visible").count() > 0)
         await pg.get_by_role("button", name="Follow the preflop line instead").click(); await pg.wait_for_timeout(400)
         # a stack with no chart: the estimate
-        await pg.get_by_role("button", name="40 bb", exact=True).first.click(); await pg.wait_for_timeout(800)
-        print("40 bb:", " ".join((await sec.locator(".tools-side .panel").first.inner_text()).split())[:170])
+        await pg.get_by_role("button", name="60 bb", exact=True).first.click(); await pg.wait_for_timeout(800)
+        print("60 bb:", " ".join((await sec.locator(".tools-side .panel").first.inner_text()).split())[:170])
         await sec.get_by_role("button", name="Estimate").click()
         await pg.wait_for_function("() => document.querySelectorAll('button.action-go').length > 1", timeout=600000); await pg.wait_for_timeout(1000)
         print("estimate gives:", [" ".join(t.split())[:50] for t in await rows()])

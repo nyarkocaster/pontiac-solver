@@ -242,7 +242,7 @@
               </label>
               <label class="field"><span>Usual stack ({{ unit }})</span><input v-model.number="table.startStack" type="number" min="1" step="any" class="input w-28" @change="setAllStacks" /></label>
               <div v-if="table.game === 'tourney'" class="flex flex-wrap gap-1.5 pb-0.5">
-                <button v-for="n in [15, 20, 25, 30, 40, 60, 100]" :key="n" class="pill !py-1" :class="table.startStack === n ? 'pill-on' : ''" @click="table.startStack = n; setAllStacks()">{{ n }} bb</button>
+                <button v-for="n in [10, 15, 20, 25, 30, 40, 60, 100]" :key="n" class="pill !py-1" :class="table.startStack === n ? 'pill-on' : ''" @click="table.startStack = n; setAllStacks()">{{ n }} bb</button>
               </div>
               <div v-else class="text-sm text-muted pb-2">{{ Math.round(table.startStack / table.bb) }} big blinds deep</div>
             </div>
