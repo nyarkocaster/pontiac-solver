@@ -60,7 +60,7 @@ export interface LeakSummary {
   byStreet: { street: string; decisions: number; lossBb: number; mistakes: number }[];
   byKind: { label: string; count: number; lossBb: number }[];
   /** `what` says it without amounts ("called where folding was best"): the solve's own chip amounts mean little across hands */
-  worst: { no: number; cards: string; board: string; street: string; what: string; lossBb: number; potBb: number }[];
+  worst: { no: number; cards: string; board: string; players: number; street: string; what: string; lossBb: number; potBb: number }[];
 }
 
 /** Adds up the reviewed hands. Only finished hands count. */
@@ -80,7 +80,7 @@ export function summarise(all: LeakHand[], worstCount = 10): LeakSummary {
     k.count++; k.lossBb += r.lossBb; kinds.set(label, k);
   }
   const worst = rows.filter((x) => isDifference(x.r)).sort((a, b) => b.r.lossBb - a.r.lossBb).slice(0, worstCount)
-    .map(({ h, r }) => { const w = kindLabel(r.didVerb, r.bestVerb); return { no: h.no, cards: h.cards, board: h.board, street: r.street, what: w.charAt(0).toLowerCase() + w.slice(1), lossBb: r.lossBb, potBb: r.potBb }; });
+    .map(({ h, r }) => { const w = kindLabel(r.didVerb, r.bestVerb); return { no: h.no, cards: h.cards, board: h.board, players: h.players, street: r.street, what: w.charAt(0).toLowerCase() + w.slice(1), lossBb: r.lossBb, potBb: r.potBb }; });
   return {
     hands: hands.length, decisions: rows.length, totalBb, perHandBb: hands.length ? totalBb / hands.length : 0,
     mistakes: rows.filter((x) => isMistake(x.r)).length, cutShort: hands.filter((h) => h.stopped).length,

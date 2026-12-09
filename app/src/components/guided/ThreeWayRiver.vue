@@ -84,7 +84,7 @@
               </div>
               <template v-if="!resolving && node.cards.length > 1">
                 <h3 class="font-bold mt-4">Which cards matter</h3>
-                <CardReport class="mt-2" :board="node.board" :cards="node.cards" :names="players.map((p) => p.name)" :hero="heroSolved" :street="node.street === 'flop' ? 'turn' : 'river'" :reset-key="which + ':' + history.join(',')" :load="loadCard" @pick="deal($event)" />
+                <CardReport class="mt-2" :board="node.board" :cards="node.cards" :names="players.map((p) => p.name)" :hero="heroSolved" :street="node.street === 'flop' ? 'turn' : 'river'" :reset-key="which + ':' + history.join(',')" :fmt="money" :load="loadCard" @pick="deal($event)" />
               </template>
               <div v-if="canExact" class="mt-3 text-sm">
                 <label class="flex items-start gap-2 font-bold">
@@ -940,7 +940,7 @@ async function deal(card: number) {
 async function loadCard(id: number): Promise<CardRow> {
   const v = await sapi.mwNode(which.value, [...history.value, id], false);
   const bet = v.actions.reduce((a, name, i) => a + (/^(Bet|Raise|All-in)/.test(name) ? v.action_freqs[i] : 0), 0);
-  return { actor: v.kind === "player" ? players[v.player].name : "the next player", bet, equity: v.equity.map((e, i) => (v.folded[i] ? undefined : e)) as number[] };
+  return { actor: v.kind === "player" ? players[v.player].name : "the next player", bet, equity: v.equity.map((e, i) => (v.folded[i] ? undefined : e)) as number[], ev: summary.value?.icm ? undefined : [...v.ev] };
 }
 // ---------- locks made by hand ----------
 const RANKS_HI = "AKQJT98765432";

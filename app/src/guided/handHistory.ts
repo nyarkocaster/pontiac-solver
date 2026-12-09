@@ -89,12 +89,15 @@ export function parseHandHistory(pasted: string, asPlayer?: string): ParsedHand 
     const amounts = [...m[3].matchAll(/[$€£]?([\d,]*\.?\d+)/g)].map((x) => num(x[1]));
     if (verb === "folds") { if (first) inp.act = "fold"; else inp.reply = "fold"; }
     else if (verb === "checks") { if (first) inp.act = "limp"; }
-    else if (verb === "calls") { if (first) inp.act = raises ? "call" : "limp"; else inp.reply = "call"; }
+    else if (verb === "calls") { if (first) inp.act = raises ? "call" : "limp"; else if (inp.reply !== "raise") inp.reply = "call"; else notes.push(`${inp.seat} raised twice and then called a further raise; the hand is set up as far as the second raise.`); }
     else {
       raises++;
       const to = /raises/.test(verb) && amounts.length >= 2 ? amounts[amounts.length - 1] : amounts[amounts.length - 1] ?? 0;
-      if (!first && inp.act === "raise") notes.push(`${inp.seat} raised more than once before the flop; the last raise size is used.`);
-      inp.act = "raise"; inp.raiseTo = r1(to); inp.reply = "call";
+      if (!first && inp.act === "raise" && inp.reply !== "raise") { inp.reply = "raise"; inp.replyTo = r1(to); }
+      else {
+        if (!first && inp.act === "raise") notes.push(`${inp.seat} raised more than twice before the flop; the last raise size is used.`);
+        if (inp.reply === "raise") inp.replyTo = r1(to); else { inp.act = "raise"; inp.raiseTo = r1(to); inp.reply = "call"; }
+      }
       if (/all-?in/i.test(l)) notes.push(`${inp.seat} was all-in before the flop. With nothing left to bet, use Push / Fold for that decision instead.`);
     }
   }

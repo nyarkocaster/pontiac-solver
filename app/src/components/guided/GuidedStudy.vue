@@ -138,7 +138,7 @@
                   </template>
                 </div>
                 <h3 class="font-bold mt-5">Which cards matter</h3>
-                <CardReport class="mt-2" :board="node.board" :cards="node.cards" :names="[built.oopName, built.ipName]" :hero="heroIdx" :street="node.board.length === 3 ? 'turn' : 'river'" :reset-key="view + ':' + history.join(',')" :load="loadCard" @pick="play($event, cardLabel($event))" />
+                <CardReport class="mt-2" :board="node.board" :cards="node.cards" :names="[built.oopName, built.ipName]" :hero="heroIdx" :street="node.board.length === 3 ? 'turn' : 'river'" :reset-key="view + ':' + history.join(',')" :fmt="fmt" :load="loadCard" @pick="play($event, cardLabel($event))" />
               </template>
 
               <template v-else>
@@ -701,7 +701,7 @@ onBeforeUnmount(() => window.removeEventListener("resize", onResize));
 const wide = computed(() => wideNow.value && !props.narrow);
 const newSpot = () => emit("new"); // the result stays open in its tab
 watch(step, (v) => { if (v === "setup" && custom.value) emit("new"); });
-type Custom2 = { pre?: PreLine; res: ScenarioResult; format: "live" | "hu"; board: number[]; profile: string | null; overrides: Record<string, unknown>; heroHand?: string; line?: api.ReviewStep[]; autoSizes?: boolean; /** chips per big blind for "hu" spots; 10 when missing (spots saved before 0.13.13) */ chips?: number; /** the decision to open the result at (actions and cards from the start) */ goto?: number[] };
+type Custom2 = { practiceWorst?: boolean; pre?: PreLine; res: ScenarioResult; format: "live" | "hu"; board: number[]; profile: string | null; overrides: Record<string, unknown>; heroHand?: string; line?: api.ReviewStep[]; autoSizes?: boolean; /** chips per big blind for "hu" spots; 10 when missing (spots saved before 0.13.13) */ chips?: number; /** the decision to open the result at (actions and cards from the start) */ goto?: number[] };
 /** "Pick the bet sizes for me": a rough first solve tries these sizes (percent of pot) and keeps each player's two most used */
 const SIZES_TRIED = [33, 50, 75, 100, 150];
 const autoSizes = ref(false);
@@ -743,6 +743,12 @@ async function loadCustom(p: Custom2): Promise<{ ok: boolean; error: string }> {
   await startSolve();
   if (step.value === "results" && p.heroHand) { myHandInput.value = p.heroHand; await trackHand(); }
   if (step.value === "results") await runReview();
+  if (step.value === "results" && p.practiceWorst) {
+    // asked for from the leak report: straight to practising the decision that cost the most
+    p.practiceWorst = false;
+    const worst = reviewRows.value.map((x) => x.r).filter((r) => r.loss > 0).sort((a, b) => b.loss - a.loss)[0];
+    if (worst) { try { await practiceRow(worst); } catch { /* the review stays on screen */ } }
+  }
   if (step.value === "results" && p.goto?.length) { try { await jumpTo(p.goto); } catch { /* stay at the start */ } }
   return { ok: step.value === "results", error: error.value };
 }
@@ -1519,11 +1525,11 @@ async function loadCard(id: number): Promise<CardRow> {
     const key = history.value.join(",");
     if (cardNotes?.key !== key) cardNotes = { key, notes: new Map((await sapi.studyCards(history.value)).map((c) => [c.id, c])) };
     const c = cardNotes.notes.get(id);
-    if (c) return { actor: built.value.oopName, bet: c.bet, equity: [...c.equity] };
+    if (c) return { actor: built.value.oopName, bet: c.bet, equity: [...c.equity], ev: summary.value?.icm ? undefined : [...c.ev] };
   }
   const v = await nodeAt(view.value, [...history.value, id]);
   const bet = v.actions.reduce((a, name, i) => a + (/^(Bet|Raise|All-in)/.test(name) ? v.action_freqs[i] : 0), 0);
-  return { actor: v.player === 0 ? built.value.oopName : built.value.ipName, bet, equity: [...v.equity] };
+  return { actor: v.player === 0 ? built.value.oopName : built.value.ipName, bet, equity: [...v.equity], ev: summary.value?.icm ? undefined : [...v.ev] };
 }
 const displayBoard = computed(() => sortFlop(node.value?.board ?? []));
 const boardText = (b: string[]) => sortFlop(b).map((c) => c[0] + SUIT_SYMBOL[c[1]]).join(" ");

@@ -33,7 +33,9 @@ export const PLAYER_TYPES: { id: TypeId; label: string; help: string; open: numb
 const typeOf = (id: TypeId) => PLAYER_TYPES.find((t) => t.id === id) ?? PLAYER_TYPES[0];
 
 export type Act = "fold" | "limp" | "call" | "raise";
-export interface SeatInput { seat: string; act: Act; raiseTo: number; reply: "call" | "fold"; stack: number; type: TypeId }
+/** `reply` is the seat's answer to a later raise. "raise" (an earlier raiser raising again, to `replyTo`) is taken from
+ *  one seat only; the player it re-raises then answers with their own `reply`, and "raise" there counts as a call. */
+export interface SeatInput { seat: string; act: Act; raiseTo: number; reply: "call" | "fold" | "raise"; replyTo?: number; stack: number; type: TypeId }
 
 export interface FlopPlayer {
   seat: string; name: string; hero: boolean; type: TypeId; role: string; rangeKind: RangeKind;
@@ -47,7 +49,7 @@ export interface Preflop {
   /** seats that folded before the flop, with the stack each has left (for prize-money solves) */
   out: { seat: string; name: string; behind: number }[];
   /** per seat: what the seat may do now, and whether it has to answer a later raise */
-  options: Record<string, { acts: Act[]; needsReply: boolean; minRaise: number; facing: number }>;
+  options: Record<string, { acts: Act[]; needsReply: boolean; minRaise: number; facing: number; canReraise?: boolean; reFacing?: number }>;
   errors: string[];
 }
 
@@ -109,20 +111,49 @@ export function buildPreflop(table: TableSetup, inputs: SeatInput[], hero: strin
       story.push(`${name} ${raises === 1 ? "raises" : raises === 2 ? "3-bets" : "re-raises"} to ${fmtAmt(table, to)}`);
     }
   });
-  // players who acted before the last raise have to answer it (call or fold; no further re-raise here)
+  // players who acted before the last raise have to answer it: call, fold, or (an earlier raiser, once) raise again
+  let again = -1;
   if (lastRaiser >= 0) {
+    const before = lastRaiser;
     seats.forEach((st, i) => {
       const s = st.seat;
-      if (i >= lastRaiser || !inHand[s] || put[s] >= bet) return;
+      if (i >= before || !inHand[s] || put[s] >= bet) return;
       options[s].needsReply = true;
       const name = SEAT_NAME[s] ?? s;
-      if (st.reply === "fold") { inHand[s] = false; story.push(`${name} folds to the raise`); return; }
+      if (st.reply === "fold") { inHand[s] = false; story.push(`${name} folds to the ${again >= 0 ? "re-raise" : "raise"}`); return; }
       const was = kind[s];
+      const canAgain = again < 0 && (was === "open" || was === "iso" || was === "reraise");
+      options[s].canReraise = canAgain; options[s].reFacing = bet;
+      if (st.reply === "raise" && canAgain) {
+        const to = (st.replyTo ?? 0) > 0 ? st.replyTo! : r2(bet * 2.3);
+        if (to <= bet) errors.push(`${name}'s second raise has to be bigger than the bet before it (${fmtAmt(table, bet)}).`);
+        raises++; again = i; lastRaiser = i;
+        put[s] = to; bet = Math.max(bet, to);
+        kind[s] = "again";
+        role[s] = `${role[s]}, then ${raises === 3 ? "4-bets" : "5-bets"}`;
+        story.push(`${name} ${raises === 3 ? "4-bets" : "re-raises"} to ${fmtAmt(table, to)}`);
+        return;
+      }
       put[s] = bet;
-      kind[s] = was === "open" || was === "iso" || was === "reraise" ? "callraise" : raises >= 2 ? "call3" : "calliso";
+      kind[s] = was === "open" || was === "iso" || was === "reraise" ? (again >= 0 ? "callagain" : "callraise") : raises >= 2 ? "call3" : "calliso";
       role[s] = `${role[s]}, then calls the ${raises >= 3 ? "4-bet" : raises === 2 ? "3-bet" : "raise"}`;
       story.push(`${name} calls`);
     });
+    // after a second raise, everyone else still short of the bet answers it: the player it was made against by
+    // their own answer, a player who had already called the raise before it by folding
+    if (again >= 0) {
+      seats.forEach((st, i) => {
+        const s = st.seat;
+        if (i === again || !inHand[s] || put[s] >= bet) return;
+        const name = SEAT_NAME[s] ?? s;
+        if (i !== before) { inHand[s] = false; story.push(`${name} folds to the re-raise`); return; }
+        options[s].needsReply = true; options[s].reFacing = bet;
+        if (st.reply === "fold") { inHand[s] = false; story.push(`${name} folds to the re-raise`); return; }
+        put[s] = bet; kind[s] = "callagain";
+        role[s] = `${role[s]}, then calls the ${raises === 3 ? "4-bet" : "5-bet"}`;
+        story.push(`${name} calls`);
+      });
+    }
   }
 
   const pot = r2(order.reduce((a, s) => a + put[s], 0) + dead);
@@ -146,6 +177,15 @@ export function buildPreflop(table: TableSetup, inputs: SeatInput[], hero: strin
         // an earlier raiser who calls a re-raise: the better part of their range, without the hands that would raise again
         const was = openOf(s, st.type);
         return { text: without(raising(Math.min(was * 0.45, 14) * Math.max(1, t.call * 0.8)), "AA,KK"), rk: "call" };
+      }
+      case "again": {
+        // an earlier raiser who raises again: the top of the range, with a few suited aces that block the best hands
+        const pct = Math.min(openOf(s, st.type) * 0.14, raises >= 4 ? 1.6 : 4.5) * t.reraise;
+        return { text: raising(Math.max(0.9, pct)), rk: "open" };
+      }
+      case "callagain": {
+        // the player who was raised again and calls: strong hands short of the very best, which would raise once more
+        return { text: without(raising(Math.max(2.2, 3.4 * Math.max(1, t.call * 0.8))), "AA"), rk: "call" };
       }
       case "call3": return { text: calling(2.6 * callM), rk: "call" };
       case "calliso": return { text: calling(13 * callM), rk: "call" };

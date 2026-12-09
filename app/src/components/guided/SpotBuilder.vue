@@ -5,7 +5,7 @@
         <div class="flex items-center justify-between gap-3">
           <h1 class="font-display font-extrabold text-2xl leading-tight tracking-tight whitespace-nowrap">Study a spot</h1>
         <div class="flex gap-1.5">
-            <button v-for="q in quickStarts.filter((x) => x.id !== 'bvb' || table.size > 2)" :key="q.id" class="pill" :title="q.help" @click="applyQuick(q.id)">{{ q.label }}</button>
+            <button v-for="q in quickStarts.filter((x) => (x.id !== 'bvb' && x.id !== 'squeeze') || table.size > 2)" :key="q.id" class="pill" :title="q.help" @click="applyQuick(q.id)">{{ q.label }}</button>
             <button v-if="user.queue.length" class="pill" :class="queueOpen ? 'pill-on' : ''" title="Spots lined up to be solved one after another" @click="queueOpen = !queueOpen">Queue ({{ waiting }} waiting)</button>
             <button class="pill" :class="mineOpen ? 'pill-on' : ''" title="Setups you saved, and the last spots you solved" @click="mineOpen = !mineOpen">My spots{{ user.setups.length + user.recent.length ? ` (${user.setups.length + user.recent.length})` : "" }}</button>
             <button class="pill" :class="hhOpen ? 'pill-on' : ''" title="Fill everything in from a hand you played" @click="hhOpen = !hhOpen">Paste a hand history</button>
@@ -154,7 +154,10 @@
                       <td class="py-0.5 pr-2 tabular-nums">#{{ w.no }}</td><td class="pr-2 font-mono">{{ w.cards }}</td><td class="pr-2 font-mono">{{ w.board }}</td>
                       <td class="pr-2"><span class="capitalize">{{ w.street }}</span>: {{ w.what }} <span class="text-muted">(pot {{ bb1(w.potBb) }})</span></td>
                       <td class="pr-2 text-right tabular-nums font-bold">{{ bb1(w.lossBb) }}</td>
-                      <td class="text-right"><button class="btn-quiet !py-0.5" :disabled="leaksRunning" @click="studyLeak(w.no)">Study</button></td>
+                      <td class="text-right whitespace-nowrap">
+                        <button v-if="w.players === 2 && w.street !== PRE_STREET" class="btn-quiet !py-0.5 mr-1" :disabled="leaksRunning || !!solving" data-leak-practice title="Solves this hand again and opens Practice at its costliest decision: the same cards, dealt again and again against new cards for the other player" @click="practiceLeak(w.no)">Practice</button>
+                        <button class="btn-quiet !py-0.5" :disabled="leaksRunning" @click="studyLeak(w.no)">Study</button>
+                      </td>
                     </tr>
                   </tbody>
                 </table>
@@ -280,7 +283,12 @@
                 <select v-if="pre.options[st.seat]?.needsReply" v-model="st.reply" class="input w-full mt-1.5 !py-1 text-xs" :aria-label="`${st.seat} answer to the raise`">
                   <option value="call">then calls the raise</option>
                   <option value="fold">then folds to the raise</option>
+                  <option v-if="pre.options[st.seat]?.canReraise || st.reply === 'raise'" value="raise">then raises again</option>
                 </select>
+                <label v-if="pre.options[st.seat]?.needsReply && st.reply === 'raise' && pre.options[st.seat]?.canReraise" class="flex items-center gap-1.5 text-xs mt-1.5">
+                  <span class="text-muted">to</span>
+                  <input v-model.number="st.replyTo" type="number" min="0" step="any" class="input w-20 !py-1" :placeholder="String(Math.round((pre.options[st.seat]?.reFacing ?? 0) * 2.3 * 10) / 10)" :aria-label="`${st.seat} second raise size`" /><span class="text-muted">{{ unit }}</span>
+                </label>
                 <template v-if="st.act !== 'fold'">
                   <label class="flex items-center gap-1.5 text-xs mt-1.5">
                     <span class="text-muted w-9">Stack</span>
@@ -292,7 +300,7 @@
                 </template>
               </div>
             </div>
-            <p v-show="!headsUpFlow" class="hint mt-3">{{ pre.story }} Player types change the starting ranges below. A player who acted before a later raise gets a “then calls / then folds” choice; a further re-raise by that player is not covered.</p>
+            <p v-show="!headsUpFlow" class="hint mt-3">{{ pre.story }} Player types change the starting ranges below. A player who acted before a later raise gets a “then calls / then folds” choice, and one who had raised can also “then raise again” (once a hand).</p>
           </section>
 
           <!-- 3 who sees the flop -->
@@ -434,7 +442,7 @@
                 <label class="field"><span>River bets</span><input v-model="sizes.river" class="input w-28" /></label>
                 <label class="field"><span>Raises</span><input v-model="sizes.raise" class="input w-24" /></label>
                 <label class="field"><span>Accuracy (% of pot)</span><input v-model.number="accuracyPct" type="number" min="0.05" max="5" step="0.05" class="input w-24" /></label>
-                <p class="hint basis-full">Bet sizes are shares of the pot, separated by commas (“33%, 75%”). Raises are multiples of the bet (“3x”). More sizes mean a slower solve and more memory.</p>
+                <p class="hint basis-full">Bet sizes are shares of the pot, separated by commas (“33%, 75%”). Raises are multiples of the bet (“3x”). “e” is the size that puts the stacks in with equal-sized bets over the streets left (“2e”: over two streets), and “a” is all-in. More sizes mean a slower solve and more memory.</p>
                 <label class="flex items-start gap-2 basis-full cursor-pointer">
                   <input v-model="autoSizes" type="checkbox" class="mt-1" />
                   <span><b>Pick the bet sizes for me.</b> <span class="hint">A rough first solve tries 33, 50, 75, 100 and 150% of the pot on the {{ board.length === 3 ? "flop" : board.length === 4 ? "turn" : "river" }} and keeps the two each player uses most; the real solve then uses those instead of the sizes typed above for that street. Later streets keep the sizes above. Adds time, and the first solve needs more memory than the figure shown.</span></span>
@@ -647,7 +655,7 @@ import { computed, nextTick, reactive, ref, watch } from "vue";
 import RangeSlider from "./RangeSlider.vue";
 import PreflopHU from "./PreflopHU.vue";
 import { reviewPreflop, type PreLine, type PreStep } from "../../guided/preflopReview";
-import { preRows } from "../../guided/leaks";
+import { preRows, PRE_STREET } from "../../guided/leaks";
 import { chartsAt } from "../../guided/preflopCharts";
 import RangePaint from "./RangePaint.vue";
 import { memory } from "../../guided/memory";
@@ -678,7 +686,7 @@ const props = defineProps<{
   /** solves one hand out of sight and prices its decisions, for the leak finder */
   review2: (p: Solve2) => Promise<ReviewOutcome>; review3: (p: Solve3) => Promise<ReviewOutcome>;
 }>();
-export interface Solve2 { /** a heads-up hand's plays before the flop, for pricing them from a solved chart */ pre?: PreLine; autoSizes?: boolean; res: ScenarioResult; format: "live" | "hu"; chips?: number; board: number[]; profile: string | null; heroHand?: string; overrides: Record<string, unknown>;
+export interface Solve2 { /** open Practice at the costliest reviewed decision once the solve is done */ practiceWorst?: boolean; /** a heads-up hand's plays before the flop, for pricing them from a solved chart */ pre?: PreLine; autoSizes?: boolean; res: ScenarioResult; format: "live" | "hu"; chips?: number; board: number[]; profile: string | null; heroHand?: string; overrides: Record<string, unknown>;
   /** from a pasted hand history: what happened after the flop, for the hand review (amounts in the solve's chips) */
   line?: ReviewStep[] }
 /** One step of a played hand for the three-player review: `who` is the player's place in the solve. */
@@ -707,6 +715,8 @@ const unit = computed(() => (table.game === "tourney" ? "bb" : "$"));
 const amt = (x: number) => fmtAmt(table, x);
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
+/** set while a solve asked for from the leak report is being started: Practice opens when it is done */
+let practiceNext = false;
 const seats = reactive<SeatInput[]>([]);
 const hero = ref("BTN");
 const openTo = () => (table.game === "tourney" ? (table.size === 2 ? 2 : 2.2) : table.bb * (table.bb <= 3 ? 5 : 3));
@@ -719,16 +729,20 @@ const quickStarts = [
   { id: "open_call", label: "Raise and one call", help: "A raise and one caller: the most common pot" },
   { id: "open_two", label: "Raise, two callers", help: "A raise, a call in position and the big blind comes along" },
   { id: "threebet", label: "3-bet pot", help: "A raise, a re-raise, and the first raiser calls" },
+  { id: "squeeze", label: "Squeeze pot", help: "A raise and a call, then a blind re-raises; the first raiser calls and the caller folds" },
+  { id: "fourbet", label: "4-bet pot", help: "A raise, a re-raise, the first raiser raises again and gets called" },
   { id: "bvb", label: "Blind against blind", help: "Everyone folds to the small blind, who raises; the big blind calls" },
   { id: "limped", label: "Limped pot", help: "Two limpers and the blinds, no raise" },
 ];
 function applyQuick(id: string) {
-  seats.forEach((s) => { s.act = "fold"; s.raiseTo = 0; s.reply = "call"; });
+  seats.forEach((s) => { s.act = "fold"; s.raiseTo = 0; s.reply = "call"; s.replyTo = 0; });
   const o = seatsFor(table.size); const open = openTo();
+  const again = (s: string, to: number) => { const x = seat(s); if (x) { x.reply = "raise"; x.replyTo = Math.round(to * 10) / 10; } };
   const set = (s: string, act: Act, to = 0) => { const x = seat(s); if (x) { x.act = act; x.raiseTo = to; } };
   if (table.size === 2) {
     if (id === "limped") { set("BTN", "limp"); set("BB", "limp"); }
     else if (id === "threebet") { set("BTN", "raise", open); set("BB", "raise", open * 4); }
+    else if (id === "fourbet") { set("BTN", "raise", open); set("BB", "raise", open * 4); again("BTN", open * 4 * 2.3); }
     else { set("BTN", "raise", open); set("BB", "call"); }
     hero.value = "BB"; return;
   }
@@ -736,6 +750,12 @@ function applyQuick(id: string) {
   if (id === "open_call") { set(opener, "raise", open); set(opener === "BTN" ? "BB" : "BTN", "call"); hero.value = opener === "BTN" ? "BB" : "BTN"; }
   else if (id === "open_two") { set(opener === "BTN" ? "BTN" : "CO", "raise", open); if (opener !== "BTN") set("BTN", "call"); else set("SB", "call"); set("BB", "call"); hero.value = opener === "BTN" ? "BTN" : "CO"; }
   else if (id === "threebet") { set(opener === "BTN" ? "BTN" : "CO", "raise", open); set(opener === "BTN" ? "BB" : "BTN", "raise", open * 3.2); hero.value = opener === "BTN" ? "BTN" : "CO"; }
+  else if (id === "fourbet") { const a = opener === "BTN" ? "BTN" : "CO", b = opener === "BTN" ? "BB" : "BTN"; set(a, "raise", open); set(b, "raise", open * 3.2); again(a, open * 3.2 * 2.3); hero.value = b; }
+  else if (id === "squeeze") {
+    const a = opener === "BTN" ? "BTN" : "CO", c = opener === "BTN" ? "SB" : "BTN";
+    set(a, "raise", open); set(c, "call"); set("BB", "raise", open * 4.5);
+    const cx = seat(c); if (cx) cx.reply = "fold"; hero.value = "BB";
+  }
   else if (id === "bvb") { set("SB", "raise", open); set("BB", "call"); hero.value = "BB"; }
   else { if (o.includes("LJ")) { set("LJ", "limp"); set("CO", "limp"); } set("BTN", "limp"); set("SB", "limp"); set("BB", "limp"); hero.value = "BTN"; }
 }
@@ -939,7 +959,7 @@ function payload(): { two?: Solve2; three?: Solve3 } {
         stack: Math.max(1, Math.round(Math.min(oop.behind, ip.behind) * k)), pfrIsOop: oop.raisedLast,
         description: pre.value.story + left, oopName: oop.name, ipName: ip.name,
       },
-      format: tourney ? "hu" : "live", chips: k, board: [...board.value], profile, heroHand: heroHand.value, ...(preLine() ? { pre: preLine()! } : {}), line: board.value.length === 3 ? reviewLine(oop.seat, ip.seat, k) : undefined, autoSizes: autoSizes.value,
+      format: tourney ? "hu" : "live", chips: k, board: [...board.value], profile, heroHand: heroHand.value, ...(practiceNext ? { practiceWorst: true } : {}), ...(preLine() ? { pre: preLine()! } : {}), line: board.value.length === 3 ? reviewLine(oop.seat, ip.seat, k) : undefined, autoSizes: autoSizes.value,
       overrides: { oop_flop_bet: oop.raisedLast ? sizes.pfrFlop : sizes.callerFlop, ip_flop_bet: oop.raisedLast ? sizes.callerFlop : sizes.pfrFlop, turn_bet: sizes.turn, river_bet: sizes.river, raise: sizes.raise, accuracy_pct: accuracyPct.value, min_bet: Math.max(1, Math.round(table.bb * k)), ...advOverrides(),
         ...(icmActive.value && icmOthers.value.length && numList(icmPayouts.value).length ? { icm: { payouts: numList(icmPayouts.value), oop_stack: Math.round(oop.behind * k), ip_stack: Math.round(ip.behind * k), others: icmOthers.value.map((x) => Math.round(x * k)), ...bountyPart.value } } : {}) },
     } };
@@ -990,6 +1010,7 @@ watch(() => store.preflopLine, async (l) => {
   for (const step of l.path.split(" > ")) {
     const [who, what, size] = step.split(" "); const x = who === "SB" ? btn : bb;
     if (what === "limp") x.act = "limp"; else if (what === "check") x.act = "limp";
+    else if (what === "raise" && x.act === "raise") { x.reply = "raise"; x.replyTo = Number(size) * unit; }
     else if (what === "raise") { x.act = "raise"; x.raiseTo = Number(size) * unit; raised = true; }
     else if (what === "call") { if (x.act === "fold") x.act = raised ? "call" : "limp"; else x.reply = "call"; }
   }
@@ -1012,7 +1033,11 @@ function preLine(): PreLine | null {
     else steps.push({ who: "BB", what: "check" });
   } else if (btn.act === "raise") {
     steps.push({ who: "SB", what: "raise", size: btn.raiseTo / unit });
-    if (bb.act === "raise") { steps.push({ who: "BB", what: "raise", size: bb.raiseTo / unit }); steps.push({ who: "SB", what: "call" }); }
+    if (bb.act === "raise") {
+      steps.push({ who: "BB", what: "raise", size: bb.raiseTo / unit });
+      if (btn.reply === "raise") { steps.push({ who: "SB", what: "raise", size: (btn.replyTo || bb.raiseTo * 2.3) / unit }); steps.push({ who: "BB", what: "call" }); }
+      else steps.push({ who: "SB", what: "call" });
+    }
     else steps.push({ who: "BB", what: "call" });
   } else return null;
   return { stack: table.startStack / unit, ante: table.ante === "none" ? 0 : 0.125, heroIsSB: hero.value === "BTN", steps };
@@ -1367,6 +1392,21 @@ async function runLeaks() {
 }
 function stopLeaks() { leakStop = true; stopEarly(); }
 async function studyLeak(no: number) { const h = session.value?.hands.find((x) => x.no === no); if (h) await studyFromSession(h); }
+/** One click from a costly decision to practising it: the hand is solved the way the report solved it, and Practice
+ *  opens at the costliest decision with the cards held, dealt again and again against new cards for the other player. */
+async function practiceLeak(no: number) {
+  const h = session.value?.hands.find((x) => x.no === no); if (!h || solving.value || leaksRunning.value || queueRunning.value) return;
+  runError.value = "";
+  await studyFromSession(h); if (!hhDone.value) return;
+  await nextTick();
+  if (leakSimple.value && canShrink.value) shrink();
+  addHeldHand(); heldUndo = null;
+  await settle(1500);
+  if (problem.value || estimate.problem) { runError.value = problem.value || estimate.problem; return; }
+  if (estimate.slow && !memory.allowSlow) { runError.value = "This hand's solve is bigger than the free memory. It is set up below: tick “Solve anyway” and solve it, then open Practice from the review."; return; }
+  practiceNext = true;
+  try { await go(); } finally { practiceNext = false; }
+}
 </script>
 
 <style scoped>
