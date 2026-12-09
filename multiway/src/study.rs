@@ -147,7 +147,12 @@ pub struct Summary3 {
 /// Each player's expected share of the prize pool (percent) after the spot: in the normal solve,
 /// in the locked or habit solve (zeros without one), and if the pot were simply shared out.
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
-pub struct IcmSummary3 { pub base_share: [f64; 3], pub locked_share: [f64; 3], pub split: [f64; 3] }
+pub struct IcmSummary3 {
+    pub base_share: [f64; 3], pub locked_share: [f64; 3], pub split: [f64; 3],
+    /// what one of the solve's chips is worth, in percent of the prize pool (values and costs are in those chips)
+    #[serde(default)]
+    pub pct_per_chip: f64,
+}
 
 #[derive(Serialize, Default, Clone)]
 pub struct Cell3 { /// combos of this class the board leaves possible
@@ -727,7 +732,7 @@ fn solve_cfg(cfg: &Config, spec: &Spec3, leaks: &[Leak3], locks: &[NodeLock3], p
     }
     if let Some(icm) = &base.icm {
         let of = |ev: &[f64; 3]| [icm.share_pct(0, ev[0]), icm.share_pct(1, ev[1]), icm.share_pct(2, ev[2])];
-        sum.icm = Some(IcmSummary3 { base_share: of(&sum.base_ev), locked_share: if sum.locked { of(&sum.locked_ev) } else { [0.0; 3] }, split: [icm.split_pct(0), icm.split_pct(1), icm.split_pct(2)] });
+        sum.icm = Some(IcmSummary3 { base_share: of(&sum.base_ev), locked_share: if sum.locked { of(&sum.locked_ev) } else { [0.0; 3] }, split: [icm.split_pct(0), icm.split_pct(1), icm.split_pct(2)], pct_per_chip: icm.per_chip / icm.prize * 100.0 });
     }
     Ok((base, locked, sum))
 }

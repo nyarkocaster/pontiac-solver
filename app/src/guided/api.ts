@@ -51,7 +51,7 @@ export interface StudySummary {
   /** iterations the normal solve has run; whether the user stopped it early; whether it can be taken further */
   base_iters?: number; stopped?: boolean; can_continue?: boolean;
   /** set when the solve played for prize money: shares of the prize pool in percent, [out of position, in position] */
-  icm?: { base_share: [number, number]; locked_share: [number, number]; split: [number, number]; give_up: [number, number] } | null;
+  icm?: { base_share: [number, number]; locked_share: [number, number]; split: [number, number]; give_up: [number, number]; pct_per_chip?: number } | null;
   /** set when the locks sit on one turn of a library file: that turn's values (file chips, at the start of the turn) normally and with the locks */
   turn_lock?: { flop: number[]; card: string; pot: number; base_ev: [number, number]; locked_ev: [number, number]; secs: number; expl_pct: number; base_expl_pct: number } | null;
 }

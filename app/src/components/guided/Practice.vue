@@ -57,6 +57,7 @@
       <button class="p-btn ml-auto" @click="$emit('close')">Back to the result</button>
     </div>
 
+    <p v-if="basis" class="shrink-0 text-xs text-muted px-1" data-basis>{{ basis }}</p>
     <div class="flex-1 min-h-0 grid gap-2" :class="narrow ? 'grid-cols-1 overflow-y-auto' : 'grid-cols-[minmax(0,1fr)_20rem]'">
       <!-- the table and the decision -->
       <div class="min-h-0 overflow-y-auto rounded-xl border border-rule bg-surface p-3 flex flex-col gap-3">
@@ -205,6 +206,11 @@ const props = defineProps<{
   engine: PEngine;
   /** whether a decision can be opened in the result from here */
   canShow?: boolean;
+  /** opened from one decision of a reviewed hand: start there, with that hand */
+  initHere?: boolean;
+  initHand?: string;
+  /** a line shown under the bar (what the grades are measured in, when that is not chips) */
+  basis?: string;
   /** how a cost is written, when not in big blinds */
   costFmt?: (chips: number) => string;
   which: "base" | "locked";
@@ -249,14 +255,14 @@ let dealt = 0;
 /** each new hand on another library spot */
 const rotate = ref(false);
 /** the hand dealt every time; empty: hands come as the solve holds them */
-const fixed = ref("");
-const fixedIn = ref("");
+const fixed = ref(props.initHand && props.initHand.length === 4 ? props.initHand : "");
+const fixedIn = ref(fixed.value);
 function setFixed() {
   const h = fixedIn.value.length === 4 ? fixedIn.value[0].toUpperCase() + fixedIn.value[1].toLowerCase() + fixedIn.value[2].toUpperCase() + fixedIn.value[3].toLowerCase() : "";
   if (fixedIn.value && !h) return;
   if (h !== fixed.value) { fixed.value = h; if (!midHand.value) void deal(); }
 }
-const fromHere = ref(false);
+const fromHere = ref(!!props.initHere && props.canStartHere);
 const stopOn = ref<"wrong" | "always" | "end">("wrong");
 const clock = ref(0);
 try {
@@ -408,7 +414,7 @@ async function choose(i: number, timedOut = false) {
   const c = cur.value; const d = hands.value?.[hero.value];
   if (!c?.price || !d || busy.value || paused.value || over.value) return;
   stopClock();
-  const g = grade(c.price, i, c.pot, noise.value, cost);
+  const g = grade(c.price, i, c.pot, noise.value, cost, !props.basis);
   const row: Row = { names: curNames.value, g, price: c.price, chosen: i, history: [...c.history], street: c.street, hand: d, board: c.board.join(" "), timedOut };
   if (foe.value === "locked") {
     // the same decision priced in the balanced solve: is this a play balanced poker makes, and what is the adjustment worth
@@ -416,7 +422,7 @@ async function choose(i: number, timedOut = false) {
       const bp = await props.engine.price("base", c.history, d);
       if (bp.reach < 0.001 || bp.actions.length !== c.price.actions.length) row.baseNote = "Balanced play never comes to this decision, so there is no balanced grade here.";
       else {
-        const bg = grade(bp, i, c.pot, baseNoise.value, cost);
+        const bg = grade(bp, i, c.pot, baseNoise.value, cost, !props.basis);
         const right = g.grade === "best" || g.grade === "good"; const bright = bg.grade === "best" || bg.grade === "good";
         const here = c.price; const gain = here.evs[i] - here.evs[bp.best];
         let text = "";

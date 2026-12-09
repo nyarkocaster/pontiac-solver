@@ -9,7 +9,7 @@
       </div>
 
       <!-- ================= RESULTS: laid out like the two-player result; the page never scrolls, each column scrolls on its own ================= -->
-      <Practice v-if="step === 'results' && node && summary && practiceOn" :engine="pEngine" :session-key="`3:${spotTitle}:${startPot}`" :which="which === 'locked' && summary.locked ? 'locked' : 'base'" :locked-name="summary.locked ? (setRows.find((x) => x.id === curSet)?.name || 'the locked solve') : ''" :locked-accuracy-pct="Math.max(0, ...(summary.locked_gain_pct ?? [0]))" :accuracy-pct="Math.max(0, ...(summary.base_gain_pct ?? [0]))" :start="history" :can-start-here="node.kind === 'player' && history.length > 0" :names="players.map((p) => p.name)" :hero-default="hero" :fmt="money" :cost-fmt="money1" :chips-per-bb="solvedScale > 1 ? solvedScale : 1" :start-pot="startPot" :narrow="narrow" :active="active" :hand="myHand" @close="practiceOn = false" />
+      <Practice v-if="step === 'results' && node && summary && practiceOn" :engine="pEngine" :session-key="`3:${spotTitle}:${startPot}`" :which="which === 'locked' && summary.locked ? 'locked' : 'base'" :locked-name="summary.locked ? (setRows.find((x) => x.id === curSet)?.name || 'the locked solve') : ''" :locked-accuracy-pct="Math.max(0, ...(summary.locked_gain_pct ?? [0]))" :accuracy-pct="Math.max(0, ...(summary.base_gain_pct ?? [0]))" :start="history" :can-start-here="node.kind === 'player' && history.length > 0" :names="players.map((p) => p.name)" :hero-default="hero" :fmt="money" :cost-fmt="prizeCost ?? money1" :basis="summary.icm ? 'Solved for prize money: a play is graded by what it does to the share of the prize pool, not to chips.' : ''" :chips-per-bb="solvedScale > 1 ? solvedScale : 1" :start-pot="startPot" :narrow="narrow" :active="active" :hand="myHand" @close="practiceOn = false" />
       <div v-if="step === 'results' && node && summary && !practiceOn" class="flex-1 min-h-0 flex flex-col">
         <!-- which solve is on screen -->
         <div v-if="summary.locked || lockSets.length" class="shrink-0 rounded-lg border border-mine bg-mine-light px-3 py-1.5">
@@ -20,7 +20,7 @@
         <ActionBar class="mt-1 shrink-0" :start="['Flop', 'Turn', 'River'][startLen - 3]" :board="node.board" :compact="narrow" :pre="spotTitle" pre-title="Three players" :pre-lines="startLines" :steps="steps" :now="nowText" :pot="money(node.pot)" @goto="goto">
           <template #before>
             <button v-if="!narrow" class="btn-quiet shrink-0 self-center" @click="newSpot">New spot</button>
-            <button v-if="!summary.icm" class="btn-quiet shrink-0 self-center" title="Play hands through this solve: the other two players play as the solve does, and every decision is priced" :disabled="relocking" @click="startPot = rootPot(); practiceOn = true">Practice</button>
+            <button v-if="!summary.icm || summary.icm.pct_per_chip" class="btn-quiet shrink-0 self-center" title="Play hands through this solve: the other two players play as the solve does, and every decision is priced" :disabled="relocking" @click="startPot = rootPot(); practiceOn = true">Practice</button>
             <h1 class="sr-only" :title="spotTitle">{{ spotTitle }}</h1>
           </template>
           <template #after>
@@ -1387,6 +1387,8 @@ watch(() => (node.value?.kind === "player" ? node.value.player : -1), () => { se
 // the trainer takes the place of the result while it is open
 const practiceOn = ref(false);
 const pEngine = engine3(sapi);
+/** in a prize-money solve a cost is a share of the prize pool */
+const prizeCost = computed(() => { const k = summary.value?.icm?.pct_per_chip; return k ? (chips: number) => `${(chips * k).toFixed(chips * k < 0.095 ? 3 : 2)}% of the prize pool` : undefined; });
 const startPot = ref(0);
 /** the pot when the spot began: the pot on screen less what has gone in since */
 const rootPot = () => { const v = node.value; return v ? v.pot - v.invested.reduce((a, b) => a + b, 0) : pot.value; };

@@ -42,7 +42,7 @@ export interface Summary3 {
   /** the solver's working numbers are in memory, so the normal solve can be taken further */
   can_continue?: boolean;
   /** share of the prize pool (percent) per player, when solved for prize money */
-  icm?: { base_share: number[]; locked_share: number[]; split: number[] } | null;
+  icm?: { base_share: number[]; locked_share: number[]; split: number[]; pct_per_chip?: number } | null;
 }
 export interface Cell3 { full: number; weight: number; freqs: number[]; equity: number; ev: number }
 export interface Bucket3 { name: string; share: number; freqs: number[] }

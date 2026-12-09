@@ -127,6 +127,39 @@ fn main() {
         println!("   hands the solve does have there: {} decisions, {:.2}, {:.2}, {:.2}", b.0, b.1, b.2, b.3);
         if a.1 > 1.0 { println!("   FAIL: hands off the solve's path are played poorly later, so unusual plays are overpriced"); fails += 1; }
     }
+    // A prize-money solve with bounties: a hand's result is a prize value, not chips, so winnings cannot be
+    // counted from the pot. What can be checked is that the prices the trainer shows average to the solve's
+    // own value for each seat, in the solve's units.
+    {
+        let spec = StudySpec {
+            oop_range: "99-55,ATs-A5s,KJs-KTs,QJs-QTs,JTs,AJo,ATo,KQo,KJo".into(),
+            ip_range: "22+,A2s+,A9o+,K8s+,KJo+,Q9s+,QJo,J9s+,T8s+,97s+,87s,76s".into(),
+            board: "Ks7h2d9c3s".into(), pot: 600, stack: 1200,
+            oop_flop_bet: "33%".into(), ip_flop_bet: "33%".into(), turn_bet: "66%".into(), river_bet: "66%,a".into(),
+            raise: "2.5x".into(), allin_threshold: 0.67, accuracy_pct: 0.1, max_iter: 2000, leaks: vec![], threads: 2, low_memory: false, freeze_rest: true, confidence: 1.0,
+            icm: Some(IcmSpec { payouts: vec![50.0, 30.0, 20.0], oop_stack: 1200.0, ip_stack: 3000.0, others: vec![2000.0], bounties: vec![8.0, 8.0], bounty_paid_pct: Some(50.0), bounty_added_pct: None }),
+            ..Default::default()
+        };
+        let out = solve_inner(&spec, &StudyProgress::default()).unwrap();
+        let ev = out.summary.base_ev; let k = out.summary.icm.as_ref().map(|i| i.pct_per_chip).unwrap_or(0.0);
+        let mut st = StudyState::default(); st.install(out);
+        for hero in 0..2usize {
+            let (mut priced, mut n) = (0.0f64, 0u64);
+            for i in 0..6000u64 {
+                let seed = 9_000_000 + i * 7919 + hero as u64;
+                let d = st.drill_deal(false, &[], hero, seed, "").unwrap();
+                let s = st.drill_step(false, &[], hero, &d.hero_hand, &d.villain_hand, seed).unwrap();
+                // a hand that ends before the player acts (the other player cannot fold first on the river) does not happen here
+                let Some(p) = s.price else { continue };
+                priced += p.freqs.iter().zip(&p.evs).map(|(f, e)| f * e).sum::<f64>(); n += 1;
+            }
+            let mean = priced / n.max(1) as f64;
+            println!("prize money with bounties, player {hero}: prices average {:.1}, the solve says {:.1} (one chip is {:.4}% of the prize pool)", mean, ev[hero], k);
+            // the in-position player's first decision comes after the other has acted, which leaves out no hands on the river
+            if (mean - ev[hero]).abs() > 0.03 * spec.pot as f64 { println!("   FAIL: prices do not match the solve"); fails += 1; }
+        }
+        if !(k > 0.0) { println!("   FAIL: no prize value for a chip"); fails += 1; }
+    }
     println!("{}", if fails == 0 { "ALL PASS" } else { "FAILED" });
     if fails > 0 { std::process::exit(1); }
 }

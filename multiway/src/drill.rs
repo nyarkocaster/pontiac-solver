@@ -352,4 +352,34 @@ mod tests {
             assert!(stopped as f64 <= 0.002 * n as f64);
         }
     }
+
+    /// A prize-money solve with bounties: results are prize values, so winnings cannot be counted from
+    /// the pot; the prices the trainer shows must still average to the solve's own value for each seat.
+    #[test]
+    fn prices_match_a_prize_money_solve() {
+        let spec = Spec3 {
+            ranges: ["99-22,A9s-A2s,KTs+,QTs+,ATo+,KQo".into(), "TT-22,AJs-A2s,KTs+,QJs,AQo+".into(), "AA-22,AKs-A2s,K9s+,QTs+,AKo-ATo,KJo+".into()],
+            board: "Kh9s6d4c2s".into(), pot: 30.0, stack: 60.0, stacks: Some([25.0, 60.0, 40.0]), bet_sizes: "66%".into(), raise_sizes: "60%".into(), max_raises: 1, allin_spr: 1.0, threads: 1,
+            accuracy_pct: 0.0, max_iter: 400, icm_payouts: vec![50.0, 30.0, 20.0], icm_others: vec![45.0], icm_bounties: vec![6.0, 6.0, 6.0], icm_bounty_paid_pct: Some(50.0), ..Default::default()
+        };
+        let st = solve3(&spec, &Progress3::default()).unwrap();
+        let game = st.base.as_ref().unwrap();
+        let sum = st.summary.as_ref().unwrap();
+        assert!(sum.icm.as_ref().unwrap().pct_per_chip > 0.0);
+        for hero in 0..3usize {
+            let (mut priced, mut n) = (0.0f64, 0u64);
+            for k in 0..3000u64 {
+                let seed = 77 + k * 7919 + hero as u64 * 13;
+                let d = deal3(game, &[], hero, seed, "").unwrap();
+                let s = step3(game, &[], hero, &d.hands, seed).unwrap();
+                let Some(p) = s.price else { continue };
+                priced += p.freqs.iter().zip(&p.evs).map(|(f, e)| f * e).sum::<f64>(); n += 1;
+            }
+            // hands that end before the player acts are left out, so only the first seat is exact
+            let mean = priced / n.max(1) as f64;
+            println!("prize money, player {hero}: prices average {mean:.3} over {n} hands, the solve says {:.3}", sum.base_ev[hero]);
+            if hero == 0 { assert!((mean - sum.base_ev[0]).abs() < 0.6, "{mean} against {}", sum.base_ev[0]); }
+            assert!(mean.is_finite());
+        }
+    }
 }

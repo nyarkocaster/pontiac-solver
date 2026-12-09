@@ -394,6 +394,9 @@ pub struct IcmView {
     pub locked_share: [f64; 2],
     pub split: [f64; 2],
     pub give_up: [f64; 2],
+    /// what one of the solve's chips is worth, in percent of the prize pool (values and costs are in those chips)
+    #[serde(default)]
+    pub pct_per_chip: f64,
 }
 
 pub fn pot_icm(spec: &StudySpec) -> Result<Option<pushfold::icm::PotIcm>, String> {
@@ -1202,7 +1205,7 @@ pub fn solve_inner_in(spec: &StudySpec, prog: &StudyProgress, dir: &Path) -> Res
         if let Some(icm) = pot_icm(spec)? {
             summary.payoffs = icm.table(&base.terminal_amounts());
             let sh = [icm.share_pct(0, summary.base_ev[0]), icm.share_pct(1, summary.base_ev[1])];
-            summary.icm = Some(IcmView { base_share: sh, locked_share: sh, split: [icm.split_pct(0), icm.split_pct(1)], give_up: [icm.give_up_pct(0), icm.give_up_pct(1)] });
+            summary.icm = Some(IcmView { base_share: sh, locked_share: sh, split: [icm.split_pct(0), icm.split_pct(1)], give_up: [icm.give_up_pct(0), icm.give_up_pct(1)], pct_per_chip: icm.per_chip / icm.prize * 100.0 });
         }
 
         if spec.leaks.is_empty() || stopped {
