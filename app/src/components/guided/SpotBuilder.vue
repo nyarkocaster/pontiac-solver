@@ -5,7 +5,7 @@
         <div class="flex items-center justify-between gap-3">
           <h1 class="font-display font-extrabold text-2xl leading-tight tracking-tight whitespace-nowrap">Study a spot</h1>
         <div class="flex gap-1.5">
-            <button v-for="q in quickStarts" :key="q.id" class="pill" :title="q.help" @click="applyQuick(q.id)">{{ q.label }}</button>
+            <button v-for="q in quickStarts.filter((x) => x.id !== 'bvb' || table.size > 2)" :key="q.id" class="pill" :title="q.help" @click="applyQuick(q.id)">{{ q.label }}</button>
             <button v-if="user.queue.length" class="pill" :class="queueOpen ? 'pill-on' : ''" title="Spots lined up to be solved one after another" @click="queueOpen = !queueOpen">Queue ({{ waiting }} waiting)</button>
             <button class="pill" :class="mineOpen ? 'pill-on' : ''" title="Setups you saved, and the last spots you solved" @click="mineOpen = !mineOpen">My spots{{ user.setups.length + user.recent.length ? ` (${user.setups.length + user.recent.length})` : "" }}</button>
             <button class="pill" :class="hhOpen ? 'pill-on' : ''" title="Fill everything in from a hand you played" @click="hhOpen = !hhOpen">Paste a hand history</button>
@@ -717,6 +717,7 @@ const quickStarts = [
   { id: "open_call", label: "Raise and one call", help: "A raise and one caller: the most common pot" },
   { id: "open_two", label: "Raise, two callers", help: "A raise, a call in position and the big blind comes along" },
   { id: "threebet", label: "3-bet pot", help: "A raise, a re-raise, and the first raiser calls" },
+  { id: "bvb", label: "Blind against blind", help: "Everyone folds to the small blind, who raises; the big blind calls" },
   { id: "limped", label: "Limped pot", help: "Two limpers and the blinds, no raise" },
 ];
 function applyQuick(id: string) {
@@ -733,6 +734,7 @@ function applyQuick(id: string) {
   if (id === "open_call") { set(opener, "raise", open); set(opener === "BTN" ? "BB" : "BTN", "call"); hero.value = opener === "BTN" ? "BB" : "BTN"; }
   else if (id === "open_two") { set(opener === "BTN" ? "BTN" : "CO", "raise", open); if (opener !== "BTN") set("BTN", "call"); else set("SB", "call"); set("BB", "call"); hero.value = opener === "BTN" ? "BTN" : "CO"; }
   else if (id === "threebet") { set(opener === "BTN" ? "BTN" : "CO", "raise", open); set(opener === "BTN" ? "BB" : "BTN", "raise", open * 3.2); hero.value = opener === "BTN" ? "BTN" : "CO"; }
+  else if (id === "bvb") { set("SB", "raise", open); set("BB", "call"); hero.value = "BB"; }
   else { if (o.includes("LJ")) { set("LJ", "limp"); set("CO", "limp"); } set("BTN", "limp"); set("SB", "limp"); set("BB", "limp"); hero.value = "BTN"; }
 }
 function setGame(g: "cash" | "tourney") {

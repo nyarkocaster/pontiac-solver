@@ -30,7 +30,8 @@
 
       <!-- ================= RESULTS: the page never scrolls; each column scrolls on its own ================= -->
       <Practice v-if="step === 'results' && node && practiceOn" :engine="pEngine" can-show :init-here="practiceInit.here" :init-hand="practiceInit.hand" :cost-fmt="prizeCost" :basis="summary?.icm ? `Solved for prize money${hasBounty ? ' with bounties' : ''}: a play is graded by what it does to the share of the prize pool, not to chips.` : ''" :pack-size="fromFile ? packEntries.length : 0" :next-spot="packNext" :spot-name="`${built.description}, ${boardStr}`" :session-key="`2:${built.description}:${board.join('')}:${built.pot}`" :which="view === 'locked' && summary?.locked ? 'locked' : 'base'" :start="history" :can-start-here="node.kind === 'player' && history.length > 0" :names="[built.oopName, built.ipName]" :hero-default="heroIdx" :fmt="fmt" :chips-per-bb="chipsPerBb" :start-pot="built.pot" :locked-name="summary?.locked ? (setRows.find((x) => x.id === curSet)?.name || solvedWith || 'the locked solve') : ''" :locked-accuracy-pct="summary?.locked_expl_pct || 0" :accuracy-pct="summary?.base_expl_pct || 0" :narrow="narrow" :active="active" :hand="myHand || lastHeroHand" @close="practiceOn = false" @show="showFromPractice" />
-      <div v-if="step === 'results' && node && !practiceOn" class="flex-1 min-h-0 flex flex-col">
+      <DiffView v-if="step === 'results' && node && diffOn && !practiceOn" :api="sapi" :others="others ?? []" :locked-name="summary?.locked ? (setRows.find((x) => x.id === curSet)?.name || solvedWith || 'the locks') : ''" :which="view === 'locked' && summary?.locked ? 'locked' : 'base'" :history="history" :names="[built.oopName, built.ipName]" :fmt="fmt" :narrow="narrow" @close="diffOn = false" />
+      <div v-if="step === 'results' && node && !practiceOn && !diffOn" class="flex-1 min-h-0 flex flex-col">
         <!-- which solve is on screen -->
         <div v-if="summary?.locked || lockSets.length" class="shrink-0 rounded-lg border border-mine bg-mine-light px-3 py-1.5">
           <div class="flex flex-wrap items-center gap-3">
@@ -48,6 +49,7 @@
           <template #before>
             <button v-if="!narrow" class="btn-quiet shrink-0 self-center" @click="newSpot">New spot</button>
             <button v-if="!summary?.icm || summary.icm.pct_per_chip" class="btn-quiet shrink-0 self-center" title="Play hands through this solve: the other player plays as the solve does, and every decision is priced" :disabled="busy || relocking" @click="openPractice()">Practice</button>
+            <button class="btn-quiet shrink-0 self-center" title="What changes at this decision in another result (another bet size, stack or range), or in this result with its locks" :disabled="busy || relocking" @click="diffOn = true">Difference</button>
             <h1 class="sr-only" :title="built.description">{{ built.description }}</h1>
           </template>
           <template #after>
@@ -590,6 +592,7 @@ import LockSetList from "./LockSetList.vue";
 import { useLockSets } from "../../guided/lockSets";
 import TableView from "./TableView.vue";
 import Practice from "./Practice.vue";
+import DiffView from "./DiffView.vue";
 import { engine2 } from "../../guided/practice";
 import NotebookDrawer from "./NotebookDrawer.vue";
 import { verbOf, type ReviewOutcome } from "../../guided/leaks";
@@ -661,7 +664,7 @@ const built = computed(() => custom.value?.res ?? scenario.value.build(seat.valu
 const emit = defineEmits<{ (e: "new"): void }>();
 // `slot`: which backend solve this screen shows. `active`: it is the result on screen that takes the
 // keyboard. `narrow`: it shares the window with another result, side by side.
-const props = withDefaults(defineProps<{ slot?: number; active?: boolean; narrow?: boolean; /** solves a spot in a new result tab (the simpler tree) */ openNew?: (p: Custom2, title: string) => Promise<{ ok: boolean; error: string }> }>(), { slot: 0, active: true, narrow: false, openNew: undefined });
+const props = withDefaults(defineProps<{ slot?: number; active?: boolean; narrow?: boolean; /** the other two-player results that are open, for the difference view */ others?: { id: number; title: string }[]; /** solves a spot in a new result tab (the simpler tree) */ openNew?: (p: Custom2, title: string) => Promise<{ ok: boolean; error: string }> }>(), { slot: 0, active: true, narrow: false, openNew: undefined });
 const sapi = api.apiFor(props.slot);
 const wideNow = ref(window.innerWidth >= 1240);
 // a tall window has room for more on the overview
@@ -1379,6 +1382,7 @@ const kbd = ref(-1);
 watch(node, () => { kbd.value = -1; reroll(); });
 // the trainer takes the place of the result while it is open
 const practiceOn = ref(false);
+const diffOn = ref(false);
 const pEngine = engine2(sapi, () => threads.value);
 /** in a prize-money solve a cost is a share of the prize pool, not big blinds */
 const prizeCost = computed(() => { const k = summary.value?.icm?.pct_per_chip; return k ? (chips: number) => `${(chips * k).toFixed(chips * k < 0.095 ? 3 : 2)}% of the prize pool` : undefined; });
@@ -1405,6 +1409,7 @@ async function packNext() {
 async function showFromPractice(h: number[]) { practiceOn.value = false; await jumpTo(h); }
 function onKey(ev: KeyboardEvent) {
   if (practiceOn.value) return;
+  if (diffOn.value) { if (ev.key === "Escape") diffOn.value = false; return; }
   if (!props.active || step.value !== "results" || busy.value || ev.ctrlKey || ev.metaKey || ev.altKey) return;
   const t = ev.target as HTMLElement | null;
   if (t && (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName))) return;

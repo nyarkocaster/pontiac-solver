@@ -19,7 +19,7 @@
           :style="{ order: t.win }"
           @pointerdown.capture="takeKeys(t.id)"
         >
-          <GuidedStudy v-if="t.kind === 'two'" :ref="(el) => setPane(t.id, el)" :slot="t.id" :active="store.navView === 'guided' && t.id === store.activeTab" :narrow="split" :open-new="openNew" @new="store.navView = 'builder'" />
+          <GuidedStudy v-if="t.kind === 'two'" :ref="(el) => setPane(t.id, el)" :slot="t.id" :others="store.tabs.filter((o) => o.kind === 'two' && o.ready && o.id !== t.id).map((o) => ({ id: o.id, title: o.title }))" :active="store.navView === 'guided' && t.id === store.activeTab" :narrow="split" :open-new="openNew" @new="store.navView = 'builder'" />
           <ThreeWayRiver v-else :ref="(el) => setPane3(t.id, el)" :slot="t.id" :active="store.navView === 'guided' && t.id === store.activeTab" :narrow="split" :open-new="openNew3" @new="store.navView = 'builder'" />
         </div>
         <div v-if="!store.tabs.some((t) => t.ready)" class="w-full h-full"><GuidedStudy :slot="0" :active="false" @new="store.navView = 'builder'" /></div>
