@@ -138,7 +138,7 @@
                   </template>
                 </div>
                 <h3 class="font-bold mt-5">Which cards matter</h3>
-                <CardReport class="mt-2" :cards="node.cards" :names="[built.oopName, built.ipName]" :hero="heroIdx" :street="node.board.length === 3 ? 'turn' : 'river'" :reset-key="view + ':' + history.join(',')" :load="loadCard" @pick="play($event, cardLabel($event))" />
+                <CardReport class="mt-2" :board="node.board" :cards="node.cards" :names="[built.oopName, built.ipName]" :hero="heroIdx" :street="node.board.length === 3 ? 'turn' : 'river'" :reset-key="view + ':' + history.join(',')" :load="loadCard" @pick="play($event, cardLabel($event))" />
               </template>
 
               <template v-else>

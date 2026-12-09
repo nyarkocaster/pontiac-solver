@@ -84,7 +84,7 @@
               </div>
               <template v-if="!resolving && node.cards.length > 1">
                 <h3 class="font-bold mt-4">Which cards matter</h3>
-                <CardReport class="mt-2" :cards="node.cards" :names="players.map((p) => p.name)" :hero="heroSolved" :street="node.street === 'flop' ? 'turn' : 'river'" :reset-key="which + ':' + history.join(',')" :load="loadCard" @pick="deal($event)" />
+                <CardReport class="mt-2" :board="node.board" :cards="node.cards" :names="players.map((p) => p.name)" :hero="heroSolved" :street="node.street === 'flop' ? 'turn' : 'river'" :reset-key="which + ':' + history.join(',')" :load="loadCard" @pick="deal($event)" />
               </template>
               <div v-if="canExact" class="mt-3 text-sm">
                 <label class="flex items-start gap-2 font-bold">

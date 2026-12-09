@@ -34,6 +34,23 @@
           </tr>
         </tbody>
       </table>
+      <!-- the cards by what they do to the board: the same numbers as averages, which is what carries over to other hands -->
+      <div v-if="groups.length > 1" class="mt-3" data-kinds>
+        <h4 class="text-xs font-bold text-muted uppercase tracking-wide">By kind of {{ street }} card</h4>
+        <table class="w-full text-sm mt-1 tabular-nums">
+          <thead><tr class="text-left text-xs text-muted"><th class="font-normal py-1">Kind</th><th class="font-normal text-right">Cards</th><th class="font-normal pl-3">{{ actor }} bets</th><th class="font-normal pl-3">{{ names[hero] }} wins</th></tr></thead>
+          <tbody>
+            <tr v-for="g in groups" :key="g.name" class="border-t border-rule" :title="g.cards">
+              <td class="py-0.5 pr-2 font-bold">{{ g.name }}</td><td class="text-right">{{ g.n }}</td>
+              <td class="pl-3 w-[32%]"><div class="flex items-center gap-2"><span class="bar !h-2"><span :style="{ width: g.bet * 100 + '%' }"></span></span><span class="w-9 text-right">{{ pc(g.bet) }}</span></div></td>
+              <td class="pl-3 w-[32%]"><div class="flex items-center gap-2"><span class="bar !h-2"><span :style="{ width: g.eq * 100 + '%' }"></span></span><span class="w-9 text-right">{{ pc(g.eq) }}</span></div></td>
+            </tr>
+            <tr class="border-t border-rule text-muted"><td class="py-0.5">Every card</td><td class="text-right">{{ rows.length }}</td><td class="pl-3 text-right">{{ pc(avg((r) => r.bet, rows)) }}</td><td class="pl-3 text-right">{{ pc(avg((r) => r.equity[hero] ?? 0, rows)) }}</td></tr>
+          </tbody>
+        </table>
+        <p v-if="kindNote" class="mt-1.5 text-sm">{{ kindNote }}</p>
+        <p class="hint mt-1">Each card counts once, under the first kind it fits, in the order shown. Hover a row for its cards.</p>
+      </div>
       <ul class="mt-3 space-y-1 text-sm">
         <li v-for="(t, i) in notes" :key="i" class="flex gap-2"><span class="text-felt font-bold">•</span><span>{{ t }}</span></li>
       </ul>
@@ -48,7 +65,7 @@ import { computed, ref, watch } from "vue";
 import { RANK_CHARS, SUIT_CHARS, SUIT_SYMBOL, SUIT_COLOR } from "../../guided/data";
 
 export interface CardRow { actor: string; bet: number; equity: number[] }
-const props = defineProps<{ cards: [string, number][]; names: string[]; hero: number; street: string; resetKey: string; load: (id: number) => Promise<CardRow> }>();
+const props = defineProps<{ /** the board before the card, like ["Ks", "7h", "2d"]: with it the cards are also grouped by kind */ board?: string[]; cards: [string, number][]; names: string[]; hero: number; street: string; resetKey: string; load: (id: number) => Promise<CardRow> }>();
 defineEmits<{ (e: "pick", id: number): void }>();
 interface Row extends CardRow { id: number; label: string }
 const rows = ref<Row[]>([]); const busy = ref(false); const done = ref(0); const error = ref("");
@@ -69,6 +86,37 @@ const val = (r: Row) => (metric.value === "bet" ? r.bet : r.equity[props.hero] ?
 const pc = (v: number) => Math.round(v * 100) + "%";
 const sorted = computed(() => [...rows.value].sort((a, b) => val(b) - val(a)));
 const tip = (r: Row) => `${r.label}: ${r.actor} bets ${pc(r.bet)}. ` + props.names.map((n, i) => (r.equity[i] === undefined ? "" : `${n} wins ${pc(r.equity[i])}`)).filter(Boolean).join(", ");
+const avg = (f: (r: Row) => number, list: Row[]) => (list.length ? list.reduce((a, r) => a + f(r), 0) / list.length : 0);
+const RANKS = "23456789TJQKA";
+/** What a card does to the board, most telling first. */
+function kindOf(label: string, board: string[]): string {
+  const r = RANKS.indexOf(label[0]), s = label[1];
+  const ranks = board.map((c) => RANKS.indexOf(c[0])), suits = board.map((c) => c[1]);
+  if (ranks.includes(r)) return ranks.filter((x) => x === r).length >= 2 ? "Makes three of a kind on the board" : "Pairs the board";
+  const same = suits.filter((x) => x === s).length;
+  if (same >= 2) return same >= 3 ? "Fourth card of a suit" : "Third card of a suit (a flush is possible)";
+  // four to a straight: four different ranks inside a run of five (the ace also counts low)
+  const all = [...new Set([...ranks, r])]; const low = all.includes(12) ? [...all, -1] : all;
+  const fourBefore = (set: number[]) => { for (let lo = -1; lo <= 8; lo++) if (set.filter((x) => x >= lo && x <= lo + 4).length >= 4) return true; return false; };
+  const before = [...new Set(ranks)]; const lowBefore = before.includes(12) ? [...before, -1] : before;
+  if (fourBefore(low) && !fourBefore(lowBefore)) return "Four to a straight";
+  if (r > Math.max(...ranks)) return "Higher than the board";
+  return r < Math.min(...ranks) ? "Low card" : "Middle card";
+}
+const ORDER = ["Makes three of a kind on the board", "Pairs the board", "Fourth card of a suit", "Third card of a suit (a flush is possible)", "Four to a straight", "Higher than the board", "Middle card", "Low card"];
+const groups = computed(() => {
+  const b = props.board ?? []; if (b.length < 3 || !rows.value.length) return [];
+  const by = new Map<string, Row[]>();
+  for (const r of rows.value) { const k = kindOf(r.label, b); by.set(k, [...(by.get(k) ?? []), r]); }
+  return ORDER.filter((k) => by.has(k)).map((k) => { const list = by.get(k)!; return { name: k, n: list.length, bet: avg((r) => r.bet, list), eq: avg((r) => r.equity[props.hero] ?? 0, list), cards: names5(list) }; });
+});
+/** the kinds that stand furthest from the average, in a sentence */
+const kindNote = computed(() => {
+  const g = groups.value.filter((x) => x.n >= 2); if (g.length < 2) return "";
+  const hi = [...g].sort((a, b) => b.bet - a.bet)[0], lo = [...g].sort((a, b) => a.bet - b.bet)[0];
+  if (hi.bet - lo.bet < 0.08) return `${actor.value} bets about as often on every kind of card (between ${pc(lo.bet)} and ${pc(hi.bet)}).`;
+  return `${actor.value} bets most when the card is “${hi.name.toLowerCase()}” (${pc(hi.bet)}) and least when it is “${lo.name.toLowerCase()}” (${pc(lo.bet)}).`;
+});
 const names5 = (list: Row[]) => list.map((r) => r.label[0] + SUIT_SYMBOL[r.label[1]]).join(" ");
 const notes = computed(() => {
   const rs = rows.value; if (rs.length < 4) return [];
