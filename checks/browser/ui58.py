@@ -39,7 +39,7 @@ async def main():
             print("headline:", flat(await D.locator("[data-headline]").inner_text())[:260] if await D.locator("[data-headline]").count() else flat(await D.inner_text())[:260])
             print("totals:", flat(await D.locator("[data-totals]").inner_text())[:260] if await D.locator("[data-totals]").count() else "none")
             if not await D.locator("[data-totals]").count(): bad.append("no totals for the other result")
-            n = await D.locator("[data-diffgrid] > div").count(); print("chart squares:", n, "| movers:", await D.locator("[data-movers] li").count())
+            n = await D.locator("[data-diffgrid] > button").count(); print("chart squares:", n, "| movers:", await D.locator("[data-movers] li").count())
             if n != 169: bad.append("chart")
             await pg.screenshot(path="/tmp/shots/diff_tabs.png")
         await pg.keyboard.press("Escape"); await pg.wait_for_timeout(400)

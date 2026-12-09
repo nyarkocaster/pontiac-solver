@@ -1,7 +1,7 @@
 import { defineStore } from "pinia";
 import { sanitizeBetString } from "./utils";
 
-export type NavView = "builder" | "library" | "guided" | "threeway" | "pushfold" | "about" | "solver" | "results";
+export type NavView = "builder" | "library" | "guided" | "threeway" | "pushfold" | "practice" | "about" | "solver" | "results";
 
 export type SideView =
   | "oop-range"
@@ -207,6 +207,8 @@ export const useStore = defineStore("app", {
   state: () => ({
     navView: "builder" as NavView,
     /** a heads-up preflop line handed to Study a spot */
+    /** a result tab the Practice page asks to open Practice on (0: none) */
+    askPractice: 0,
     preflopLine: null as null | { stack: number; ante: number; path: string; button: string; bigBlind: string },
     /** "dark" or "light"; remembered between sessions when the browser allows it */
     /** A chime when a long solve finishes. */

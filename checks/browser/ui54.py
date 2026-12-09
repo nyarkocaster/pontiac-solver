@@ -18,7 +18,7 @@ async def main():
         await pg.wait_for_timeout(2000); await pg.get_by_role("button", name="Solve this spot").click()
         await pg.wait_for_function("() => [...document.querySelectorAll('.res-grid button.action-row')].some(e => e.offsetParent !== null)", timeout=600000); await pg.wait_for_timeout(1500)
         flat = lambda s: " ".join(s.split())
-        await pg.get_by_role("button", name="Practice", exact=True).click()
+        await pg.locator("button.btn-quiet:visible:text-is('Practice')").first.click()
         P = pg.locator("[data-practice]")
         await P.locator("button.act").first.wait_for(timeout=20000)
         await P.get_by_label("When to stop and show the answer").select_option("always")

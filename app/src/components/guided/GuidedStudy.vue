@@ -29,9 +29,12 @@
       </div>
 
       <!-- ================= RESULTS: the page never scrolls; each column scrolls on its own ================= -->
-      <Practice v-if="step === 'results' && node && practiceOn" :engine="pEngine" can-show :init-here="practiceInit.here" :init-hand="practiceInit.hand" :cost-fmt="prizeCost" :basis="summary?.icm ? `Solved for prize money${hasBounty ? ' with bounties' : ''}: a play is graded by what it does to the share of the prize pool, not to chips.` : ''" :pack-size="fromFile ? packEntries.length : 0" :next-spot="packNext" :spot-name="`${built.description}, ${boardStr}`" :session-key="`2:${built.description}:${board.join('')}:${built.pot}`" :which="view === 'locked' && summary?.locked ? 'locked' : 'base'" :start="history" :can-start-here="node.kind === 'player' && history.length > 0" :names="[built.oopName, built.ipName]" :hero-default="heroIdx" :fmt="fmt" :chips-per-bb="chipsPerBb" :start-pot="built.pot" :locked-name="summary?.locked ? (setRows.find((x) => x.id === curSet)?.name || solvedWith || 'the locked solve') : ''" :locked-accuracy-pct="summary?.locked_expl_pct || 0" :accuracy-pct="summary?.base_expl_pct || 0" :narrow="narrow" :active="active" :hand="myHand || lastHeroHand" @close="practiceOn = false" @show="showFromPractice" />
-      <DiffView v-if="step === 'results' && node && diffOn && !practiceOn" :api="sapi" :others="others ?? []" :locked-name="summary?.locked ? (setRows.find((x) => x.id === curSet)?.name || solvedWith || 'the locks') : ''" :which="view === 'locked' && summary?.locked ? 'locked' : 'base'" :history="history" :names="[built.oopName, built.ipName]" :fmt="fmt" :narrow="narrow" @close="diffOn = false" />
-      <div v-if="step === 'results' && node && !practiceOn && !diffOn" class="flex-1 min-h-0 flex flex-col">
+      <div v-if="step === 'results' && node" class="flex-1 min-h-0 flex gap-2">
+      <div v-if="practiceOn || diffOn" class="min-h-0 min-w-0 flex flex-col" :class="showBeside ? 'w-1/2 shrink-0' : 'flex-1'">
+      <Practice v-if="practiceOn" :engine="pEngine" :story="built.description" can-show :init-here="practiceInit.here" :init-hand="practiceInit.hand" :cost-fmt="prizeCost" :basis="summary?.icm ? `Solved for prize money${hasBounty ? ' with bounties' : ''}: a play is graded by what it does to the share of the prize pool, not to chips.` : ''" :pack-size="fromFile ? packEntries.length : 0" :next-spot="packNext" :spot-name="`${built.description}, ${boardStr}`" :session-key="`2:${built.description}:${board.join('')}:${built.pot}`" :which="view === 'locked' && summary?.locked ? 'locked' : 'base'" :start="history" :can-start-here="node.kind === 'player' && history.length > 0" :names="[built.oopName, built.ipName]" :hero-default="heroIdx" :fmt="fmt" :chips-per-bb="chipsPerBb" :start-pot="built.pot" :locked-name="summary?.locked ? (setRows.find((x) => x.id === curSet)?.name || solvedWith || 'the locked solve') : ''" :locked-accuracy-pct="summary?.locked_expl_pct || 0" :accuracy-pct="summary?.base_expl_pct || 0" :narrow="tight" :active="active" :hand="myHand || lastHeroHand" @close="practiceOn = false" @show="showFromPractice" :beside="showBeside" :can-beside="!narrow" @beside="besideOn = !besideOn" />
+      <DiffView v-else-if="diffOn" :api="sapi" :others="others ?? []" :locked-name="summary?.locked ? (setRows.find((x) => x.id === curSet)?.name || solvedWith || 'the locks') : ''" :which="view === 'locked' && summary?.locked ? 'locked' : 'base'" :history="history" :names="[built.oopName, built.ipName]" :fmt="fmt" :narrow="tight" :beside="showBeside" :can-beside="!narrow" @beside="besideOn = !besideOn" @close="diffOn = false" />
+      </div>
+      <div v-if="(!practiceOn && !diffOn) || showBeside" class="flex-1 min-h-0 min-w-0 flex flex-col">
         <!-- which solve is on screen -->
         <div v-if="summary?.locked || lockSets.length" class="shrink-0 rounded-lg border border-mine bg-mine-light px-3 py-1.5">
           <div class="flex flex-wrap items-center gap-3">
@@ -45,11 +48,11 @@
         </div>
 
         <!-- line -->
-        <ActionBar class="mt-1 shrink-0" :start="['Flop', 'Turn', 'River'][Math.max(0, board.length - 3)] ?? 'Flop'" :board="displayBoard" :compact="narrow" :pre="built.description" :steps="steps" :now="nowText" :pot="node ? fmt(node.pot) : ''" @goto="goTo">
+        <ActionBar class="mt-1 shrink-0" :start="['Flop', 'Turn', 'River'][Math.max(0, board.length - 3)] ?? 'Flop'" :board="displayBoard" :compact="tight" :pre="built.description" :steps="steps" :now="nowText" :pot="node ? fmt(node.pot) : ''" @goto="goTo">
           <template #before>
-            <button v-if="!narrow" class="btn-quiet shrink-0 self-center" @click="newSpot">New spot</button>
-            <button v-if="!summary?.icm || summary.icm.pct_per_chip" class="btn-quiet shrink-0 self-center" title="Play hands through this solve: the other player plays as the solve does, and every decision is priced" :disabled="busy || relocking" @click="openPractice()">Practice</button>
-            <button class="btn-quiet shrink-0 self-center" title="What changes at this decision in another result (another bet size, stack or range), or in this result with its locks" :disabled="busy || relocking" @click="diffOn = true">Difference</button>
+            <button v-if="!tight" class="btn-quiet shrink-0 self-center" @click="newSpot">New spot</button>
+            <button v-if="!showBeside && (!summary?.icm || summary.icm.pct_per_chip)" class="btn-quiet shrink-0 self-center" title="Play hands through this solve: the other player plays as the solve does, and every decision is priced" :disabled="busy || relocking" @click="openPractice()">Practice</button>
+            <button v-if="!showBeside" class="btn-quiet shrink-0 self-center" title="What changes at this decision in another result (another bet size, stack or range), or in this result with its locks" :disabled="busy || relocking" @click="diffOn = true">Difference</button>
             <h1 class="sr-only" :title="built.description">{{ built.description }}</h1>
           </template>
           <template #after>
@@ -586,6 +589,7 @@
           </div>
         </div>
       </div>
+      </div>
 
       <div v-if="error" class="shrink-0 mt-2 bg-danger/10 border border-danger/40 text-danger rounded-lg p-3" role="alert">{{ error }}</div>
     </div>
@@ -698,7 +702,12 @@ const tall = ref(window.innerHeight >= 1000);
 const onResize = () => { wideNow.value = window.innerWidth >= 1240; tall.value = window.innerHeight >= 1000; };
 onMounted(() => window.addEventListener("resize", onResize));
 onBeforeUnmount(() => window.removeEventListener("resize", onResize));
-const wide = computed(() => wideNow.value && !props.narrow);
+/** the result beside Practice or Difference, in one window (not offered when two results already share the window) */
+const besideOn = ref(false);
+const showBeside = computed(() => besideOn.value && !props.narrow && (practiceOn.value || diffOn.value));
+/** little room: the result shares the window with another result, or with Practice or Difference */
+const tight = computed(() => props.narrow || showBeside.value);
+const wide = computed(() => wideNow.value && !tight.value);
 const newSpot = () => emit("new"); // the result stays open in its tab
 watch(step, (v) => { if (v === "setup" && custom.value) emit("new"); });
 type Custom2 = { practiceWorst?: boolean; pre?: PreLine; res: ScenarioResult; format: "live" | "hu"; board: number[]; profile: string | null; overrides: Record<string, unknown>; heroHand?: string; line?: api.ReviewStep[]; autoSizes?: boolean; /** chips per big blind for "hu" spots; 10 when missing (spots saved before 0.13.13) */ chips?: number; /** the decision to open the result at (actions and cards from the start) */ goto?: number[] };
@@ -1161,7 +1170,7 @@ async function saveNamed(name: string): Promise<{ ok: boolean; error: string }> 
   try { const e = await sapi.librarySaveTwo(name, { payload: lastPayload, locks: [], board: boardStr.value }); savedId.value = e.id; return { ok: true, error: "" }; }
   catch (e) { return { ok: false, error: String((e as Error).message ?? e) }; }
 }
-defineExpose({ loadCustom, previewCustom, quickFlop, openSaved, saveNamed, reviewCustom });
+defineExpose({ loadCustom, previewCustom, quickFlop, openSaved, saveNamed, reviewCustom, openPractice: () => { if (step.value === "results" && node.value && !practiceOn.value && (!summary.value?.icm || summary.value.icm.pct_per_chip)) { diffOn.value = false; void openPractice(); } } });
 const oopRangeEdit = ref(""), ipRangeEdit = ref("");
 const resetRanges = () => { oopRangeEdit.value = built.value.oopRange; ipRangeEdit.value = built.value.ipRange; };
 watch(() => [built.value.oopRange, built.value.ipRange], resetRanges, { immediate: true });
@@ -1448,10 +1457,10 @@ async function packNext() {
   const r = await openSaved(list[Math.floor(Math.random() * list.length)]);
   if (!r.ok) throw new Error(r.error);
 }
-async function showFromPractice(h: number[]) { practiceOn.value = false; await jumpTo(h); }
+async function showFromPractice(h: number[]) { if (!showBeside.value) practiceOn.value = false; await jumpTo(h); }
 function onKey(ev: KeyboardEvent) {
   if (practiceOn.value) return;
-  if (diffOn.value) { if (ev.key === "Escape") diffOn.value = false; return; }
+  if (diffOn.value) { if (ev.key === "Escape") { diffOn.value = false; return; } if (!showBeside.value) return; }
   if (!props.active || step.value !== "results" || busy.value || ev.ctrlKey || ev.metaKey || ev.altKey) return;
   const t = ev.target as HTMLElement | null;
   if (t && (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName))) return;

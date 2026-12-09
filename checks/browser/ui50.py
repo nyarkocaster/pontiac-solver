@@ -27,7 +27,7 @@ async def main():
         await pg.get_by_role("button", name="Add this lock").click(); await pg.wait_for_timeout(500)
         await pg.locator("button.btn-solve:visible", has_text="Solve again").click()
         await pg.wait_for_function("() => ![...document.querySelectorAll('button.btn-solve')].some(e => e.offsetParent !== null && /Solving again/.test(e.innerText))", timeout=400000); await pg.wait_for_timeout(1500)
-        await pg.get_by_role("button", name="Practice", exact=True).click()
+        await pg.locator("button.btn-quiet:visible:text-is('Practice')").first.click()
         P = pg.locator("[data-practice]")
         await P.locator("button.act").first.wait_for(timeout=20000)
         foe = P.get_by_label("How the other player plays")

@@ -50,12 +50,12 @@ async def main():
         await pg.get_by_role("button", name="Solve this spot").click()
         await pg.wait_for_function("() => [...document.querySelectorAll('button.action-row')].some(e => e.offsetParent !== null)", timeout=900000); await pg.wait_for_timeout(3000)
         flat = lambda s: " ".join(s.split())
-        await pg.get_by_role("button", name="Practice", exact=True).click()
+        await pg.locator("button.btn-quiet:visible:text-is('Practice')").first.click()
         P = pg.locator("[data-practice]")
         await P.locator("button.act, [data-over]").first.wait_for(timeout=60000)
         print("play as:", [flat(t) for t in await P.get_by_label("Which player to play").locator("option").all_inner_texts()])
-        print("seats shown:", [flat(t) for t in await P.locator(".seat").all_inner_texts()])
-        if await P.locator(".seat").count() != 3: bad.append("three seats expected")
+        print("seats shown:", [flat(t) for t in await P.locator(".plate").all_inner_texts()])
+        if await P.locator(".plate").count() != 3: bad.append("three seats expected")
         await pg.screenshot(path="/tmp/shots/practice3p_1.png")
         await P.get_by_label("When to stop and show the answer").select_option("always")
         grades = {}; ends = set(); folded_seen = False; rivers = 0; first_answer = ""
@@ -74,7 +74,7 @@ async def main():
                     if hand % 4 == 3: pick = n - 1
                     await pg.keyboard.press(str(pick + 1)); await pg.wait_for_timeout(350)
                 else: await pg.wait_for_timeout(250)
-                if "folded" in flat(await P.locator(".seat").first.inner_text()) or await P.locator(".seat", has_text="folded").count(): folded_seen = True
+                if "folded" in flat(await P.locator(".plate").first.inner_text()) or await P.locator(".plate", has_text="folded").count(): folded_seen = True
             if not await P.locator("[data-over]").count(): bad.append(f"hand {hand} did not end"); break
             e = flat(await P.locator("[data-over] b").first.inner_text()); ends.add(re.sub(r"[\$\d.]+( bb)?", "N", e))
             if "River" in flat(await P.locator(".felt").inner_text()) or len(await P.locator(".felt [aria-label]:not([aria-label='empty card slot'])").all()) == 5: rivers += 1
@@ -84,14 +84,14 @@ async def main():
         print("an answer:", first_answer[:300])
         print("grades:", grades); print("ends:", sorted(ends)); print("a folded seat was shown:", folded_seen, "| hands that reached the river:", rivers)
         s = flat(await P.locator("[data-session]").inner_text()); print("session:", s[:300])
-        m = re.search(r"Hands (\d+) Decisions (\d+)", s); counts = [int(x) for x in re.findall(r"(?:Best|Good|Slip|Mistake|Blunder) (\d+)", s)[:5]]
+        m = re.search(r"(\d+) hands .*?Decisions (\d+)", s); counts = [int(x) for x in re.findall(r"(?:Best|Good|Slip|Mistake|Blunder) (\d+)", s)[:5]]
         if not m or int(m.group(1)) < 15 or sum(counts) != int(m.group(2)): bad.append("count")
         if not grades: bad.append("no grades")
         if rivers == 0: bad.append("no hand reached the river")
         # another seat
         await P.get_by_label("Which player to play").select_option("0"); await pg.wait_for_timeout(1500)
         await P.locator("button.act, [data-over]").first.wait_for(timeout=30000)
-        print("as the first seat:", [flat(t) for t in await P.locator(".seat").all_inner_texts()])
+        print("as the first seat:", [flat(t) for t in await P.locator(".plate").all_inner_texts()])
         await pg.keyboard.press("Escape"); await pg.wait_for_timeout(500)
         if await pg.locator("[data-practice]").count(): bad.append("Esc did not close")
         print("page errors:", errs); print("PROBLEMS:", bad + errs if bad or errs else "none")

@@ -11,7 +11,7 @@
         </div>
         <!-- the slot is always there, so the page buttons do not move when a solve starts -->
         <div class="solve-slot">
-          <button v-if="activity.solve" class="solve-pill" :title="`${activity.solve.label}. ${activity.solve.detail} Click to see it.`" @click="store.navView = activity.solve.view ?? 'builder'">
+          <button v-if="activity.solve" class="solve-pill" :title="`${activity.solve.label}. ${activity.solve.detail} Click to see it.`" @click="store.navView = activity.solve.view ?? 'builder'; activity.solve.open?.()">
             <span class="thinking" aria-hidden="true"><i></i><i></i><i></i></span>
             <span class="hidden 2xl:inline truncate">{{ activity.solve.label }}</span>
             <span class="tabular-nums opacity-90 ml-auto">{{ Math.round(activity.solve.pct) }}%<span class="hidden 2xl:inline"> · {{ activity.solve.clock }}</span></span>
@@ -48,9 +48,9 @@
         </a>
       </div>
 
-      <div class="flex h-full gap-1 xl:gap-3 justify-center order-2">
+      <div class="flex h-full gap-0.5 xl:gap-1.5 justify-center order-2">
         <button
-          :class="'flex relative px-3 xl:px-5 whitespace-nowrap items-center justify-center font-semibold transition-colors hover:bg-white/10 hover:text-white ' + (store.navView === 'builder' ? 'nav-on text-white' : '')"
+          :class="'flex relative px-2.5 xl:px-4 whitespace-nowrap items-center justify-center font-semibold transition-colors hover:bg-white/10 hover:text-white ' + (store.navView === 'builder' ? 'nav-on text-white' : '')"
           @click="store.navView = 'builder'"
         >
           <AcademicCapIcon class="w-6 h-6" />
@@ -58,28 +58,35 @@
         </button>
         <button
           v-if="store.lastResult"
-          :class="'flex relative px-3 xl:px-5 whitespace-nowrap items-center justify-center font-semibold transition-colors hover:bg-white/10 hover:text-white ' + (store.navView === 'guided' || store.navView === 'threeway' ? 'nav-on text-white' : '')"
+          :class="'flex relative px-2.5 xl:px-4 whitespace-nowrap items-center justify-center font-semibold transition-colors hover:bg-white/10 hover:text-white ' + (store.navView === 'guided' || store.navView === 'threeway' ? 'nav-on text-white' : '')"
           @click="store.navView = store.lastResult"
         >
           <ChartBarIcon class="w-6 h-6" />
           <span class="pl-2 xl:pl-3">Result</span>
         </button>
         <button
-          :class="'flex relative px-3 xl:px-5 whitespace-nowrap items-center justify-center font-semibold transition-colors hover:bg-white/10 hover:text-white ' + (store.navView === 'library' ? 'nav-on text-white' : '')"
+          :class="'flex relative px-2.5 xl:px-4 whitespace-nowrap items-center justify-center font-semibold transition-colors hover:bg-white/10 hover:text-white ' + (store.navView === 'library' ? 'nav-on text-white' : '')"
           @click="store.navView = 'library'"
         >
           <BookmarkIcon class="w-6 h-6" />
           <span class="pl-2 xl:pl-3">Library</span>
         </button>
         <button
-          :class="'flex relative px-3 xl:px-5 whitespace-nowrap items-center justify-center font-semibold transition-colors hover:bg-white/10 hover:text-white ' + (store.navView === 'pushfold' ? 'nav-on text-white' : '')"
+          :class="'flex relative px-2.5 xl:px-4 whitespace-nowrap items-center justify-center font-semibold transition-colors hover:bg-white/10 hover:text-white ' + (store.navView === 'practice' ? 'nav-on text-white' : '')"
+          @click="store.navView = 'practice'"
+        >
+          <PuzzlePieceIcon class="w-6 h-6" />
+          <span class="pl-2 xl:pl-3">Practice</span>
+        </button>
+        <button
+          :class="'flex relative px-2.5 xl:px-4 whitespace-nowrap items-center justify-center font-semibold transition-colors hover:bg-white/10 hover:text-white ' + (store.navView === 'pushfold' ? 'nav-on text-white' : '')"
           @click="store.navView = 'pushfold'"
         >
           <BoltIcon class="w-6 h-6" />
           <span class="pl-2 xl:pl-3">Tools</span>
         </button>
         <button
-          :class="'flex relative px-3 xl:px-5 whitespace-nowrap items-center justify-center font-semibold transition-colors hover:bg-white/10 hover:text-white ' + (store.navView === 'about' ? 'nav-on text-white' : '')"
+          :class="'flex relative px-2.5 xl:px-4 whitespace-nowrap items-center justify-center font-semibold transition-colors hover:bg-white/10 hover:text-white ' + (store.navView === 'about' ? 'nav-on text-white' : '')"
           @click="store.navView = 'about'"
         >
           <InformationCircleIcon class="w-6 h-6" />
@@ -95,7 +102,7 @@ import { watch } from "vue";
 import { useStore } from "../store";
 import { activity } from "../guided/activity";
 import { playSound, type SoundKind } from "../guided/done";
-import { ComputerDesktopIcon, ChartBarIcon, AcademicCapIcon, InformationCircleIcon, BoltIcon, SunIcon, MoonIcon, BookmarkIcon, SpeakerWaveIcon, SpeakerXMarkIcon, EyeIcon } from "@heroicons/vue/24/solid";
+import { PuzzlePieceIcon, ComputerDesktopIcon, ChartBarIcon, AcademicCapIcon, InformationCircleIcon, BoltIcon, SunIcon, MoonIcon, BookmarkIcon, SpeakerWaveIcon, SpeakerXMarkIcon, EyeIcon } from "@heroicons/vue/24/solid";
 import { colourSafe, toggleColours, applyColours } from "../guided/palette";
 
 const store = useStore();

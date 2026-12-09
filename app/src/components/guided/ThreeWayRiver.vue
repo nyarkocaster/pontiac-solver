@@ -9,7 +9,7 @@
       </div>
 
       <!-- ================= RESULTS: laid out like the two-player result; the page never scrolls, each column scrolls on its own ================= -->
-      <Practice v-if="step === 'results' && node && summary && practiceOn" :engine="pEngine" :session-key="`3:${spotTitle}:${startPot}`" :which="which === 'locked' && summary.locked ? 'locked' : 'base'" :locked-name="summary.locked ? (setRows.find((x) => x.id === curSet)?.name || 'the locked solve') : ''" :locked-accuracy-pct="Math.max(0, ...(summary.locked_gain_pct ?? [0]))" :accuracy-pct="Math.max(0, ...(summary.base_gain_pct ?? [0]))" :start="history" :can-start-here="node.kind === 'player' && history.length > 0" :names="players.map((p) => p.name)" :hero-default="hero" :fmt="money" :cost-fmt="prizeCost ?? money1" :basis="summary.icm ? 'Solved for prize money: a play is graded by what it does to the share of the prize pool, not to chips.' : ''" :chips-per-bb="solvedScale > 1 ? solvedScale : 1" :start-pot="startPot" :narrow="narrow" :active="active" :hand="myHand" @close="practiceOn = false" />
+      <Practice v-if="step === 'results' && node && summary && practiceOn" :engine="pEngine" :story="spotTitle" :session-key="`3:${spotTitle}:${startPot}`" :which="which === 'locked' && summary.locked ? 'locked' : 'base'" :locked-name="summary.locked ? (setRows.find((x) => x.id === curSet)?.name || 'the locked solve') : ''" :locked-accuracy-pct="Math.max(0, ...(summary.locked_gain_pct ?? [0]))" :accuracy-pct="Math.max(0, ...(summary.base_gain_pct ?? [0]))" :start="history" :can-start-here="node.kind === 'player' && history.length > 0" :names="players.map((p) => p.name)" :hero-default="hero" :fmt="money" :cost-fmt="prizeCost ?? money1" :basis="summary.icm ? 'Solved for prize money: a play is graded by what it does to the share of the prize pool, not to chips.' : ''" :chips-per-bb="solvedScale > 1 ? solvedScale : 1" :start-pot="startPot" :narrow="narrow" :active="active" :hand="myHand" @close="practiceOn = false" />
       <div v-if="step === 'results' && node && summary && !practiceOn" class="flex-1 min-h-0 flex flex-col">
         <!-- which solve is on screen -->
         <div v-if="summary.locked || lockSets.length" class="shrink-0 rounded-lg border border-mine bg-mine-light px-3 py-1.5">
@@ -850,7 +850,7 @@ async function showSolved(s: api.Summary3, locks: api.ManualLock3[] = []) {
   step.value = "results";
 }
 async function saveNamed(): Promise<{ ok: boolean; error: string }> { await saveSpot(); return { ok: saveState.value === "done", error: saveError.value }; }
-defineExpose({ loadCustom, previewCustom, openSaved, saveNamed, reviewCustom });
+defineExpose({ loadCustom, previewCustom, openSaved, saveNamed, reviewCustom, openPractice: () => { if (step.value === "results" && node.value && summary.value && (!summary.value.icm || summary.value.icm.pct_per_chip)) { startPot.value = rootPot(); practiceOn.value = true; } } });
 async function solve() {
   await refreshMemory();
   if (memoryProblem.value) return;

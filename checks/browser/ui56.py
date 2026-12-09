@@ -27,7 +27,7 @@ async def main():
         print("solved for prize money:", "of the prize pool on average" in body, "| bounty note:", await pg.locator("[data-bounty-note]:visible").count() > 0)
         if "of the prize pool on average" not in body: bad.append("not a prize-money solve")
         if not await pg.locator("[data-bounty-note]:visible").count(): bad.append("no bounty note on the result")
-        btn = pg.get_by_role("button", name="Practice", exact=True)
+        btn = pg.locator("button.btn-quiet:visible:text-is('Practice')").first
         print("Practice button:", await btn.count())
         if not await btn.count(): bad.append("no Practice button"); print("PROBLEMS:", bad); await b.close(); return
         await btn.click()

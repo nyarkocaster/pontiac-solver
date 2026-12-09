@@ -8,6 +8,8 @@
           <option v-for="(n, i) in names" :key="i" :value="i">{{ n }}</option>
         </select>
       </label>
+      <button v-if="narrow" class="p-btn" :aria-expanded="moreOpen" data-more @click="moreOpen = !moreOpen">{{ moreOpen ? "Hide settings" : "Settings" }}</button>
+      <div v-show="!narrow || moreOpen" class="contents">
       <label v-if="(packSize ?? 0) > 1" class="flex items-center gap-1" title="Each new hand is dealt on another of the small library files, picked at random. A turn is solved when it is dealt. The result behind Practice changes to the spot being played.">Spots
         <select v-model="rotate" class="p-input" aria-label="Which spots to practice" :disabled="midHand">
           <option :value="false">this spot only</option>
@@ -53,67 +55,99 @@
           <option :value="30">30 s</option>
         </select>
       </label>
+      </div>
       <span class="text-xs text-muted" :title="`The solve behind every grade is accurate to within ${accNow.toFixed(2)}% of the starting pot, which is ${cost(noise)}. A play that gives up less than that is never called a mistake, because the solve cannot tell the two apart.`">graded to within {{ cost(noise) }}</span>
-      <button class="p-btn ml-auto" @click="$emit('close')">Back to the result</button>
+      <span class="ml-auto flex gap-2">
+        <button v-if="canBeside" class="p-btn" :aria-pressed="beside" title="Shows the result next to the table, at the decision being played, so the whole range can be read while practising" data-beside @click="$emit('beside')">{{ beside ? "Hide the result" : "Show the result beside" }}</button>
+        <button class="p-btn" @click="$emit('close')">Back to the result</button>
+      </span>
     </div>
 
     <p v-if="basis" class="shrink-0 text-xs text-muted px-1" data-basis>{{ basis }}</p>
-    <div class="flex-1 min-h-0 grid gap-2" :class="narrow ? 'grid-cols-1 overflow-y-auto' : 'grid-cols-[minmax(0,1fr)_20rem]'">
-      <!-- the table and the decision -->
-      <div class="min-h-0 overflow-y-auto rounded-xl border border-rule bg-surface p-3 flex flex-col gap-3">
-        <div v-if="error" class="rounded-lg border border-danger px-3 py-2 text-sm" role="alert">{{ error }} <button class="underline font-bold" @click="deal">Deal another hand</button></div>
-        <template v-if="cur">
-          <div v-if="rotate && spotName" class="text-center text-xs text-muted" data-spot>{{ spotName }}</div>
-          <div v-if="again" class="text-center text-xs font-bold text-felt" data-again>Back again: this hand cost something earlier</div>
-          <!-- the other players -->
-          <div class="flex items-center justify-center gap-6 flex-wrap">
-            <div v-for="p in others" :key="p" class="flex items-center gap-2" :class="cur.folded[p] ? 'opacity-50' : ''">
-              <div class="flex gap-1">
-                <PlayingCard size="md" :card="shownCards(p).slice(0, 2)" />
-                <PlayingCard size="md" :card="shownCards(p).slice(2)" />
+    <div class="flex-1 min-h-0 grid gap-2" :class="narrow ? 'grid-cols-1 grid-rows-[minmax(0,1fr)_auto]' : 'grid-cols-[minmax(0,1fr)_21rem]'">
+      <!-- the table, with the decision docked under it so nothing has to be scrolled to -->
+      <section class="min-h-0 min-w-0 rounded-xl border border-rule bg-surface flex flex-col overflow-hidden">
+        <div class="stage flex-1 min-h-0 overflow-y-auto">
+          <div v-if="error" class="m-3 rounded-lg border border-danger px-3 py-2 text-sm" role="alert">{{ error }} <button class="underline font-bold" @click="deal">Deal another hand</button></div>
+          <div v-if="cur" class="min-h-full flex flex-col items-center justify-center gap-1 px-3 py-3">
+            <div class="text-center leading-tight">
+              <div v-if="rotate && spotName" class="text-sm font-bold" data-spot>{{ spotName }}</div>
+              <div v-else-if="story" class="text-sm font-bold">{{ story }}</div>
+              <div v-if="again" class="text-sm font-bold text-felt" data-again>Back again: this hand cost something earlier</div>
+            </div>
+            <div class="ptable" :class="narrow ? 'ptable-narrow' : ''">
+              <!-- the other players, on the far rail -->
+              <div class="prow prow-top">
+                <div v-for="p in others" :key="p" class="pseat" :class="cur.folded[p] ? 'opacity-50' : ''">
+                  <div class="flex gap-1">
+                    <PlayingCard look="table" :size="narrow ? 'md' : 'lg'" :back="!shownCards(p)" :card="shownCards(p).slice(0, 2)" />
+                    <PlayingCard look="table" :size="narrow ? 'md' : 'lg'" :back="!shownCards(p)" :card="shownCards(p).slice(2)" />
+                  </div>
+                  <div class="plate"><b>{{ names[p] }}</b><span v-if="cur.folded[p]" class="text-muted">folded</span><span v-else class="tabular-nums">{{ fmt(Math.max(0, cur.stacks[p] - cur.bets[p])) }} behind</span></div>
+                </div>
               </div>
-              <div class="seat"><b>{{ names[p] }}</b><span v-if="cur.folded[p]" class="text-muted">folded</span><span v-else class="tabular-nums">{{ fmt(Math.max(0, cur.stacks[p] - cur.bets[p])) }} behind</span><span v-if="streetIn(p) > 0" class="tabular-nums text-muted">{{ fmt(streetIn(p)) }} in this street</span></div>
+              <div class="felt">
+                <div class="chips-row">
+                  <span v-for="p in others" :key="p" class="chips" :class="streetIn(p) > 0 ? '' : 'invisible'" :title="`${names[p]} has put in ${fmt(streetIn(p))} on this street`"><i></i>{{ fmt(streetIn(p)) }}</span>
+                </div>
+                <div class="flex gap-1.5 justify-center">
+                  <PlayingCard v-for="i in 5" :key="i" look="table" :size="narrow ? 'lg' : 'xl'" :card="cur.board[i - 1] ?? ''" />
+                </div>
+                <div class="mt-2.5 flex justify-center"><span class="pot tabular-nums">Pot {{ fmt(cur.pot) }}</span></div>
+                <div class="chips-row mt-1.5">
+                  <span class="chips" :class="streetIn(hero) > 0 ? '' : 'invisible'" :title="`You have put in ${fmt(streetIn(hero))} on this street`"><i></i>{{ fmt(streetIn(hero)) }}</span>
+                </div>
+              </div>
+              <!-- you, on the near rail -->
+              <div class="prow prow-bottom">
+                <div class="pseat">
+                  <div class="flex gap-1.5">
+                    <PlayingCard look="table" :size="narrow ? 'lg' : 'xl'" :card="hands?.[hero]?.slice(0, 2) ?? ''" />
+                    <PlayingCard look="table" :size="narrow ? 'lg' : 'xl'" :card="hands?.[hero]?.slice(2) ?? ''" />
+                  </div>
+                  <div class="plate" :class="deciding ? 'plate-on' : ''"><b>{{ names[hero] }}<span v-if="!names[hero].startsWith('You')" class="font-normal text-muted"> you</span></b><span class="tabular-nums">{{ fmt(Math.max(0, cur.stacks[hero] - cur.bets[hero])) }} behind</span></div>
+                </div>
+              </div>
             </div>
-          </div>
-          <!-- the middle -->
-          <div class="felt">
-            <div class="flex gap-1.5 justify-center">
-              <PlayingCard v-for="i in 5" :key="i" size="lg" :card="cur.board[i - 1] ?? ''" :class="cur.board[i - 1] ? '' : 'opacity-20'" />
-            </div>
-            <div class="mt-2 text-center text-white font-bold tabular-nums">Pot {{ fmt(cur.pot) }}</div>
-            <ol class="mt-1 text-center text-xs text-white/85 leading-snug min-h-[1rem]" aria-live="polite">
-              <li v-for="(l, i) in log.slice(-4)" :key="log.length - i + l">{{ l }}</li>
+            <!-- what has happened in the hand, newest last, large enough to read at a glance -->
+            <ol class="story" aria-live="polite" data-story>
+              <li v-for="(l, i) in log.slice(narrow ? -3 : -5)" :key="log.length - i + l" :class="i === Math.min(log.length, narrow ? 3 : 5) - 1 ? 'story-now' : ''">{{ l }}</li>
             </ol>
           </div>
-          <!-- you -->
-          <div class="flex items-center justify-center gap-3">
-            <div class="seat" :class="deciding ? 'ring-2 ring-felt border-felt' : ''"><b>{{ names[hero] }}<span v-if="!names[hero].startsWith('You')" class="font-normal text-muted"> you</span></b><span class="tabular-nums">{{ fmt(Math.max(0, cur.stacks[hero] - cur.bets[hero])) }} behind</span><span v-if="streetIn(hero) > 0" class="tabular-nums text-muted">{{ fmt(streetIn(hero)) }} in this street</span></div>
-            <div class="flex gap-1">
-              <PlayingCard size="lg" :card="hands?.[hero]?.slice(0, 2) ?? ''" />
-              <PlayingCard size="lg" :card="hands?.[hero]?.slice(2) ?? ''" />
-            </div>
-          </div>
+          <div v-else-if="!error" class="min-h-full flex items-center justify-center text-sm text-muted" role="status">{{ waiting || "Dealing…" }}</div>
+        </div>
 
-          <!-- the decision -->
-          <div v-if="deciding && cur.price" class="flex flex-col items-center gap-1.5">
+        <!-- the dock: the plays to choose from, then the answer, then the end of the hand -->
+        <div v-if="cur" class="dock shrink-0" :class="narrow ? 'max-h-[55%]' : 'max-h-[50%]'">
+          <div v-if="waiting" class="text-sm text-muted text-center" role="status">{{ waiting }}</div>
+          <div v-if="deciding && cur.price" class="flex flex-col items-center gap-2">
             <div v-if="clock" class="w-full max-w-md h-1.5 rounded bg-rule overflow-hidden" role="timer" :aria-label="`${Math.ceil(left)} seconds left`"><div class="h-full bg-felt" :style="{ width: `${Math.max(0, (left / clock) * 100)}%` }"></div></div>
-            <div v-if="roll" class="text-sm tabular-nums" data-roll>Roll: <b>{{ rolled }}</b></div>
-            <div class="flex flex-wrap justify-center gap-2">
-              <button v-for="(a, i) in cur.price.actions" :key="i" class="act" :style="{ borderColor: colors[i] }" :disabled="busy" :data-act="i" @click="choose(i)">
+            <div class="flex items-center gap-3">
+              <span class="text-sm font-bold">Your play</span>
+              <span v-if="roll" class="text-sm tabular-nums rounded-md border border-rule px-2 py-0.5" data-roll>Roll: <b>{{ rolled }}</b></span>
+            </div>
+            <div class="flex flex-wrap justify-center gap-2.5">
+              <button v-for="(a, i) in cur.price.actions" :key="i" class="act" :style="{ '--act': colors[i] }" :disabled="busy" :data-act="i" @click="choose(i)">
                 <span class="key">{{ i + 1 }}</span>
-                <span class="font-bold">{{ curNames[i] }}</span>
-                <span v-if="actNote(cur.price, i)" class="text-xs text-muted">{{ actNote(cur.price, i) }}</span>
+                <span class="font-bold text-base leading-tight">{{ curNames[i] }}</span>
+                <span class="text-xs text-muted leading-tight min-h-[1rem]">{{ actNote(cur.price, i) }}</span>
               </button>
             </div>
           </div>
 
           <!-- the answer to the decision just made -->
           <div v-if="shown" class="answer" :class="`g-${shown.g.grade}`" role="status" data-answer>
-            <div class="flex items-baseline gap-2 flex-wrap">
-              <span class="badge" :class="`b-${shown.g.grade}`">{{ GRADE_WORD[shown.g.grade] }}</span>
-              <span class="font-bold">{{ shown.timedOut ? "Out of time: " : "" }}{{ shown.names[shown.chosen] }}</span>
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="badge badge-lg" :class="`b-${shown.g.grade}`">{{ GRADE_WORD[shown.g.grade] }}</span>
+              <span class="font-bold text-base">{{ shown.timedOut ? "Out of time: " : "" }}{{ shown.names[shown.chosen] }}</span>
               <span class="text-sm">{{ shown.g.why }}</span>
+              <span class="ml-auto flex gap-2">
+                <button v-if="canShow && !beside" class="p-btn" @click="$emit('show', shown.history)">Open this decision in the result</button>
+                <button v-if="paused" class="p-btn p-go" data-continue @click="resume">{{ over ? "Next hand" : "Carry on" }} <span class="key">Enter</span></button>
+              </span>
             </div>
+            <!-- while play goes on the answer is one line; the numbers show when play has stopped for it -->
+            <template v-if="paused || over || !deciding">
             <table class="mt-2 w-full text-sm tabular-nums">
               <thead><tr class="text-xs text-muted text-left"><th class="font-normal">Play</th><th class="font-normal">The solve, with this hand</th><th class="font-normal text-right">Gives up</th></tr></thead>
               <tbody>
@@ -132,62 +166,79 @@
             </div>
             <p v-else-if="shown.baseNote" class="mt-2 text-xs text-muted" data-balanced>{{ shown.baseNote }}</p>
             <p v-if="shown.price.hand_weight <= 0" class="mt-1 text-xs text-muted">The solve would not be here with this hand: it plays it another way earlier. The numbers are still what each play is worth from here.</p>
-            <div class="mt-2 flex flex-wrap gap-2">
-              <button v-if="paused" class="p-btn p-go" data-continue @click="resume">{{ over ? "Next hand" : "Carry on" }} <span class="key">Enter</span></button>
-              <button v-if="canShow" class="p-btn" @click="$emit('show', shown.history)">Open this decision in the result</button>
-            </div>
+            </template>
           </div>
 
           <!-- the end of the hand -->
-          <div v-if="over" class="rounded-lg border border-rule px-3 py-2 text-sm" data-over>
-            <b>{{ endText }}</b>
+          <div v-if="over" class="rounded-lg border border-rule px-3 py-2 text-sm" :class="shown ? 'mt-2' : ''" data-over>
+            <div class="flex items-center gap-3 flex-wrap">
+              <span><b>{{ endText }}</b> This hand: {{ handLoss > 0 ? `gave up ${cost(handLoss)}` : "nothing given up" }} over {{ handRows.length }} decision{{ handRows.length === 1 ? "" : "s" }}.</span>
+              <button v-if="!paused || !shown" class="p-btn p-go ml-auto" data-next @click="deal">Next hand <span class="key">Enter</span></button>
+            </div>
             <span v-if="cur.note" class="block text-muted">{{ cur.note }}</span>
-            <span class="block">This hand: {{ handLoss > 0 ? `gave up ${cost(handLoss)}` : "nothing given up" }} over {{ handRows.length }} decision{{ handRows.length === 1 ? "" : "s" }}.</span>
             <ul v-if="stopOn === 'end' && handRows.length" class="mt-1 space-y-0.5">
               <li v-for="(r, i) in handRows" :key="i"><span class="badge" :class="`b-${r.g.grade}`">{{ GRADE_WORD[r.g.grade] }}</span> {{ r.street }}: {{ r.names[r.chosen] }}. {{ r.g.why }} <button v-if="canShow" class="underline" @click="$emit('show', r.history)">Open</button></li>
             </ul>
-            <div v-if="!paused || !shown" class="mt-2"><button class="p-btn p-go" data-next @click="deal">Next hand <span class="key">Enter</span></button></div>
           </div>
-        </template>
-        <div v-else-if="!error" class="text-sm text-muted" role="status">{{ waiting || "Dealing…" }}</div>
-        <div v-if="cur && waiting" class="text-sm text-muted" role="status">{{ waiting }}</div>
-      </div>
+        </div>
+      </section>
 
-      <!-- the session -->
-      <aside class="min-h-0 overflow-y-auto rounded-xl border border-rule bg-surface p-3 text-sm" data-session>
-        <h3 class="font-bold">This session</h3>
-        <div class="mt-1 grid grid-cols-2 gap-x-3 gap-y-0.5 tabular-nums">
-          <span>Hands</span><span class="text-right font-bold">{{ tally.hands }}</span>
-          <span>Decisions</span><span class="text-right font-bold">{{ tally.decisions }}</span>
-          <span>Right</span><span class="text-right font-bold">{{ tally.decisions ? Math.round(((tally.counts.best + tally.counts.good) / tally.decisions) * 100) + "%" : "–" }}</span>
-          <span title="Everything the plays graded Slip, Mistake or Blunder gave up, divided by all decisions">Given up a decision</span><span class="text-right font-bold">{{ tally.decisions ? cost(tally.loss / tally.decisions) : "–" }}</span>
-          <span v-if="adjust.spots" title="Decisions where the best play against this opponent is one that balanced play makes under 5% of the time with the hand, and how many of them you found">Adjustments found</span><span v-if="adjust.spots" class="text-right font-bold" data-adjust>{{ adjust.found }} of {{ adjust.spots }}</span>
-          <span v-if="missed.length" title="Hands that cost something. Every third hand dealt is one of these, until it is played without a costly play.">Waiting to come back</span><span v-if="missed.length" class="text-right font-bold" data-due>{{ missed.length }}</span>
-          <span v-if="tally.timeouts">Out of time</span><span v-if="tally.timeouts" class="text-right font-bold">{{ tally.timeouts }}</span>
+      <!-- the session: a panel beside the table, or one line under it when there is little room -->
+      <aside v-if="narrow && !sessionOpen" class="rounded-xl border border-rule bg-surface px-3 py-1.5 text-sm flex items-center gap-x-4 gap-y-0.5 flex-wrap" data-session>
+        <b>This session</b>
+        <span class="tabular-nums">{{ tally.hands }} hand{{ tally.hands === 1 ? "" : "s" }}</span>
+        <span class="tabular-nums">{{ tally.decisions ? Math.round(((tally.counts.best + tally.counts.good) / tally.decisions) * 100) + "% right" : "no decisions yet" }}</span>
+        <span v-if="tally.decisions" class="tabular-nums">{{ cost(tally.loss / tally.decisions) }} given up a decision</span>
+        <span class="flex h-2.5 w-28 rounded overflow-hidden bg-rule" aria-hidden="true"><span v-for="g in GRADES" :key="g" :class="`f-${g}`" :style="{ width: `${tally.decisions ? (tally.counts[g] / tally.decisions) * 100 : 0}%` }"></span></span>
+        <button class="ml-auto underline" @click="sessionOpen = true">Details</button>
+      </aside>
+      <aside v-else class="min-h-0 overflow-y-auto flex flex-col gap-2 text-sm" :class="narrow ? 'max-h-[40vh]' : ''">
+        <div v-if="!narrow" class="rounded-xl border border-rule bg-surface p-3">
+          <h3 class="font-display font-extrabold text-base">The hand so far</h3>
+          <p v-if="story && !(rotate && spotName)" class="mt-1 text-muted">{{ story }}</p>
+          <p v-else-if="rotate && spotName" class="mt-1 text-muted">{{ spotName }}</p>
+          <ol class="mt-1 space-y-0.5" data-log>
+            <li v-for="(l, i) in log" :key="i + l" :class="/^(Turn|River):/.test(l) ? 'font-bold mt-1' : ''">{{ l }}</li>
+            <li v-if="!log.length" class="text-muted">{{ fromHere ? "The hand starts at the decision that was on screen." : "Nothing yet: the first play is yours or the other player's." }}</li>
+          </ol>
         </div>
-        <div class="mt-2 space-y-1">
-          <div v-for="g in GRADES" :key="g" class="flex items-center gap-2">
-            <span class="badge w-16 text-center" :class="`b-${g}`">{{ GRADE_WORD[g] }}</span>
-            <div class="flex-1 h-2.5 rounded bg-rule overflow-hidden"><div class="h-full" :class="`f-${g}`" :style="{ width: `${tally.decisions ? (tally.counts[g] / tally.decisions) * 100 : 0}%` }"></div></div>
-            <span class="w-6 text-right tabular-nums">{{ tally.counts[g] }}</span>
+        <div class="rounded-xl border border-rule bg-surface p-3 flex-1" data-session>
+          <div class="flex items-baseline"><h3 class="font-display font-extrabold text-base">This session</h3><button v-if="narrow" class="ml-auto underline text-xs" @click="sessionOpen = false">Hide</button></div>
+          <div class="mt-2 grid grid-cols-3 gap-2 text-center">
+            <div class="stat"><b class="tabular-nums">{{ tally.hands }}</b><span>hands</span></div>
+            <div class="stat"><b class="tabular-nums">{{ tally.decisions ? Math.round(((tally.counts.best + tally.counts.good) / tally.decisions) * 100) + "%" : "–" }}</b><span>right</span></div>
+            <div class="stat" title="Everything the plays graded Slip, Mistake or Blunder gave up, divided by all decisions"><b class="tabular-nums">{{ tally.decisions ? cost(tally.loss / tally.decisions) : "–" }}</b><span>given up a decision</span></div>
           </div>
+          <div class="mt-2 grid grid-cols-2 gap-x-3 gap-y-0.5 tabular-nums">
+            <span>Decisions</span><span class="text-right font-bold">{{ tally.decisions }}</span>
+            <span v-if="adjust.spots" title="Decisions where the best play against this opponent is one that balanced play makes under 5% of the time with the hand, and how many of them you found">Adjustments found</span><span v-if="adjust.spots" class="text-right font-bold" data-adjust>{{ adjust.found }} of {{ adjust.spots }}</span>
+            <span v-if="missed.length" title="Hands that cost something. Every third hand dealt is one of these, until it is played without a costly play.">Waiting to come back</span><span v-if="missed.length" class="text-right font-bold" data-due>{{ missed.length }}</span>
+            <span v-if="tally.timeouts">Out of time</span><span v-if="tally.timeouts" class="text-right font-bold">{{ tally.timeouts }}</span>
+          </div>
+          <div class="mt-2 space-y-1">
+            <div v-for="g in GRADES" :key="g" class="flex items-center gap-2">
+              <span class="badge w-16 text-center" :class="`b-${g}`">{{ GRADE_WORD[g] }}</span>
+              <div class="flex-1 h-2.5 rounded bg-rule overflow-hidden"><div class="h-full" :class="`f-${g}`" :style="{ width: `${tally.decisions ? (tally.counts[g] / tally.decisions) * 100 : 0}%` }"></div></div>
+              <span class="w-6 text-right tabular-nums">{{ tally.counts[g] }}</span>
+            </div>
+          </div>
+          <table v-if="Object.keys(tally.byStreet).length" class="mt-3 w-full tabular-nums">
+            <thead><tr class="text-xs text-muted text-left"><th class="font-normal">Street</th><th class="font-normal text-right">Decisions</th><th class="font-normal text-right">Wrong</th><th class="font-normal text-right">Given up</th></tr></thead>
+            <tbody><tr v-for="s in ['flop', 'turn', 'river'].filter((x) => tally.byStreet[x])" :key="s"><td class="capitalize">{{ s }}</td><td class="text-right">{{ tally.byStreet[s].n }}</td><td class="text-right">{{ tally.byStreet[s].wrong }}</td><td class="text-right">{{ cost(tally.byStreet[s].loss) }}</td></tr></tbody>
+          </table>
+          <template v-if="worst.length">
+            <h3 class="mt-3 font-bold">Most costly plays</h3>
+            <ul class="mt-1 space-y-1">
+              <li v-for="(w, i) in worst" :key="i" class="leading-snug">
+                <span class="badge" :class="`b-${w.g.grade}`">{{ GRADE_WORD[w.g.grade] }}</span>
+                {{ w.hand }} on {{ w.board }}: {{ w.names[w.chosen] }}, {{ cost(w.g.loss) }}
+                <button v-if="canShow" class="underline" @click="$emit('show', w.history)">Open</button>
+              </li>
+            </ul>
+          </template>
+          <p v-if="!store.proMode" class="mt-3 text-xs text-muted">Keys: 1 to 9 pick a play, Enter carries on, Esc goes back to the result. {{ names.length > 2 ? "The other players play" : "The other player plays" }} exactly as the {{ foe === "locked" ? "solve with the locks" : "solve" }} does with the {{ names.length > 2 ? "hands they hold" : "hand it holds" }}.</p>
+          <button v-if="tally.decisions" class="mt-2 underline text-xs" @click="reset">Start the count again</button>
         </div>
-        <table v-if="Object.keys(tally.byStreet).length" class="mt-3 w-full tabular-nums">
-          <thead><tr class="text-xs text-muted text-left"><th class="font-normal">Street</th><th class="font-normal text-right">Decisions</th><th class="font-normal text-right">Wrong</th><th class="font-normal text-right">Given up</th></tr></thead>
-          <tbody><tr v-for="s in ['flop', 'turn', 'river'].filter((x) => tally.byStreet[x])" :key="s"><td class="capitalize">{{ s }}</td><td class="text-right">{{ tally.byStreet[s].n }}</td><td class="text-right">{{ tally.byStreet[s].wrong }}</td><td class="text-right">{{ cost(tally.byStreet[s].loss) }}</td></tr></tbody>
-        </table>
-        <template v-if="worst.length">
-          <h3 class="mt-3 font-bold">Most costly plays</h3>
-          <ul class="mt-1 space-y-1">
-            <li v-for="(w, i) in worst" :key="i" class="leading-snug">
-              <span class="badge" :class="`b-${w.g.grade}`">{{ GRADE_WORD[w.g.grade] }}</span>
-              {{ w.hand }} on {{ w.board }}: {{ w.names[w.chosen] }}, {{ cost(w.g.loss) }}
-              <button v-if="canShow" class="underline" @click="$emit('show', w.history)">Open</button>
-            </li>
-          </ul>
-        </template>
-        <p class="mt-3 text-xs text-muted">Keys: 1 to 9 pick a play, Enter carries on, Esc goes back to the result. {{ names.length > 2 ? "The other players play" : "The other player plays" }} exactly as the {{ foe === "locked" ? "solve with the locks" : "solve" }} does with the {{ names.length > 2 ? "hands they hold" : "hand it holds" }}.</p>
-        <button v-if="tally.decisions" class="mt-2 underline text-xs" @click="reset">Start the count again</button>
       </aside>
     </div>
   </div>
@@ -196,6 +247,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import PlayingCard from "./PlayingCard.vue";
+import { useStore } from "../../store";
 import type * as Api from "../../guided/api";
 import type { PEngine, PStep } from "../../guided/practice";
 import { actionColors } from "../../guided/coach";
@@ -233,12 +285,17 @@ const props = defineProps<{
   packSize?: number;
   nextSpot?: () => Promise<void>;
   spotName?: string;
+  /** how the spot came about, in a sentence, shown above the table */
+  story?: string;
+  /** whether the result is shown beside the table, and whether that can be asked for */
+  beside?: boolean;
+  canBeside?: boolean;
   /** names the spot, so the count is still there the next time Practice is opened on it */
   sessionKey?: string;
   /** a hand to start with as "My hand" (the hand tracked or reviewed on the result) */
   hand?: string;
 }>();
-const emit = defineEmits<{ (e: "close"): void; (e: "show", history: number[]): void }>();
+const emit = defineEmits<{ (e: "close"): void; (e: "show", history: number[]): void; (e: "beside"): void }>();
 
 const hero = ref(props.heroDefault);
 /** which solve the other player plays from, and the grades are made against */
@@ -290,8 +347,15 @@ const seed = ref(0);
 const busy = ref(false);
 const waiting = ref("");
 const error = ref("");
+const store = useStore();
 const log = ref<string[]>([]);
+/** in a narrow pane the session is one line until its details are asked for */
+const sessionOpen = ref(false);
+/** in a narrow pane the less-used choices are folded away */
+const moreOpen = ref(false);
 const shown = ref<Row | null>(null);
+// with the result beside the table, it follows the hand: each answered decision opens there
+watch(() => shown.value, (r) => { if (r && props.beside) emit("show", r.history); });
 const paused = ref(false);
 const handRows = ref<Row[]>([]);
 const all = ref<Row[]>([]);
@@ -524,13 +588,40 @@ onBeforeUnmount(() => { window.removeEventListener("keydown", onKey); stopClock(
 .p-input { @apply rounded-md border border-rule bg-surface px-1.5 py-0.5 text-sm font-bold disabled:opacity-50; }
 .p-btn { @apply px-3 py-1 rounded-md border border-rule bg-surface text-sm font-bold hover:border-felt disabled:opacity-40; }
 .p-go { @apply bg-felt text-white border-felt; }
-.seat { @apply rounded-xl border border-rule px-3 py-1.5 bg-surface flex flex-col text-sm leading-tight min-w-[9.5rem] text-center; }
-.felt { @apply mx-auto w-full max-w-2xl rounded-[3rem] border-[6px] border-[#3a2a1c] px-4 py-4 bg-[radial-gradient(ellipse_at_center,#2f7a56_0%,#1f5a3e_70%,#174631_100%)]; }
-.act { @apply flex flex-col items-center min-w-[7.5rem] rounded-xl border-2 bg-surface px-4 py-2 hover:bg-paper disabled:opacity-50; }
+/* the room around the table: lit from the middle, so the table sits in it and not on a blank panel */
+.stage { background: radial-gradient(ellipse 70% 60% at 50% 45%, rgb(var(--felt) / 0.10), transparent 75%); }
+.ptable { @apply relative w-full max-w-[46rem] flex flex-col items-center; }
+.prow { @apply relative z-10 flex justify-center gap-10; }
+.prow-top { margin-bottom: -1.9rem; }
+.prow-bottom { margin-top: -2.6rem; }
+.ptable-narrow .prow-top { margin-bottom: -1.4rem; }
+.ptable-narrow .prow-bottom { margin-top: -2rem; }
+.pseat { @apply flex items-end gap-2.5; }
+.plate { @apply rounded-xl border border-rule px-3.5 py-1.5 bg-surface flex flex-col text-sm leading-tight min-w-[9.5rem] text-center shadow-md; }
+.plate b { @apply text-[0.95rem]; }
+.plate-on { @apply border-felt; box-shadow: 0 0 0 2px rgb(var(--felt)), 0 0 18px rgb(var(--felt) / 0.55); }
+.felt { @apply w-full rounded-[999px] px-6 pt-10 pb-12; border: 10px solid #2b1d12;
+  background: radial-gradient(ellipse at 50% 40%, #2f8a5e 0%, #206644 55%, #154a31 100%);
+  box-shadow: inset 0 0 0 3px rgba(0, 0, 0, 0.35), inset 0 0 40px rgba(0, 0, 0, 0.45), 0 10px 28px rgba(0, 0, 0, 0.45), 0 0 0 2px #4a3523; }
+.ptable-narrow .felt { @apply px-4 pt-8 pb-10; border-width: 8px; }
+.pot { @apply rounded-full px-4 py-1 text-white font-bold text-base; background: rgba(0, 0, 0, 0.38); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14); }
+.chips-row { @apply flex justify-center gap-10 min-h-[1.5rem] mb-1.5; }
+.chips { @apply inline-flex items-center gap-1.5 rounded-full pl-1 pr-2.5 py-0.5 text-sm font-bold text-white tabular-nums; background: rgba(0, 0, 0, 0.38); }
+.chips i { @apply inline-block w-4 h-4 rounded-full; background: radial-gradient(circle, #f6d365 0 35%, #c8961c 36% 60%, #f6d365 61% 100%); box-shadow: 0 1px 0 rgba(0, 0, 0, 0.5); }
+.story { @apply mt-1.5 text-center text-base text-muted leading-snug min-h-[3rem]; }
+.story-now { @apply text-lg font-bold text-ink; }
+.dock { @apply border-t border-rule px-3 py-3 overflow-y-auto; background: rgb(var(--paper) / 0.5); }
+.act { @apply relative flex flex-col items-center justify-center min-w-[9.5rem] min-h-[4.25rem] rounded-xl border-2 bg-surface px-5 py-2 disabled:opacity-50 transition-transform; border-color: var(--act); box-shadow: inset 0 -4px 0 var(--act), 0 2px 6px rgba(0, 0, 0, 0.25); }
+.act:hover:not(:disabled) { transform: translateY(-2px); box-shadow: inset 0 -4px 0 var(--act), 0 6px 14px rgba(0, 0, 0, 0.35); }
+.act .key { @apply absolute top-1.5 left-1.5; }
 .key { @apply inline-block text-[10px] leading-none font-bold text-muted border border-rule rounded px-1 py-0.5; }
 .p-go .key { @apply text-white border-white/60; }
-.answer { @apply rounded-lg border-2 px-3 py-2; }
+.answer { @apply rounded-lg border-2 px-3 py-2 bg-surface; }
 .badge { @apply inline-block rounded px-1.5 py-0.5 text-xs font-bold text-white; }
+.badge-lg { @apply text-sm px-2.5 py-1; }
+.stat { @apply rounded-lg border border-rule px-1 py-1.5 flex flex-col leading-tight; }
+.stat b { @apply text-lg font-display; }
+.stat span { @apply text-[11px] text-muted; }
 .b-best, .f-best { background: #1b7f4f; }
 .b-good, .f-good { background: #4f9f7a; }
 .b-slip, .f-slip { background: #b7791f; }

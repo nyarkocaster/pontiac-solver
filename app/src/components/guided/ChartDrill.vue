@@ -1,69 +1,88 @@
 <template>
   <!-- Practice on the solved heads-up preflop charts: one decision at a time, graded by what the chart says each play is worth. -->
   <div class="h-full min-h-0 grid gap-3 grid-cols-[minmax(0,1fr)_22rem]" data-chartdrill>
-    <div class="min-h-0 overflow-y-auto rounded-xl border border-rule bg-surface p-4 flex flex-col gap-3">
-      <div class="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
-        <div class="flex flex-wrap gap-1.5" role="group" aria-label="Which chart to practice">
-          <button v-for="(c, k) in charts" :key="k" class="pill !px-2.5" :class="k === pick ? 'pill-on' : ''" :title="chartName(c)" @click="pick = k">{{ c.stack }} bb{{ sameStack(c) ? `, ${chartName(c)}` : "" }}</button>
-        </div>
-        <label class="flex items-center gap-1">Play as
-          <select v-model="seat" class="cd-input" aria-label="Which seat to practice">
-            <option value="both">both seats</option>
-            <option value="Small blind">the button (small blind)</option>
-            <option value="Big blind">the big blind</option>
-          </select>
-        </label>
-        <label class="flex items-center gap-1">Decisions
-          <select v-model="depth" class="cd-input" aria-label="Which decisions to practice">
-            <option value="all">all, as often as they come up</option>
-            <option value="first">each seat's first decision only</option>
-            <option value="later">later decisions only (facing raises and all-ins)</option>
-          </select>
-        </label>
-        <label class="flex items-center gap-1">Stop
-          <select v-model="stopOn" class="cd-input" aria-label="When to stop and show the answer">
-            <option value="wrong">only when a play costs something</option>
-            <option value="always">after every decision</option>
-          </select>
-        </label>
-      </div>
-      <p v-if="chart?.chart" class="text-xs text-muted">{{ chart.chart.stack_bb }} bb each{{ chart.ante ? `, ${chart.ante} bb ante each` : ", no ante" }}. {{ chart.chart.sizes }} Graded to within {{ noise.toFixed(2) }} bb: plays closer than that count as right.</p>
-      <div v-if="!charts.length" class="text-sm">No solved chart is built in yet.</div>
-      <div v-else-if="!q" class="text-sm text-muted" role="status">{{ empty ? "No decision of that kind comes up in this chart." : "Loading the chart…" }}</div>
-      <template v-else>
-        <div class="text-center">
-          <div class="text-xs text-muted">{{ q.node.player === "Small blind" ? "You are the button (small blind)" : "You are the big blind" }}<span v-if="q.again" class="ml-2 font-bold text-felt">back again: missed earlier</span></div>
-          <div class="font-display font-extrabold text-xl mt-0.5" data-situation>{{ q.node.situation }}</div>
-          <div class="text-xs text-muted mt-0.5">{{ q.node.path || "First to act" }}</div>
-        </div>
-        <div class="flex justify-center gap-1.5">
-          <PlayingCard size="lg" :card="q.cards.slice(0, 2)" />
-          <PlayingCard size="lg" :card="q.cards.slice(2)" />
-        </div>
-        <div v-if="!answer" class="flex flex-wrap justify-center gap-2">
-          <button v-for="(a, i) in q.node.actions" :key="i" class="cd-act" :style="{ borderColor: colors[i] }" :data-act="i" @click="choose(i)">
-            <span class="cd-key">{{ i + 1 }}</span><span class="font-bold">{{ a }}</span>
-          </button>
-        </div>
-        <div v-if="answer" class="cd-answer" :class="`g-${answer.g.grade}`" role="status" data-answer>
-          <div class="flex items-baseline gap-2 flex-wrap">
-            <span class="cd-badge" :class="`b-${answer.g.grade}`">{{ GRADE_WORD[answer.g.grade] }}</span>
-            <span class="font-bold">{{ q.name }}: {{ q.node.actions[answer.chosen] }}</span>
-            <span class="text-sm">{{ answer.g.why }}</span>
+    <div class="min-h-0 rounded-xl border border-rule bg-surface flex flex-col overflow-hidden">
+      <div class="shrink-0 px-4 pt-3 pb-2 border-b border-rule">
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+          <div class="flex flex-wrap gap-1.5" role="group" aria-label="Which chart to practice">
+            <button v-for="(c, k) in charts" :key="k" class="pill !px-2.5" :class="k === pick ? 'pill-on' : ''" :title="chartName(c)" @click="pick = k">{{ c.stack }} bb{{ sameStack(c) ? `, ${chartName(c)}` : "" }}</button>
           </div>
-          <table class="mt-2 w-full text-sm tabular-nums">
-            <thead><tr class="text-xs text-muted text-left"><th class="font-normal">Play</th><th class="font-normal">The chart, with {{ q.name }}</th><th class="font-normal text-right">Gives up</th></tr></thead>
-            <tbody>
-              <tr v-for="(a, i) in q.node.actions" :key="i" :class="i === answer.chosen ? 'font-bold' : ''">
-                <td class="pr-2 whitespace-nowrap"><span class="inline-block w-2.5 h-2.5 rounded-sm mr-1.5 align-middle" :style="{ background: colors[i] }"></span>{{ a }}<span v-if="i === answer.chosen" class="text-xs font-normal text-muted"> (yours)</span></td>
-                <td class="w-1/2"><div class="flex items-center gap-2"><div class="flex-1 h-2.5 rounded bg-rule overflow-hidden"><div class="h-full" :style="{ width: `${q.freqs[i] * 100}%`, background: colors[i] }"></div></div><span class="w-10 text-right">{{ Math.round(q.freqs[i] * 100) }}%</span></div></td>
-                <td class="text-right whitespace-nowrap">{{ i === q.best ? "best" : cost(q.evs[q.best] - q.evs[i]) }}</td>
-              </tr>
-            </tbody>
-          </table>
-          <button class="cd-btn cd-go mt-2" data-continue @click="next">Next hand <span class="cd-key">Enter</span></button>
+          <label class="flex items-center gap-1">Play as
+            <select v-model="seat" class="cd-input" aria-label="Which seat to practice">
+              <option value="both">both seats</option>
+              <option value="Small blind">the button (small blind)</option>
+              <option value="Big blind">the big blind</option>
+            </select>
+          </label>
+          <label class="flex items-center gap-1">Decisions
+            <select v-model="depth" class="cd-input" aria-label="Which decisions to practice">
+              <option value="all">all, as often as they come up</option>
+              <option value="first">each seat's first decision only</option>
+              <option value="later">later decisions only (facing raises and all-ins)</option>
+            </select>
+          </label>
+          <label class="flex items-center gap-1">Stop
+            <select v-model="stopOn" class="cd-input" aria-label="When to stop and show the answer">
+              <option value="wrong">only when a play costs something</option>
+              <option value="always">after every decision</option>
+            </select>
+          </label>
         </div>
-        <p v-if="flash && !answer" class="text-center text-sm" role="status"><span class="cd-badge" :class="`b-${flash.grade}`">{{ GRADE_WORD[flash.grade] }}</span> {{ flash.text }}</p>
+        <p v-if="chart?.chart" class="mt-1.5 text-xs text-muted">{{ chart.chart.stack_bb }} bb each{{ chart.ante ? `, ${chart.ante} bb ante each` : ", no ante" }}. {{ chart.chart.sizes }} Graded to within {{ noise.toFixed(2) }} bb: plays closer than that count as right.</p>
+      </div>
+      <div v-if="!charts.length" class="p-4 text-sm">No solved chart is built in yet.</div>
+      <div v-else-if="!q" class="flex-1 flex items-center justify-center text-sm text-muted" role="status">{{ empty ? "No decision of that kind comes up in this chart." : "Loading the chart…" }}</div>
+      <template v-else>
+        <!-- the table: the other seat face down across it, the situation in the middle, your hand on the near rail -->
+        <div class="cd-stage flex-1 min-h-0 overflow-y-auto">
+          <div class="min-h-full flex flex-col items-center justify-center px-3 py-4">
+            <div class="cd-table">
+              <div class="cd-row cd-top">
+                <div class="flex gap-1"><PlayingCard look="table" size="lg" back /><PlayingCard look="table" size="lg" back /></div>
+                <div class="cd-plate"><b>{{ q.node.player === "Small blind" ? "Big blind" : "Button (small blind)" }}</b><span class="tabular-nums">{{ chart?.chart?.stack_bb ?? charts[pick].stack }} bb</span></div>
+              </div>
+              <div class="cd-felt">
+                <div class="text-white/75 text-sm">{{ q.node.player === "Small blind" ? "You are the button (small blind)" : "You are the big blind" }}</div>
+                <div class="font-display font-extrabold text-2xl text-white mt-1" data-situation>{{ q.node.situation }}</div>
+                <div class="text-white/90 text-base mt-1">{{ q.node.path || "First to act" }}</div>
+                <div v-if="q.again" class="mt-2 inline-block rounded-full bg-black/40 px-3 py-0.5 text-sm font-bold text-white">Back again: missed earlier</div>
+              </div>
+              <div class="cd-row cd-bottom">
+                <div class="flex gap-1.5"><PlayingCard look="table" size="xl" :card="q.cards.slice(0, 2)" /><PlayingCard look="table" size="xl" :card="q.cards.slice(2)" /></div>
+                <div class="cd-plate cd-plate-on"><b>You: {{ q.name }}</b><span class="tabular-nums">{{ chart?.chart?.stack_bb ?? charts[pick].stack }} bb</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="cd-dock shrink-0">
+          <div v-if="!answer" class="flex flex-col items-center gap-2">
+            <span class="text-sm font-bold">Your play</span>
+            <div class="flex flex-wrap justify-center gap-2.5">
+              <button v-for="(a, i) in q.node.actions" :key="i" class="cd-act" :style="{ '--act': colors[i] }" :data-act="i" @click="choose(i)">
+                <span class="cd-key">{{ i + 1 }}</span><span class="font-bold text-base">{{ a }}</span>
+              </button>
+            </div>
+            <p class="text-sm min-h-[1.5rem]" role="status"><template v-if="flash"><span class="cd-badge" :class="`b-${flash.grade}`">{{ GRADE_WORD[flash.grade] }}</span> {{ flash.text }}</template></p>
+          </div>
+          <div v-if="answer" class="cd-answer" :class="`g-${answer.g.grade}`" role="status" data-answer>
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="cd-badge !text-sm !px-2.5 !py-1" :class="`b-${answer.g.grade}`">{{ GRADE_WORD[answer.g.grade] }}</span>
+              <span class="font-bold text-base">{{ q.name }}: {{ q.node.actions[answer.chosen] }}</span>
+              <span class="text-sm">{{ answer.g.why }}</span>
+              <button class="cd-btn cd-go ml-auto" data-continue @click="next">Next hand <span class="cd-key">Enter</span></button>
+            </div>
+            <table class="mt-2 w-full text-sm tabular-nums">
+              <thead><tr class="text-xs text-muted text-left"><th class="font-normal">Play</th><th class="font-normal">The chart, with {{ q.name }}</th><th class="font-normal text-right">Gives up</th></tr></thead>
+              <tbody>
+                <tr v-for="(a, i) in q.node.actions" :key="i" :class="i === answer.chosen ? 'font-bold' : ''">
+                  <td class="pr-2 whitespace-nowrap"><span class="inline-block w-2.5 h-2.5 rounded-sm mr-1.5 align-middle" :style="{ background: colors[i] }"></span>{{ a }}<span v-if="i === answer.chosen" class="text-xs font-normal text-muted"> (yours)</span></td>
+                  <td class="w-1/2"><div class="flex items-center gap-2"><div class="flex-1 h-2.5 rounded bg-rule overflow-hidden"><div class="h-full" :style="{ width: `${q.freqs[i] * 100}%`, background: colors[i] }"></div></div><span class="w-10 text-right">{{ Math.round(q.freqs[i] * 100) }}%</span></div></td>
+                  <td class="text-right whitespace-nowrap">{{ i === q.best ? "best" : cost(q.evs[q.best] - q.evs[i]) }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
       </template>
     </div>
 
@@ -219,13 +238,28 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
 </script>
 
 <style scoped>
+.pill { @apply px-3 py-1.5 rounded-full border border-rule bg-surface text-sm font-bold hover:border-felt transition-colors; }
+.pill-on { @apply border-felt bg-felt text-white; }
 .cd-input { @apply rounded-md border border-rule bg-surface px-1.5 py-0.5 text-sm font-bold; }
 .cd-btn { @apply px-3 py-1 rounded-md border border-rule bg-surface text-sm font-bold hover:border-felt; }
 .cd-go { @apply bg-felt text-white border-felt; }
-.cd-act { @apply flex flex-col items-center min-w-[7.5rem] rounded-xl border-2 bg-surface px-4 py-2 hover:bg-paper; }
+.cd-stage { background: radial-gradient(ellipse 70% 60% at 50% 45%, rgb(var(--felt) / 0.10), transparent 75%); }
+.cd-table { @apply relative w-full max-w-[42rem] flex flex-col items-center; }
+.cd-row { @apply relative z-10 flex items-end justify-center gap-2.5; }
+.cd-top { margin-bottom: -1.9rem; }
+.cd-bottom { margin-top: -2.6rem; }
+.cd-plate { @apply rounded-xl border border-rule px-3.5 py-1.5 bg-surface flex flex-col text-sm leading-tight min-w-[9.5rem] text-center shadow-md; }
+.cd-plate-on { @apply border-felt; box-shadow: 0 0 0 2px rgb(var(--felt)), 0 0 18px rgb(var(--felt) / 0.55); }
+.cd-felt { @apply w-full rounded-[999px] px-8 pt-14 pb-16 text-center; border: 10px solid #2b1d12;
+  background: radial-gradient(ellipse at 50% 40%, #2f8a5e 0%, #206644 55%, #154a31 100%);
+  box-shadow: inset 0 0 0 3px rgba(0, 0, 0, 0.35), inset 0 0 40px rgba(0, 0, 0, 0.45), 0 10px 28px rgba(0, 0, 0, 0.45), 0 0 0 2px #4a3523; }
+.cd-dock { @apply border-t border-rule px-4 py-3 max-h-[50%] overflow-y-auto; background: rgb(var(--paper) / 0.5); }
+.cd-act { @apply relative flex flex-col items-center justify-center min-w-[9.5rem] min-h-[4rem] rounded-xl border-2 bg-surface px-5 py-2 transition-transform; border-color: var(--act); box-shadow: inset 0 -4px 0 var(--act), 0 2px 6px rgba(0, 0, 0, 0.25); }
+.cd-act:hover { transform: translateY(-2px); box-shadow: inset 0 -4px 0 var(--act), 0 6px 14px rgba(0, 0, 0, 0.35); }
+.cd-act .cd-key { @apply absolute top-1.5 left-1.5; }
 .cd-key { @apply inline-block text-[10px] leading-none font-bold text-muted border border-rule rounded px-1 py-0.5; }
 .cd-go .cd-key { @apply text-white border-white/60; }
-.cd-answer { @apply rounded-lg border-2 px-3 py-2; }
+.cd-answer { @apply rounded-lg border-2 px-3 py-2 bg-surface; }
 .cd-badge { @apply inline-block rounded px-1.5 py-0.5 text-xs font-bold text-white; }
 .b-best { background: #1b7f4f; } .b-good { background: #4f9f7a; } .b-slip { background: #b7791f; } .b-mistake { background: #c2410c; } .b-blunder { background: #991b1b; }
 .g-best, .g-good { border-color: #1b7f4f; } .g-slip { border-color: #b7791f; } .g-mistake { border-color: #c2410c; } .g-blunder { border-color: #991b1b; }

@@ -32,6 +32,10 @@
       <Library :active="store.navView === 'library'" :open2="open2" :open3="run3" :open3saved="open3saved" @done="showResult" />
     </div>
 
+    <div v-show="store.navView === 'practice'" style="height: calc(100% - 2.5rem)">
+      <PracticeHub />
+    </div>
+
     <div v-show="store.navView === 'pushfold'" style="height: calc(100% - 2.5rem)">
       <PushFold />
     </div>
@@ -56,6 +60,7 @@ import AboutPage from "./AboutPage.vue";
 import GuidedStudy from "./guided/GuidedStudy.vue";
 import ThreeWayRiver from "./guided/ThreeWayRiver.vue";
 import PushFold from "./guided/PushFold.vue";
+import PracticeHub from "./guided/PracticeHub.vue";
 import Library from "./guided/Library.vue";
 import type { LibraryEntry } from "../guided/api";
 import SpotBuilder, { type Solve2, type Solve3 } from "./guided/SpotBuilder.vue";
@@ -187,6 +192,12 @@ const updateClientHeight = () => {
 
 updateClientHeight();
 window.addEventListener("resize", updateClientHeight);
+// the Practice page asks for Practice on one of the open results
+watch(() => store.askPractice, async (id) => {
+  if (!id) return;
+  store.askPractice = 0; showTab(id); await nextTick();
+  (panes[id] ?? panes3[id])?.openPractice();
+});
 </script>
 
 <style scoped>

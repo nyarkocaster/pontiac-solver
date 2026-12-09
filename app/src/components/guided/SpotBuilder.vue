@@ -2,6 +2,16 @@
   <div class="h-full overflow-hidden bg-paper text-ink font-body">
     <div class="max-w-[1560px] h-full mx-auto px-6 pt-4 pb-3 flex flex-col">
       <div class="shrink-0">
+        <!-- the spot on this page and the spot being solved can differ: say which is which, one click between them -->
+        <div v-if="elsewhere && !leaksRunning && !queueRunning" class="mb-2 rounded-lg border border-mine bg-mine-light px-3 py-1.5 text-sm flex items-center gap-3" role="status" data-elsewhere>
+          <span><b>A different spot is being solved.</b> This page has been changed since the solve started; the solve goes on with the spot as it was.</span>
+          <button class="btn-quiet !py-1 ml-auto shrink-0" @click="showSolving">Show the spot being solved</button>
+        </div>
+        <div v-else-if="draftAside" class="mb-2 rounded-lg border border-mine bg-mine-light px-3 py-1.5 text-sm flex items-center gap-3" role="status" data-draftaside>
+          <span><b>{{ solving ? "This is the spot being solved." : "This is the spot that was solved." }}</b> The spot you were setting up has been kept.</span>
+          <button class="btn-quiet !py-1 ml-auto shrink-0" @click="backToDraft">Back to the spot I was setting up</button>
+          <button class="underline shrink-0" @click="draftAside = null">Drop it</button>
+        </div>
         <div class="flex items-center justify-between gap-3">
           <h1 class="font-display font-extrabold text-2xl leading-tight tracking-tight whitespace-nowrap">Study a spot</h1>
         <div class="flex gap-1.5">
@@ -1187,7 +1197,7 @@ async function useSetup(x: SavedSetup) { if (await restore(x.data)) mineOpen.val
 // open the way it was left, unless another page is handing a spot over
 if (!store.preflopLine) void restore(lastSetup.read());
 let keepTimer: number | undefined;
-watch(() => JSON.stringify(snapshot()), () => { if (restoring) return; window.clearTimeout(keepTimer); keepTimer = window.setTimeout(() => lastSetup.write(snapshot()), 800); });
+watch(() => JSON.stringify(snapshot()), (key) => { setupKey.value = key; if (restoring) return; window.clearTimeout(keepTimer); keepTimer = window.setTimeout(() => lastSetup.write(snapshot()), 800); });
 
 // the setup as plain text, for another solver or a note; ranges are in the text form most solvers read
 const setupCopied = ref("");
@@ -1247,13 +1257,26 @@ watch(() => [solving.value, progress.value, elapsed.value] as const, ([on, g]) =
   if (read && g[3] !== last.gap) last = { step: readAt, gap: g[3] }; // the reading is taken every few steps and stands until the next
   solvePct.value = Math.max(solvePct.value, solvePercent(first, last, g[1], targetGap.value, g[2]));
   const what = leaksRunning.value ? `Leak finder, hand ${leakAt.value} of ${leakGoal.value}` : queueRunning.value ? "Queue" : "Solving";
-  report("builder", { label: what, pct: solvePct.value, clock: elapsedText.value, detail: stageText.value, view: "builder" });
+  report("builder", { label: what, pct: solvePct.value, clock: elapsedText.value, detail: stageText.value, view: "builder", open: () => void showSolving() });
 });
+// The page can be changed while a solve runs. The setup the solve started from is kept, so a click on the solve in the
+// menu bar comes back to it; the spot that was being set up meanwhile is put aside, one click away.
+const solvingSetup = ref<Setup | null>(null);
+const draftAside = ref<Setup | null>(null);
+const setupKey = ref("");
+const elsewhere = computed(() => !!solving.value && !!solvingSetup.value && setupKey.value !== JSON.stringify(solvingSetup.value));
+async function showSolving() {
+  if (!solvingSetup.value || !elsewhere.value || leaksRunning.value || queueRunning.value) return;
+  draftAside.value = snapshot();
+  await restore(solvingSetup.value); setupKey.value = JSON.stringify(snapshot());
+}
+async function backToDraft() { const d = draftAside.value; draftAside.value = null; if (d) await restore(d); }
 /** Solves the spot on screen. With `saveAs` the result is also saved to the library and the page stays here. */
 async function solveNow(saveAs?: string): Promise<{ ok: boolean; error: string }> {
   if (solving.value) return { ok: false, error: "A solve is already running." };
   if (problem.value || estimate.problem) return { ok: false, error: problem.value || estimate.problem };
   const p = payload(); const kind = p.two ? "two" : "three"; const snap = snapshot();
+  solvingSetup.value = snap; setupKey.value = JSON.stringify(snap);
   solving.value = kind; runError.value = ""; progress.value = [0, 0, 1, 100]; withHabit.value = !!(p.two?.profile || (p.three && p.three.habitSeat >= 0));
   const began = Date.now(); elapsed.value = 0;
   const timer = window.setInterval(async () => {

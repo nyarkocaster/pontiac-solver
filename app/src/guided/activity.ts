@@ -3,7 +3,7 @@
 // in progress so the menu bar can show it on every page.
 import { onBeforeUnmount, reactive, ref, watch, type Ref } from "vue";
 
-export interface SolveNow { label: string; pct: number; clock: string; detail: string; /** where a click on it goes */ view?: "builder" | "guided" }
+export interface SolveNow { label: string; pct: number; clock: string; detail: string; /** where a click on it goes */ view?: "builder" | "guided"; /** run after going there: brings up what is being solved */ open?: () => void }
 export const activity = reactive({ busy: false, solve: null as SolveNow | null });
 // A solve on the setup page, a node lock on one result and a "solve further" on another can each be under way; the
 // menu bar shows the one that started first.

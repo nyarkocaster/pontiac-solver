@@ -1,6 +1,6 @@
 import asyncio, re
 from playwright.async_api import async_playwright
-# Practice on the solved preflop charts (Tools): a hand and a decision are dealt, a play is graded by the chart's own
+# Practice on the solved preflop charts (the Practice page): a hand and a decision are dealt, a play is graded by the chart's own
 # values, a costly play stops with the table of plays and comes back a few hands later, the count adds up, the seat
 # and decision filters hold, and the missed hands are still waiting after a reload.
 async def main():
@@ -12,8 +12,8 @@ async def main():
         await pg.evaluate("localStorage.clear()"); await pg.reload(); await pg.wait_for_timeout(1200)
         flat = lambda s: " ".join(s.split())
         async def open_it():
-            await pg.get_by_role("button", name="Tools").first.click(); await pg.wait_for_timeout(400)
-            await pg.get_by_role("tab", name="Practice the preflop charts").click(); await pg.wait_for_timeout(1200)
+            await pg.locator("nav.metal-bar").get_by_role("button", name="Practice", exact=True).click(); await pg.wait_for_timeout(400)
+            await pg.get_by_role("tab", name="Preflop charts").click(); await pg.wait_for_timeout(1200)
         await open_it()
         D = pg.locator("[data-chartdrill]")
         await D.locator("button.cd-act").first.wait_for(timeout=15000)
