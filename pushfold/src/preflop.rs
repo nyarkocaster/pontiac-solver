@@ -376,7 +376,10 @@ pub struct PassLine { pub path: String, pub freq: f64, pub share_before: f64, pu
     /// the button's share the next preflop solve uses for this line, over the ranges the flops were solved with
     #[serde(default)] pub used: Option<f64>,
     /// with a relative floor, per player (button first): the presence of the line's most present hand before rescaling, the floor after rescaling, and how many of the 169 hands were lifted to it
-    #[serde(default)] pub rescaled: Option<[[f64; 3]; 2]> }
+    #[serde(default)] pub rescaled: Option<[[f64; 3]; 2]>,
+    /// set when this line's flops were not solved this round: its values are kept from this earlier
+    /// round, because its ranges had hardly moved since (see `AccurateOpts::reuse_points`)
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub kept_from: Option<usize> }
 
 /// How far each round moves from the strategy so far toward the fresh solve.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
@@ -434,8 +437,26 @@ pub struct AccurateOpts {
     /// values from the run this one was started from, to begin the running averages with
     pub thin_seed: Vec<(usize, [Vec<f64>; 2])>,
     pub pin: Option<std::rc::Rc<std::cell::RefCell<std::collections::HashMap<String, [f64; 2]>>>>,
+    /// Zero: every line's flops are solved every round. Above zero: a line's flops are solved again
+    /// only once its ranges have moved more than this many points (percent of a player's range,
+    /// averaged over the two players) since they were last solved; until then the line keeps the
+    /// values from that solve. Never before round 4, and never more than `reuse_max` rounds running.
+    /// A replay of the 25 bb chart ended at the same cost with 3 points and worse with 5.
+    pub reuse_points: f64,
+    pub reuse_max: usize,
 }
-impl Default for AccurateOpts { fn default() -> Self { AccurateOpts { step: StepRule::Fixed(0.35), settled_points: None, min_rounds: 6, start: None, seed_rounds: 1, floor: 0.0, floor_share: 0.0, pin: None, always: vec![], always_all: false, smooth_thin: false, thin_seed: vec![], relative_floor: false, soft_choice: 0.0 } } }
+/// How far a line's two ranges have moved between two rounds, in points of a player's range
+/// (half the summed difference of the two normalised ranges, as a percentage), averaged over the players.
+pub fn range_move(a: &[Vec<f64>; 2], b: &[Vec<f64>; 2]) -> f64 {
+    let mut m = 0.0;
+    for p in 0..2 {
+        let (wa, wb): (f64, f64) = ((0..N).map(|i| combos(i) * a[p][i]).sum(), (0..N).map(|i| combos(i) * b[p][i]).sum());
+        if wa <= 0.0 || wb <= 0.0 { return f64::INFINITY; }
+        m += 50.0 * (0..N).map(|i| combos(i) * (a[p][i] / wa - b[p][i] / wb).abs()).sum::<f64>();
+    }
+    m / 2.0
+}
+impl Default for AccurateOpts { fn default() -> Self { AccurateOpts { step: StepRule::Fixed(0.35), settled_points: None, min_rounds: 6, start: None, seed_rounds: 1, floor: 0.0, floor_share: 0.0, pin: None, reuse_points: 0.0, reuse_max: 3, always: vec![], always_all: false, smooth_thin: false, thin_seed: vec![], relative_floor: false, soft_choice: 0.0 } } }
 
 /// Have the button's totals stopped moving? True when, over the last three rounds (four readings),
 /// no total's highest and lowest reading differ by `points` or more.
@@ -475,6 +496,8 @@ pub struct Checkpoint {
     #[serde(default)] pub thin_rounds: Vec<(usize, usize)>,
     /// raked games only: the share of each solved line's pot lost to the rake
     #[serde(default, skip_serializing_if = "Vec::is_empty")] pub taken: Vec<(usize, f64)>,
+    /// with `reuse_points`: per line (leaf id), the round its flops were last solved and the ranges they were solved for
+    #[serde(default, skip_serializing_if = "Vec::is_empty")] pub last_solved: Vec<(usize, usize, [Vec<f64>; 2])>,
 }
 
 pub fn solve_accurate(spec: &PreSpec, passes: usize, min_freq: f64, eval: &mut dyn FnMut(&FlopLine, usize) -> Result<LineValues, String>, report: &mut dyn FnMut(&PassInfo, &Preflop)) -> Result<Preflop, String> {
@@ -493,6 +516,7 @@ pub fn solve_accurate_opts(spec: &PreSpec, passes: usize, min_freq: f64, eval: &
     let mut solved: std::collections::HashMap<usize, [Vec<f64>; 2]> = Default::default();
     let mut thin_rounds: std::collections::HashMap<usize, usize> = Default::default();
     let mut taken: std::collections::HashMap<usize, f64> = Default::default();
+    let mut last_solved: std::collections::HashMap<usize, (usize, [Vec<f64>; 2])> = Default::default();
     let thin_seed: std::collections::HashMap<usize, [Vec<f64>; 2]> = opts.thin_seed.iter().cloned().collect();
     let mut history: Vec<PassInfo> = vec![];
     let mut first = 1;
@@ -500,7 +524,7 @@ pub fn solve_accurate_opts(spec: &PreSpec, passes: usize, min_freq: f64, eval: &
     // a starting strategy counts as one round already behind us when the rounds are averaged
     let offset = if opts.start.is_some() { opts.seed_rounds.max(1) } else { 0 };
     if let Some(c) = resume {
-        solved = c.solved.into_iter().collect(); taken = c.taken.into_iter().collect(); thin_rounds = c.thin_rounds.into_iter().collect(); history = c.history; first = c.rounds_done + 1;
+        solved = c.solved.into_iter().collect(); taken = c.taken.into_iter().collect(); last_solved = c.last_solved.into_iter().map(|(a, b, c)| (a, (b, c))).collect(); thin_rounds = c.thin_rounds.into_iter().collect(); history = c.history; first = c.rounds_done + 1;
         let mut o = solve_with(spec, &solved, &taken, Some((&c.prev, opts.step.step(c.rounds_done + offset))), opts.soft_choice)?;
         o.accurate = Some(history.clone()); o.model_note = ACCURATE_NOTE.into();
         resumed = Some(o);
@@ -524,7 +548,16 @@ pub fn solve_accurate_opts(spec: &PreSpec, passes: usize, min_freq: f64, eval: &
         let step = opts.step.step(pass + offset);
         let mut lines = vec![];
         for l in out.lines.iter().filter(|l| l.freq >= min_freq || opts.always_all || opts.always.iter().any(|a| a == &l.path)) {
+            if opts.reuse_points > 0.0 && pass >= 4 && solved.contains_key(&l.leaf) {
+                if let Some((when, reach)) = last_solved.get(&l.leaf) {
+                    if pass > *when && pass - *when <= opts.reuse_max && range_move(&l.reach, reach) < opts.reuse_points {
+                        lines.push(PassLine { path: l.path.clone(), freq: l.freq, share_before: l.button_share, share_solved: l.button_share, flops: 0, worst_accuracy_pct: 0.0, values_total: 1.0, side_gap: [0.0; 2], averaged: None, used: None, rescaled: None, kept_from: Some(*when) });
+                        continue;
+                    }
+                }
+            }
             let (mut vals, flops, worst) = eval(l, pass)?;
+            if opts.reuse_points > 0.0 { last_solved.insert(l.leaf, (pass, l.reach.clone())); }
             let values_total;
             let mut line_taken = 0.0f64;
             let mut side_gap = [0.0f64; 2];
@@ -576,7 +609,7 @@ pub fn solve_accurate_opts(spec: &PreSpec, passes: usize, min_freq: f64, eval: &
             // the button's share these flop solves gave, over the ranges that were sent
             let (mut num, mut den) = (0.0, 0.0);
             for i in 0..N { let w = combos(i) * l.reach[0][i]; if vals[0][i].is_finite() { num += w * vals[0][i]; den += w; } }
-            lines.push(PassLine { path: l.path.clone(), freq: l.freq, share_before: l.button_share, share_solved: if den > 0.0 { ((num / den / l.pot_bb) * 1e4).round() / 1e4 } else { 0.0 }, flops, worst_accuracy_pct: worst, values_total: (values_total * 1e4).round() / 1e4 , side_gap, averaged: None, used: None, rescaled: None});
+            lines.push(PassLine { path: l.path.clone(), freq: l.freq, share_before: l.button_share, share_solved: if den > 0.0 { ((num / den / l.pot_bb) * 1e4).round() / 1e4 } else { 0.0 }, flops, worst_accuracy_pct: worst, values_total: (values_total * 1e4).round() / 1e4 , side_gap, averaged: None, used: None, rescaled: None, kept_from: None});
             // a line almost nobody takes is valued on very few hands and its values swing from round to
             // round; average them over rounds with the same weights as the strategy, so one noisy round
             // cannot move the decision that leads into it
@@ -615,7 +648,8 @@ pub fn solve_accurate_opts(spec: &PreSpec, passes: usize, min_freq: f64, eval: &
         out.model_note = ACCURATE_NOTE.into();
         report(&info, &out);
         let mut sv: Vec<(usize, [Vec<f64>; 2])> = solved.iter().map(|(k, v)| (*k, v.clone())).collect(); sv.sort_by_key(|x| x.0);
-        checkpoint(&Checkpoint { rounds_done: pass, solved: sv, prev, history: history.clone(), thin_rounds: thin_rounds.iter().map(|(a, b)| (*a, *b)).collect(), taken: { let mut t: Vec<(usize, f64)> = taken.iter().map(|(a, b)| (*a, *b)).collect(); t.sort_by_key(|x| x.0); t } });
+        checkpoint(&Checkpoint { rounds_done: pass, solved: sv, prev, history: history.clone(), thin_rounds: thin_rounds.iter().map(|(a, b)| (*a, *b)).collect(), taken: { let mut t: Vec<(usize, f64)> = taken.iter().map(|(a, b)| (*a, *b)).collect(); t.sort_by_key(|x| x.0); t },
+                last_solved: { let mut t: Vec<(usize, usize, [Vec<f64>; 2])> = last_solved.iter().map(|(a, (b, c))| (*a, *b, c.clone())).collect(); t.sort_by_key(|x| x.0); t } });
         if done { break; }
     }
     out.accurate = Some(history);
@@ -821,6 +855,17 @@ mod tests {
             assert!((call.freqs[c] - pf.call_pct).abs() < 0.01, "{stack} bb: call {} vs push/fold {}", call.freqs[c], pf.call_pct);
             assert!((p.ev_button_bb - pf.ev_small_blind_bb).abs() < 0.005, "{stack} bb: EV {} vs {}", p.ev_button_bb, pf.ev_small_blind_bb);
         }
+    }
+    /// The measure that decides whether a line's flops are solved again
+    #[test]
+    fn range_move_is_zero_for_the_same_ranges_and_100_for_ranges_that_share_nothing() {
+        let a = [(0..N).map(|i| if i < 80 { 1.0 } else { 0.0 }).collect::<Vec<f64>>(), vec![0.5; N]];
+        let scaled = [a[0].iter().map(|x| x * 0.3).collect::<Vec<f64>>(), a[1].clone()];
+        let other = [(0..N).map(|i| if i < 80 { 0.0 } else { 1.0 }).collect::<Vec<f64>>(), a[1].clone()];
+        assert!(range_move(&a, &a) < 1e-12);
+        assert!(range_move(&a, &scaled) < 1e-9, "the same range at a different frequency has not moved");
+        assert!((range_move(&a, &other) - 50.0).abs() < 1e-9, "one player's range wholly changed, the other's not: 50 points on average");
+        assert!(range_move(&a, &[vec![0.0; N], a[1].clone()]).is_infinite());
     }
     /// Rake before the flop: a pot that ends with a fold is never raked, a called all-in is, and what
     /// the two players lose between them is exactly the rake on the pots that were called.
