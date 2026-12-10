@@ -4,7 +4,12 @@
   <div class="flex-1 min-h-0 flex flex-col gap-2" data-adjust>
     <div class="shrink-0 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border border-rule bg-surface px-3 py-1.5 text-sm">
       <b class="font-display text-base">Adjust to a player</b>
-      <span v-if="lockedName" class="text-muted truncate max-w-[40rem]" :title="read || lockedName">Against {{ lockedName }}</span>
+      <label v-if="choices.length > 1" class="flex items-center gap-1.5">The read
+        <select v-model="src" class="rounded-md border border-rule py-0.5 pl-2 pr-7 text-sm max-w-[22rem]" data-source>
+          <option v-for="c in choices" :key="c.key" :value="c.key">{{ c.label }}</option>
+        </select>
+      </label>
+      <span v-else-if="foeLabel" class="text-muted truncate max-w-[40rem]" :title="read || foeLabel">Against {{ foeLabel }}</span>
       <span v-if="asked" class="tabular-nums" data-score><b>{{ right }}</b> of {{ asked }} right<span v-if="streak > 1"> · {{ streak }} in a row</span></span>
       <span class="ml-auto flex gap-2">
         <button v-if="canBeside" class="q-btn" :aria-pressed="beside" title="Shows the result next to the questions; each answered decision opens there" @click="$emit('beside')">{{ beside ? "Hide the result" : "Show the result beside" }}</button>
@@ -13,7 +18,7 @@
     </div>
 
     <!-- no read to adjust to: say how to make one -->
-    <div v-if="!lockedName" class="flex-1 min-h-0 overflow-y-auto rounded-xl border border-rule bg-surface p-6 flex items-center justify-center">
+    <div v-if="!choices.length" class="flex-1 min-h-0 overflow-y-auto rounded-xl border border-rule bg-surface p-6 flex items-center justify-center">
       <div class="max-w-[46rem]">
         <h2 class="font-display font-extrabold text-xl">This result has no player to adjust to yet</h2>
         <p class="mt-1 text-sm">Here you are told how a player differs from balanced play, shown a decision, and asked which way your whole range should move: fold more or less, bet more or less. The answers come from two solves of this spot, the normal one and one solved against that player. So the result needs a second solve first. Either way works:</p>
@@ -21,6 +26,7 @@
           <div class="q-way"><span class="q-num">1</span><div><b>Lock one decision.</b><p>Go to a decision of the other player, open “Change how … plays here (node lock)”, set what that player really does there (never bluffs, always bets, folds too much), and solve again.</p></div></div>
           <div class="q-way"><span class="q-num">2</span><div><b>Give the player a habit.</b><p>On the setup page, under Extras, pick a habit for the other player before solving. It changes that player's play across the whole hand.</p></div></div>
         </div>
+        <div class="mt-3 q-way"><span class="q-num">3</span><div><b>Give the player a different range.</b><p>For a read about which hands a player has (“only 3-bets strong hands”, “never has a small pair here”): solve the same spot a second time with that player's range changed on the setup page, so two results are open. Adjust then asks how your play should change against the second range.</p></div></div>
         <p class="mt-4 text-sm text-muted">Then press Adjust again. Several reads can be kept on one result as lock sets; the questions are about the one that is switched on.</p>
       </div>
     </div>
@@ -30,7 +36,7 @@
     </div>
     <div v-else-if="error" class="flex-1 rounded-xl border border-rule bg-surface p-6 flex items-center justify-center"><p class="max-w-[40rem] text-sm font-bold text-danger" role="alert">{{ error }}</p></div>
     <div v-else-if="!q" class="flex-1 rounded-xl border border-rule bg-surface p-6 flex items-center justify-center">
-      <p class="max-w-[42rem] text-sm" data-none>Nothing to ask: in the lines that are played against this player at least 1 time in 50, the solve against {{ lockedName }} plays {{ heroNames }}'s decisions the same way as the normal solve, to within 4 points. The read does not change much here, which is worth knowing too. A stronger lock, or one earlier in the hand, moves more.</p>
+      <p class="max-w-[42rem] text-sm" data-none>Nothing to ask: in the lines that are played against this player at least 1 time in 50, the solve against {{ foeLabel }} plays {{ heroNames }}'s decisions the same way as the normal solve, to within 4 points. The read does not change much here, which is worth knowing too. A stronger lock, or one earlier in the hand, moves more.</p>
     </div>
 
     <div v-else class="flex-1 min-h-0 grid gap-2" :class="narrow ? 'grid-cols-1 overflow-y-auto content-start' : 'grid-cols-[minmax(0,1fr)_23rem]'">
@@ -40,7 +46,8 @@
             <!-- the read, in words -->
             <div class="q-read" data-read>
               <span class="q-tag">The read</span>
-              <span><b>{{ names[q.foe] }}</b> does not play balanced poker: {{ readText || lockedName }}.</span>
+              <span v-if="isRange" data-rangeread><b>{{ names[q.foe] }}</b> does not hold the usual range: {{ rangeRead || "the range in " + foeLabel }}.</span>
+              <span v-else><b>{{ names[q.foe] }}</b> does not play balanced poker: {{ readText || lockedName }}.</span>
             </div>
             <div class="q-table">
               <div class="q-row q-top">
@@ -63,7 +70,7 @@
         </div>
         <div class="q-dock shrink-0">
           <template v-if="!answered">
-            <p class="text-center text-base" data-question>Against this player, should {{ names[q.hero] }}'s range <b>{{ q.verb }}</b> more or less often than against balanced play?</p>
+            <p class="text-center text-base" data-question>Against this player, should {{ names[q.hero] }}'s range <b>{{ q.verb }}</b> more or less often than against {{ isRange ? "the usual range" : "balanced play" }}?</p>
             <div class="mt-2 flex flex-wrap justify-center gap-2.5">
               <button v-for="(o, i) in OPTIONS" :key="o.id" class="q-act" :data-opt="o.id" @click="answer(o.id)"><span class="q-key">{{ i + 1 }}</span><span class="font-bold text-base">{{ o.word }}</span><span class="text-xs text-muted">{{ o.note }}</span></button>
             </div>
@@ -117,7 +124,7 @@
               </li>
               <li v-if="!movers.length" class="text-muted">No single hand moves by more than 5 points.</li>
             </ul>
-            <p v-if="movers.length" class="mt-2 text-xs text-muted">How often each hand {{ q.verb }}s. Grey: against balanced play. Coloured: against this player.</p>
+            <p v-if="movers.length" class="mt-2 text-xs text-muted">How often each hand {{ q.verb }}s. Grey: against {{ isRange ? "the usual range" : "balanced play" }}. Coloured: against this player.</p>
           </template>
           <p v-else class="mt-1 text-muted">Shown after you answer.</p>
         </div>
@@ -130,6 +137,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import type * as apiT from "../../guided/api";
+import { apiFor } from "../../guided/api";
 import { actionColors } from "../../guided/coach";
 import PlayingCard from "./PlayingCard.vue";
 
@@ -141,6 +149,8 @@ const props = defineProps<{
   lockedName: string;
   /** one line saying what the locks are, for the read */
   read?: string;
+  /** the other two-player results that are open: a result of the same spot with a different range is a read too */
+  others?: { id: number; title: string }[];
   names: [string, string];
   fmt: (chips: number) => string;
   narrow?: boolean;
@@ -205,6 +215,28 @@ const readText = computed(() => {
   return [told.join("; "), ...parts.slice(1)].join(" · ");
 });
 
+// ---- where the read comes from: this result's locks, or another open result of the same spot with a different range
+const choices = computed(() => [
+  ...(props.lockedName ? [{ key: "own", label: `the locks: ${props.lockedName}` }] : []),
+  ...(props.others ?? []).map((o) => ({ key: `tab:${o.id}`, label: `the range in “${o.title}”` })),
+]);
+const src = ref("");
+const isRange = computed(() => src.value.startsWith("tab:"));
+const foeLabel = computed(() => (isRange.value ? `the range in “${(props.others ?? []).find((o) => `tab:${o.id}` === src.value)?.title ?? "the other result"}”` : props.lockedName));
+/** what is different about the other player's range, in a sentence (range reads only) */
+const rangeRead = ref("");
+/** The same play in the other result's decision: same kind of play, then the nearest size against the pot. -1: it has none. */
+function samePlay(a: NodeView, i: number, b: NodeView): number {
+  const g = groupOf(a.actions[i]), word = bare(a.actions[i]);
+  const frac = (v: NodeView, k: number) => (v.pot > 0 ? v.action_amounts[k] / v.pot : 0);
+  const same = b.actions.map((x, k) => ({ x, k })).filter((o) => groupOf(o.x) === g && (g !== "call" || /^Check/.test(o.x) === /^Check/.test(word)));
+  if (!same.length) return -1;
+  const best = same.sort((p, r) => Math.abs(frac(b, p.k) - frac(a, i)) - Math.abs(frac(b, r.k) - frac(a, i)))[0];
+  return Math.abs(frac(b, best.k) - frac(a, i)) > 0.12 ? -1 : best.k;
+}
+/** "A5s, K9s, 76s and 9 more" */
+const listOf = (names: string[], n = 6) => (names.length <= n ? names.join(", ") : `${names.slice(0, n).join(", ")} and ${names.length - n} more`);
+
 interface Q { history: number[]; line: string[]; here: NodeView; there: NodeView; hero: number; foe: number; group: Group; verb: string; d: number; reach: number }
 const pool = ref<Q[]>([]);
 const order = ref<number[]>([]);
@@ -228,42 +260,84 @@ let run = 0;
 async function scan() {
   const mine = ++run;
   pool.value = []; order.value = []; at.value = 0; error.value = ""; seen.value = 0;
-  if (!props.lockedName) return;
+  rangeRead.value = "";
+  if (!choices.value.some((c) => c.key === src.value)) src.value = choices.value[0]?.key ?? "";
+  if (!src.value) return;
+  const range = src.value.startsWith("tab:");
+  const theirs = range ? apiFor(Number(src.value.slice(4))) : props.api;
+  const thereWhich: "base" | "locked" = range ? "base" : "locked";
   scanning.value = true;
   try {
     // `reach`: how often play gets here in whichever solve gets here more; `real`: how often against this player
-    type Item = { h: number[]; line: string[]; reach: number; real: number };
-    const queue: Item[] = [{ h: [], line: [], reach: 1, real: 1 }];
+    // `hb`: the same line in the other solve (the same numbers, unless the other result's tree differs)
+    type Item = { h: number[]; hb: number[]; line: string[]; reach: number; real: number };
+    const queue: Item[] = [{ h: [], hb: [], line: [], reach: 1, real: 1 }];
     const found: { h: number[]; line: string[]; a: NodeView; b: NodeView; reach: number }[] = [];
     const lockedSeats = new Set<number>();
     let budget = 110;
     while (queue.length && budget > 0) {
       const it = queue.shift()!;
       let a: NodeView, b: NodeView;
-      try { [a, b] = await Promise.all([props.api.studyNode("base", it.h), props.api.studyNode("locked", it.h)]); } catch { continue; } // a turn a library file has not solved
+      try { [a, b] = await Promise.all([props.api.studyNode("base", it.h), theirs.studyNode(thereWhich, it.hb)]); } catch { continue; } // a turn a library file has not solved
       if (mine !== run) return;
       budget--;
       if (a.kind === "terminal" || b.kind !== a.kind) continue;
       if (a.kind === "chance") {
-        const cards = a.cards.filter((c) => b.cards.some((x) => x[1] === c[1]));
+        const cards = a.cards.filter((c) => b.cards.some((x) => x[0] === c[0]));
         // two cards a line, picked by the line itself so the same result gives the same questions
         const pickAt = (k: number) => cards[(it.h.reduce((s, x) => s * 31 + x + 7, 17) + k * 19) % cards.length];
         const picks = cards.length ? [...new Set([pickAt(0), pickAt(1)])] : [];
-        for (const c of picks) queue.push({ h: [...it.h, c[1]], line: [...it.line, `${a.board.length === 3 ? "Turn" : "River"}: ${c[0]}`], reach: it.reach, real: it.real });
+        for (const c of picks) queue.push({ h: [...it.h, c[1]], hb: [...it.hb, b.cards.find((x) => x[0] === c[0])![1]], line: [...it.line, `${a.board.length === 3 ? "Turn" : "River"}: ${c[0]}`], reach: it.reach, real: it.real });
         continue;
       }
+      if (b.player !== a.player) continue;
       seen.value++;
       if (b.locked) lockedSeats.add(b.player);
       found.push({ h: it.h, line: it.line, a, b, reach: it.real });
       a.actions.forEach((name, i) => {
         // follow a play when either solve makes it often enough for what comes after to matter
-        const f = Math.max(a.action_freqs[i] ?? 0, b.action_freqs[i] ?? 0);
+        const j = range ? samePlay(a, i, b) : i; if (j < 0) return;
+        const f = Math.max(a.action_freqs[i] ?? 0, b.action_freqs[j] ?? 0);
         if (it.reach * f < 0.02) return;
-        queue.push({ h: [...it.h, i], line: [...it.line, say(props.names[a.player], actName(a, i))], reach: it.reach * f, real: it.real * (b.action_freqs[i] ?? 0) });
+        queue.push({ h: [...it.h, i], hb: [...it.hb, j], line: [...it.line, say(props.names[a.player], actName(a, i))], reach: it.reach * f, real: it.real * (b.action_freqs[j] ?? 0) });
       });
     }
     // the player to adjust is the one the locks are not on; with locks on both, any decision that is not itself locked
-    const heroSeats = [0, 1].filter((p) => !lockedSeats.has(p));
+    let heroSeats = [0, 1].filter((p) => !lockedSeats.has(p));
+    if (range) {
+      // a range read: the player whose starting range differs between the two results is the one being read
+      const grids = (p: number): [apiT.Cell[], apiT.Cell[]] | null => {
+        const own = found.find((f) => f.a.player === p && f.h.length <= 1), opp = found.find((f) => f.a.player !== p && f.a.other_grid && f.b.other_grid && f.h.length <= 1);
+        return own ? [own.a.grid, own.b.grid] : opp ? [opp.a.other_grid!, opp.b.other_grid!] : null;
+      };
+      const moved = [0, 1].map((p) => {
+        const g = grids(p); if (!g) return { p, gone: [] as string[], added: [] as string[], kept: [] as string[], counted: false, share: 1, size: 0 };
+        // a square's own combos where the engine gives them (`reach`); its `weight` also counts the other player's hands,
+        // so without `reach` only the shape of the range can be compared, each as shares of itself
+        const counted = g[0].some((c) => c?.reach !== undefined) && g[1].some((c) => c?.reach !== undefined);
+        const raw = (cs: apiT.Cell[]) => cs.map((c) => (counted ? c?.reach ?? 0 : c?.weight ?? 0));
+        const unit = (w: number[]) => { if (counted) return w; const t = w.reduce((x, y) => x + y, 0); return t > 0 ? w.map((x) => x / t) : w; };
+        const wa = unit(raw(g[0])), wb = unit(raw(g[1]));
+        const ta = wa.reduce((x, y) => x + y, 0), tb = wb.reduce((x, y) => x + y, 0), top = Math.max(...wa, ...wb, 1e-9);
+        const gone: string[] = [], added: string[] = [], kept: string[] = []; let size = 0;
+        // how much of a kind of hand is in the range: against the combos the board leaves it, where the engine counts them
+        const full = (cs: apiT.Cell[], i: number) => (counted ? cs[i]?.full || 0 : top);
+        const fa = wa.map((w, i) => (full(g[0], i) > 0 ? w / full(g[0], i) : 0)), fb = wb.map((w, i) => (full(g[1], i) > 0 ? w / full(g[1], i) : 0));
+        for (let i = 0; i < 169; i++) if (fb[i] >= 0.3) kept.push(label(i));
+        for (let i = 0; i < 169; i++) { size += Math.abs(wa[i] - wb[i]); if (fa[i] >= 0.3 && fb[i] < 0.25 * fa[i]) gone.push(label(i)); else if (fb[i] >= 0.3 && fa[i] < 0.25 * fb[i]) added.push(label(i)); }
+        return { p, gone, added, kept, counted, share: ta > 0 ? tb / ta : 1, size: ta > 0 ? size / ta : 0 };
+      });
+      const foe = moved[0].size >= moved[1].size ? moved[0] : moved[1];
+      if (foe.size < 0.03) throw new Error(`The two results start from the same ranges, so there is no range read to adjust to. Solve the spot again with the other player's range changed, and pick that result here.`);
+      heroSeats = moved[1 - foe.p].size > foe.size * 0.5 ? [0, 1] : [1 - foe.p];
+      const parts: string[] = [];
+      if (foe.counted && Math.abs(foe.share - 1) >= 0.05) parts.push(`${foe.share < 1 ? "a narrower range" : "a wider range"}, ${Math.max(1, Math.round(foe.share * 100))}% as many hands as usual`);
+      // a range cut right down is told by what is left; a range with a few hands missing, by what is missing
+      if (foe.gone.length > 12 && foe.kept.length && foe.kept.length <= 16) parts.push(`only ${listOf(foe.kept, 16)}`);
+      else if (foe.gone.length) parts.push(`without ${listOf(foe.gone)}`);
+      if (foe.added.length) parts.push(`with ${listOf(foe.added)} added`);
+      rangeRead.value = parts.join(", ") || "the same hands in different amounts";
+    }
     heroNames.value = heroSeats.length === 1 ? props.names[heroSeats[0]] : "either player";
     const out: Q[] = [];
     for (const f of found) {
@@ -305,12 +379,12 @@ const grade = computed<"right" | "close" | "wrong">(() => {
 const truth = computed(() => {
   const cur = q.value; if (!cur) return "";
   const t = truthOf(cur.d);
-  return t === "same" ? `About the same: ${cur.verb} as often as against balanced play.` : `${cur.verb[0].toUpperCase() + cur.verb.slice(1)} ${t === "more" ? "more" : "less"} often.`;
+  return t === "same" ? `About the same: ${cur.verb} as often as against ${isRange.value ? "the usual range" : "balanced play"}.` : `${cur.verb[0].toUpperCase() + cur.verb.slice(1)} ${t === "more" ? "more" : "less"} often.`;
 });
 const why = computed(() => {
   const cur = q.value; if (!cur) return "";
   const a = total(cur.here, cur.group), b = total(cur.there, cur.group);
-  return `Against this player the range ${cur.verb}s ${pc(b)} of the time here; against balanced play, ${pc(a)} (${signed(b - a)}).`;
+  return `Against this player the range ${cur.verb}s ${pc(b)} of the time here; against ${isRange.value ? "the usual range" : "balanced play"}, ${pc(a)} (${signed(b - a)}).`;
 });
 function answer(o: Opt) {
   if (!q.value || picked.value) return;
@@ -330,7 +404,7 @@ function next() {
 
 const groupsHere = computed(() => (q.value ? GROUPS.filter((g) => q.value!.here.actions.some((x) => groupOf(x) === g.id)) : []));
 const sides = computed(() => (q.value ? [
-  { id: "here", name: "Against balanced play", v: q.value.here, colors: actionColors(q.value.here.actions) },
+  { id: "here", name: isRange.value ? "Against the usual range" : "Against balanced play", v: q.value.here, colors: actionColors(q.value.here.actions) },
   { id: "there", name: `Against this player`, v: q.value.there, colors: actionColors(q.value.there.actions) },
 ] : []));
 const movers = computed(() => {
@@ -350,7 +424,7 @@ function onKey(ev: KeyboardEvent) {
 }
 onMounted(() => { window.addEventListener("keydown", onKey); void scan(); });
 onBeforeUnmount(() => { window.removeEventListener("keydown", onKey); run++; });
-watch(() => props.lockedName, () => { asked.value = 0; right.value = 0; streak.value = 0; picked.value = null; void scan(); });
+watch(() => [props.lockedName, src.value, (props.others ?? []).map((o) => o.id).join(",")], () => { asked.value = 0; right.value = 0; streak.value = 0; picked.value = null; void scan(); });
 </script>
 
 <style scoped>
@@ -360,7 +434,7 @@ watch(() => props.lockedName, () => { asked.value = 0; right.value = 0; streak.v
 .q-title { @apply font-display font-extrabold text-base; }
 .q-stage { background: radial-gradient(ellipse 70% 60% at 50% 45%, rgb(var(--gold) / 0.10), transparent 75%); }
 .q-read { @apply w-full max-w-[46rem] rounded-xl border border-mine bg-mine-light px-4 py-2.5 text-base leading-snug flex items-start gap-3; }
-.q-tag { @apply shrink-0 rounded-md bg-mine text-white text-xs font-bold px-2 py-1 uppercase tracking-wide; }
+.q-tag { @apply shrink-0 rounded-md bg-mine text-[rgb(var(--on-gold))] text-xs font-bold px-2 py-1 uppercase tracking-wide; }
 .q-table { @apply relative w-full max-w-[44rem] flex flex-col items-center mt-1; }
 .q-row { @apply relative z-10 flex items-end justify-center gap-2.5; }
 .q-top { margin-bottom: -1.9rem; }
