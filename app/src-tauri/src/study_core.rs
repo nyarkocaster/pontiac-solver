@@ -2109,11 +2109,14 @@ pub fn library_export(id: &str) -> Result<Vec<u8>, String> {
 }
 
 /// Adds a library file from someone else (or from the headless program) to the library.
-pub fn library_import(bytes: &[u8], file_name: &str) -> Result<LibraryEntry, String> {
+pub fn library_import(bytes: &[u8], file_name: &str) -> Result<LibraryEntry, String> { library_import_as(bytes, file_name, None, None) }
+
+/// The same, with a name of the caller's choosing and a note of the pack the file came from.
+fn library_import_as(bytes: &[u8], file_name: &str, name_as: Option<&str>, pack: Option<serde_json::Value>) -> Result<LibraryEntry, String> {
     let file = plib::LibFile::from_bytes(bytes)?;
     let h = &file.header;
     let fallback = std::path::Path::new(file_name).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
-    let name = h.get("name").and_then(|x| x.as_str()).map(|s| s.to_string()).filter(|s| !s.trim().is_empty()).unwrap_or(fallback);
+    let name = name_as.map(|s| s.to_string()).or_else(|| h.get("name").and_then(|x| x.as_str()).map(|s| s.to_string()).filter(|s| !s.trim().is_empty())).unwrap_or(fallback);
     // files from the app carry the screen's own description of the spot; files from the headless
     // program carry the spot file instead, which the screen turns into the same thing
     let meta = match h.get("app") { Some(m) if m.is_object() => m.clone(), _ => serde_json::json!({"headless": {"names": h.get("names"), "spot": h.get("spot"), "chips_per_bb": h.get("chips_per_bb"), "board": h.get("board"), "solve": h.get("solve"), "tree": h.get("tree")}}) };
@@ -2124,6 +2127,8 @@ pub fn library_import(bytes: &[u8], file_name: &str) -> Result<LibraryEntry, Str
         let ev = |i: usize| names.get(i).and_then(|n| s.get("ev_bb").and_then(|e| e.get(n)).and_then(|x| x.as_f64())).unwrap_or(0.0) * chips;
         StudySummary { base_ev: [ev(0), ev(1)], base_expl_pct: s.get("exploitability_pct").and_then(|x| x.as_f64()).unwrap_or(0.0), base_secs: s.get("runtime_seconds").and_then(|x| x.as_f64()).unwrap_or(0.0), ..Default::default() }
     });
+    let mut meta = meta;
+    if let (Some(p), Some(m)) = (pack, meta.as_object_mut()) { m.insert("pack".into(), p); }
     let (mut e, dir) = new_entry(if name.is_empty() { "Library file" } else { &name }, "flop", meta)?;
     let result = (|| -> Result<(), String> {
         std::fs::write(dir.join("flop.plib"), bytes).map_err(|x| format!("Could not write to the library: {x}"))?;
@@ -2133,6 +2138,113 @@ pub fn library_import(bytes: &[u8], file_name: &str) -> Result<LibraryEntry, Str
     })();
     if let Err(x) = result { let _ = std::fs::remove_dir_all(&dir); return Err(x); }
     Ok(e)
+}
+
+// ---------- packs: folders of library files made by a sweep (one spot over many flops) ----------
+
+/// One flop of a pack, from the sweep's own table (`rows.jsonl`).
+#[derive(Serialize, Clone, Debug, Default)]
+pub struct PackFlop {
+    pub flop: String, pub file: String, pub bytes: u64, pub accuracy_pct: f64, pub weight: f64,
+    /// "ace high", "paired", "two tone" and so on, as the sweep wrote them
+    pub height: String, pub pairing: String, pub suits: String, pub connected: String,
+    /// how often the first player to act bets, and how often the other bets after a check
+    pub first_bets: f64, pub second_bets: f64,
+    /// who those two are
+    pub first_player: String, pub second_player: String,
+    /// each player's chance to win and what the range is worth in big blinds, in the spot's seat order
+    pub equity: [f64; 2], pub ev_bb: [f64; 2],
+    /// whether the file is there
+    pub present: bool,
+}
+#[derive(Serialize, Clone, Debug, Default)]
+pub struct Pack {
+    pub id: String, pub path: String, pub name: String,
+    /// what the spot is, when the sweep's spot file said (stack, the play before the flop, the bet sizes)
+    pub title: String, pub detail: String,
+    pub players: Vec<String>, pub flops: Vec<PackFlop>,
+    /// false when the folder has gone (an unplugged drive, a moved folder)
+    pub found: bool,
+}
+
+fn packs_file() -> PathBuf { library_dir().join("packs.json") }
+fn pack_paths() -> Vec<String> { std::fs::read_to_string(packs_file()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default() }
+fn pack_id(path: &str) -> String {
+    // a short, stable name for a folder path
+    let mut h: u64 = 1469598103934665603;
+    for b in path.as_bytes() { h ^= *b as u64; h = h.wrapping_mul(1099511628211); }
+    format!("p{h:016x}")
+}
+fn read_pack(path: &str) -> Pack {
+    let dir = Path::new(path);
+    let name = dir.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| path.to_string());
+    let mut pack = Pack { id: pack_id(path), path: path.to_string(), name: name.clone(), title: name, ..Default::default() };
+    let Ok(text) = std::fs::read_to_string(dir.join("rows.jsonl")) else { return pack };
+    pack.found = true;
+    let s = |v: &serde_json::Value, k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
+    let n = |v: Option<&serde_json::Value>| v.and_then(|x| x.as_f64()).unwrap_or(0.0);
+    for line in text.lines() {
+        let Ok(r) = serde_json::from_str::<serde_json::Value>(line) else { continue };
+        if pack.players.is_empty() {
+            let key: serde_json::Value = r.get("spot_key").and_then(|k| k.as_str()).and_then(|k| serde_json::from_str(k).ok()).unwrap_or_default();
+            pack.players = key.get("players").and_then(|p| serde_json::from_value(p.clone()).ok()).unwrap_or_default();
+            if let Some(m) = key.get("made_from") {
+                let stack = n(m.get("stack_bb")); let ante = n(m.get("ante_bb_each"));
+                let line = s(m, "preflop_line");
+                if stack > 0.0 && !line.is_empty() { pack.title = format!("{stack} bb {}, {}", if ante > 0.0 { "with an ante" } else { "no ante" }, line.replace(" > ", ", ")); }
+                pack.detail = [s(m, "bet_menu"), { let c = s(m, "chart"); if c.is_empty() { c } else { format!("ranges from the chart {c}") } }].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" · ");
+            }
+        }
+        let file = s(&r, "file"); if file.is_empty() || file.contains(['/', '\\']) { continue; }
+        let t = r.get("texture").cloned().unwrap_or_default();
+        let pl = |i: usize, k: &str| pack.players.get(i).and_then(|p| r.get("players").and_then(|x| x.get(p)).and_then(|x| x.get(k))).and_then(|x| x.as_f64()).unwrap_or(0.0);
+        pack.flops.push(PackFlop {
+            flop: s(&r, "flop"), bytes: n(r.get("bytes")) as u64, accuracy_pct: n(r.get("exploitability_pct")), weight: n(r.get("weight")),
+            height: s(&t, "height"), pairing: s(&t, "pairing"), suits: s(&t, "suits"), connected: s(&t, "connected"),
+            first_bets: n(r.get("first_to_act").and_then(|x| x.get("bets"))), second_bets: n(r.get("after_a_check").and_then(|x| x.get("bets"))),
+            first_player: r.get("first_to_act").map(|x| s(x, "player")).unwrap_or_default(), second_player: r.get("after_a_check").map(|x| s(x, "player")).unwrap_or_default(),
+            equity: [pl(0, "equity"), pl(1, "equity")], ev_bb: [pl(0, "ev_bb"), pl(1, "ev_bb")],
+            present: dir.join(&file).is_file(), file,
+        });
+    }
+    pack
+}
+/// The packs the library knows about, each read fresh from its folder (a sweep still running adds flops as it goes).
+pub fn library_packs() -> Vec<Pack> { pack_paths().iter().map(|p| read_pack(p)).collect() }
+/// Adds a folder: either one sweep's output (it holds `rows.jsonl`), or a folder of such folders. Nothing is copied.
+pub fn library_pack_add(path: &str) -> Result<Vec<Pack>, String> {
+    let dir = Path::new(path.trim());
+    if !dir.is_dir() { return Err("That folder was not found.".into()); }
+    let mut found: Vec<String> = Vec::new();
+    if dir.join("rows.jsonl").is_file() { found.push(dir.to_string_lossy().to_string()); }
+    else {
+        let mut subs: Vec<PathBuf> = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.join("rows.jsonl").is_file()).collect();
+        subs.sort();
+        found.extend(subs.iter().map(|p| p.to_string_lossy().to_string()));
+    }
+    if found.is_empty() { return Err("No pack in that folder: a pack is a folder with a file named rows.jsonl and one .plib file for each flop, as the sweep writes them.".into()); }
+    let mut all = pack_paths();
+    for f in found { if !all.contains(&f) { all.push(f); } }
+    std::fs::write(packs_file(), serde_json::to_string(&all).map_err(|e| e.to_string())?).map_err(|e| format!("Could not write to the library: {e}"))?;
+    Ok(library_packs())
+}
+/// Takes a pack off the list. Its folder and files are left alone.
+pub fn library_pack_remove(id: &str) -> Result<Vec<Pack>, String> {
+    let all: Vec<String> = pack_paths().into_iter().filter(|p| pack_id(p) != id).collect();
+    std::fs::write(packs_file(), serde_json::to_string(&all).map_err(|e| e.to_string())?).map_err(|e| format!("Could not write to the library: {e}"))?;
+    Ok(library_packs())
+}
+/// One flop of a pack as a library entry, ready to open. The first time, the file is copied into the library
+/// (tens of kilobytes); after that the same entry is handed back.
+pub fn library_pack_entry(id: &str, file: &str) -> Result<LibraryEntry, String> {
+    let path = pack_paths().into_iter().find(|p| pack_id(p) == id).ok_or("That pack is no longer on the list.")?;
+    if file.is_empty() || file.contains(['/', '\\']) || !file.ends_with(".plib") { return Err("Unknown file".into()); }
+    let mark = serde_json::json!({ "id": id, "file": file });
+    if let Some(e) = library_list().into_iter().find(|e| e.meta.get("pack") == Some(&mark)) { return Ok(e); }
+    let pack = read_pack(&path);
+    let flop = pack.flops.iter().find(|f| f.file == file).map(|f| f.flop.clone()).unwrap_or_default();
+    let bytes = std::fs::read(Path::new(&path).join(file)).map_err(|_| "That flop's file is not in the pack's folder.".to_string())?;
+    library_import_as(&bytes, file, Some(&format!("{} · {}", pack.title, flop)), Some(mark))
 }
 
 impl StudyState {

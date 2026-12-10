@@ -146,6 +146,10 @@ fn handle(mut req: tiny_http::Request, slots: Arc<Slots>, prog: Arc<StudyProgres
         }
         "library_share" => Ok(serde_json::to_value(state.lock().unwrap().library_share(args["name"].as_str().unwrap_or(""), args["meta"].clone())?).unwrap()),
         "library_export_file" => Ok(json!(library_export(args["id"].as_str().unwrap_or(""))?)),
+        "library_packs" => Ok(serde_json::to_value(library_packs()).unwrap()),
+        "library_pack_add" => Ok(serde_json::to_value(library_pack_add(args["path"].as_str().unwrap_or(""))?).unwrap()),
+        "library_pack_remove" => Ok(serde_json::to_value(library_pack_remove(args["id"].as_str().unwrap_or(""))?).unwrap()),
+        "library_pack_entry" => Ok(serde_json::to_value(library_pack_entry(args["id"].as_str().unwrap_or(""), args["file"].as_str().unwrap_or(""))?).unwrap()),
         "library_import_file" => {
             let bytes: Vec<u8> = serde_json::from_value(args["bytes"].clone()).map_err(|e| e.to_string())?;
             Ok(serde_json::to_value(library_import(&bytes, args["fileName"].as_str().unwrap_or(""))?).unwrap())

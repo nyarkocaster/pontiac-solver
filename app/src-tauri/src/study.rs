@@ -140,6 +140,15 @@ pub fn study_unshelf(state: tauri::State<Slots>, slot: Option<u32>, id: u32) -> 
 pub fn library_entries() -> Vec<LibraryEntry> { library_list() }
 
 #[tauri::command]
+pub fn library_packs() -> Vec<Pack> { crate::study_core::library_packs() }
+#[tauri::command]
+pub fn library_pack_add(path: String) -> Result<Vec<Pack>, String> { crate::study_core::library_pack_add(&path) }
+#[tauri::command]
+pub fn library_pack_remove(id: String) -> Result<Vec<Pack>, String> { crate::study_core::library_pack_remove(&id) }
+#[tauri::command]
+pub fn library_pack_entry(id: String, file: String) -> Result<LibraryEntry, String> { crate::study_core::library_pack_entry(&id, &file) }
+
+#[tauri::command]
 pub fn library_remove(id: String) -> Result<(), String> { library_delete(&id) }
 
 #[tauri::command(async)]

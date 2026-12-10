@@ -136,6 +136,13 @@ export interface CardNote { id: number; ev: [number, number]; equity: [number, n
 export const TURN_NOT_SOLVED = "TURN_NOT_SOLVED";
 export const libraryShare = (name: string, meta: Record<string, unknown>) => call<LibraryEntry>("library_share", { name, meta });
 export const libraryExportFile = (id: string) => call<number[]>("library_export_file", { id });
+/** One flop of a pack: a folder of library files made by a sweep (one spot over many flops). */
+export interface PackFlop { flop: string; file: string; bytes: number; accuracy_pct: number; weight: number; height: string; pairing: string; suits: string; connected: string; first_bets: number; second_bets: number; first_player: string; second_player: string; equity: [number, number]; ev_bb: [number, number]; present: boolean }
+export interface Pack { id: string; path: string; name: string; title: string; detail: string; players: string[]; flops: PackFlop[]; found: boolean }
+export const libraryPacks = () => call<Pack[]>("library_packs");
+export const libraryPackAdd = (path: string) => call<Pack[]>("library_pack_add", { path });
+export const libraryPackRemove = (id: string) => call<Pack[]>("library_pack_remove", { id });
+export const libraryPackEntry = (id: string, file: string) => call<LibraryEntry>("library_pack_entry", { id, file });
 export const libraryImportFile = (bytes: number[], fileName: string) => call<LibraryEntry>("library_import_file", { bytes, fileName });
 export const studyTurn = (history: number[], accuracyPct: number, maxSeconds: number, threads: number) => call<TurnSolve | null>("study_turn", { history, accuracyPct, maxSeconds, threads });
 export const studyCards = (history: number[]) => call<CardNote[]>("study_cards", { history });
