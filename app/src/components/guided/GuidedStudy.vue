@@ -30,11 +30,12 @@
 
       <!-- ================= RESULTS: the page never scrolls; each column scrolls on its own ================= -->
       <div v-if="step === 'results' && node" class="flex-1 min-h-0 flex gap-2">
-      <div v-if="practiceOn || diffOn" class="min-h-0 min-w-0 flex flex-col" :class="showBeside ? 'w-1/2 shrink-0' : 'flex-1'">
+      <div v-if="practiceOn || diffOn || adjustOn" class="min-h-0 min-w-0 flex flex-col" :class="showBeside ? 'w-1/2 shrink-0' : 'flex-1'">
       <Practice v-if="practiceOn" :engine="pEngine" :story="built.description" can-show :init-here="practiceInit.here" :init-hand="practiceInit.hand" :cost-fmt="prizeCost" :basis="summary?.icm ? `Solved for prize money${hasBounty ? ' with bounties' : ''}: a play is graded by what it does to the share of the prize pool, not to chips.` : ''" :pack-size="fromFile ? packEntries.length : 0" :next-spot="packNext" :spot-name="`${built.description}, ${boardStr}`" :session-key="`2:${built.description}:${board.join('')}:${built.pot}`" :which="view === 'locked' && summary?.locked ? 'locked' : 'base'" :start="history" :can-start-here="node.kind === 'player' && history.length > 0" :names="[built.oopName, built.ipName]" :hero-default="heroIdx" :fmt="fmt" :chips-per-bb="chipsPerBb" :start-pot="built.pot" :locked-name="summary?.locked ? (setRows.find((x) => x.id === curSet)?.name || solvedWith || 'the locked solve') : ''" :locked-accuracy-pct="summary?.locked_expl_pct || 0" :accuracy-pct="summary?.base_expl_pct || 0" :narrow="tight" :active="active" :hand="myHand || lastHeroHand" @close="practiceOn = false" @show="showFromPractice" :beside="showBeside" :can-beside="!narrow" @beside="besideOn = !besideOn" />
       <DiffView v-else-if="diffOn" :api="sapi" :others="others ?? []" :locked-name="summary?.locked ? (setRows.find((x) => x.id === curSet)?.name || solvedWith || 'the locks') : ''" :which="view === 'locked' && summary?.locked ? 'locked' : 'base'" :history="history" :names="[built.oopName, built.ipName]" :fmt="fmt" :narrow="tight" :beside="showBeside" :can-beside="!narrow" @beside="besideOn = !besideOn" @close="diffOn = false" />
+      <AdjustQuiz v-else-if="adjustOn" :api="sapi" :locked-name="summary?.locked ? (setRows.find((x) => x.id === curSet)?.name || solvedWith || 'the locks') : ''" :read="summary?.locked ? (currentSet?.what ?? '') : ''" :names="[built.oopName, built.ipName]" :fmt="fmt" :narrow="tight" :beside="showBeside" :can-beside="!narrow" :active="active" @beside="besideOn = !besideOn" @show="showFromAdjust" @close="adjustOn = false" />
       </div>
-      <div v-if="(!practiceOn && !diffOn) || showBeside" class="flex-1 min-h-0 min-w-0 flex flex-col">
+      <div v-if="(!practiceOn && !diffOn && !adjustOn) || showBeside" class="flex-1 min-h-0 min-w-0 flex flex-col">
         <!-- which solve is on screen -->
         <div v-if="summary?.locked || lockSets.length" class="shrink-0 rounded-lg border border-mine bg-mine-light px-3 py-1.5">
           <div class="flex flex-wrap items-center gap-3">
@@ -53,6 +54,7 @@
             <button v-if="!tight" class="btn-quiet shrink-0 self-center" @click="newSpot">New spot</button>
             <button v-if="!showBeside && (!summary?.icm || summary.icm.pct_per_chip)" class="btn-quiet shrink-0 self-center" title="Play hands through this solve: the other player plays as the solve does, and every decision is priced" :disabled="busy || relocking" @click="openPractice()">Practice</button>
             <button v-if="!showBeside" class="btn-quiet shrink-0 self-center" title="What changes at this decision in another result (another bet size, stack or range), or in this result with its locks" :disabled="busy || relocking" @click="diffOn = true">Difference</button>
+            <button v-if="!showBeside" class="btn-quiet shrink-0 self-center" title="Questions on how to play against the player the locks describe: fold more or less, bet more or less. Needs a solve with a lock or a habit." :disabled="busy || relocking" data-adjust-open @click="adjustOn = true">Adjust</button>
             <h1 class="sr-only" :title="built.description">{{ built.description }}</h1>
           </template>
           <template #after>
@@ -623,6 +625,7 @@ import TableView from "./TableView.vue";
 import Practice from "./Practice.vue";
 import { handClass, preVerdict, reviewPreflop, type PreLine, type PreReview } from "../../guided/preflopReview";
 import DiffView from "./DiffView.vue";
+import AdjustQuiz from "./AdjustQuiz.vue";
 import { engine2 } from "../../guided/practice";
 import NotebookDrawer from "./NotebookDrawer.vue";
 import { verbOf, type ReviewOutcome } from "../../guided/leaks";
@@ -704,7 +707,7 @@ onMounted(() => window.addEventListener("resize", onResize));
 onBeforeUnmount(() => window.removeEventListener("resize", onResize));
 /** the result beside Practice or Difference, in one window (not offered when two results already share the window) */
 const besideOn = ref(false);
-const showBeside = computed(() => besideOn.value && !props.narrow && (practiceOn.value || diffOn.value));
+const showBeside = computed(() => besideOn.value && !props.narrow && (practiceOn.value || diffOn.value || adjustOn.value));
 /** little room: the result shares the window with another result, or with Practice or Difference */
 const tight = computed(() => props.narrow || showBeside.value);
 const wide = computed(() => wideNow.value && !tight.value);
@@ -1434,6 +1437,10 @@ watch(node, () => { kbd.value = -1; reroll(); });
 // the trainer takes the place of the result while it is open
 const practiceOn = ref(false);
 const diffOn = ref(false);
+/** the questions on adjusting to the player the locks describe */
+const adjustOn = ref(false);
+/** an answered question's decision, opened in the result beside it or in place of the questions: the solve against the player */
+async function showFromAdjust(h: number[]) { if (!showBeside.value) adjustOn.value = false; if (summary.value?.locked) view.value = "locked"; await jumpTo(h); }
 const pEngine = engine2(sapi, () => threads.value);
 /** in a prize-money solve a cost is a share of the prize pool, not big blinds */
 const prizeCost = computed(() => { const k = summary.value?.icm?.pct_per_chip; return k ? (chips: number) => `${(chips * k).toFixed(chips * k < 0.095 ? 3 : 2)}% of the prize pool` : undefined; });
@@ -1461,6 +1468,7 @@ async function showFromPractice(h: number[]) { if (!showBeside.value) practiceOn
 function onKey(ev: KeyboardEvent) {
   if (practiceOn.value) return;
   if (diffOn.value) { if (ev.key === "Escape") { diffOn.value = false; return; } if (!showBeside.value) return; }
+  if (adjustOn.value) { if (ev.key === "Escape") adjustOn.value = false; return; }
   if (!props.active || step.value !== "results" || busy.value || ev.ctrlKey || ev.metaKey || ev.altKey) return;
   const t = ev.target as HTMLElement | null;
   if (t && (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName))) return;

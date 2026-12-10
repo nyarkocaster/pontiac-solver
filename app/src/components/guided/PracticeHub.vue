@@ -16,7 +16,7 @@
           <div class="mt-3 grid gap-3 grid-cols-3">
             <section class="panel">
               <h2 class="font-display font-extrabold text-lg">A result that is open</h2>
-              <p class="hint">Each open result has a Practice button at its top left. These are open now:</p>
+              <p class="hint">Each open result has a Practice button at its top left. A result solved with a lock or a habit also has Adjust: questions on which way to move your whole range against that player. These are open now:</p>
               <ul class="mt-2 space-y-1.5" data-open>
                 <li v-for="t in open" :key="t.id" class="flex items-center gap-2 rounded-lg border border-rule px-2.5 py-1.5">
                   <span class="flex-1 min-w-0 truncate text-sm font-bold" :title="t.full || t.title">{{ t.title }}</span>
