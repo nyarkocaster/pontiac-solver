@@ -2,8 +2,14 @@
   <!-- the look of a card on a table: a light face with the rank and suit in the corner, or a patterned back -->
   <div v-if="look === 'table'" class="tcard select-none font-display" :class="[tableSize, back ? 'tcard-back' : empty ? 'tcard-slot' : 'tcard-face', empty || back ? '' : `tc-${card[1]}`]" :aria-label="back ? 'a card face down' : empty ? 'empty card slot' : name">
     <template v-if="!empty && !back">
-      <span class="tcard-corner"><b>{{ rankLabel }}</b><i>{{ suitSym }}</i></span>
-      <span class="tcard-pip">{{ suitSym }}</span>
+      <!-- one rank and one suit, both centred; the suits are drawn, so all four are the same size on every computer -->
+      <b class="tcard-rank">{{ rankLabel }}</b>
+      <svg class="tcard-suit" viewBox="0 0 24 24" aria-hidden="true">
+        <path v-if="card[1] === 'h'" d="M12 21.2C9.4 19.3 2.5 14.6 2.5 9.1 2.5 6 4.8 3.8 7.5 3.8c1.8 0 3.4 1 4.5 2.6 1.1-1.6 2.7-2.6 4.5-2.6 2.7 0 5 2.2 5 5.3 0 5.500-6.900 10.200-9.500 12.100z" />
+        <path v-else-if="card[1] === 'd'" d="M12 2.300 19.800 12 12 21.700 4.200 12z" />
+        <path v-else-if="card[1] === 's'" d="M12 2.300c2.800 4.100 8.700 6.700 8.700 11.300 0 2.400-1.900 4.200-4.200 4.200-1.300 0-2.500-.600-3.300-1.500.200 2 1 3.700 2.400 5.400H8.400c1.400-1.700 2.200-3.400 2.400-5.400-.800.900-2 1.500-3.300 1.500-2.300 0-4.200-1.800-4.200-4.200C3.300 9 9.200 6.400 12 2.300z" />
+        <g v-else><circle cx="12" cy="7" r="4.400" /><circle cx="6.900" cy="13.700" r="4.400" /><circle cx="17.100" cy="13.700" r="4.400" /><path d="M12 11c.100 4.400-.900 7.700-3.400 10.700h6.800C12.900 18.700 11.900 15.400 12 11z" /></g>
+      </svg>
     </template>
   </div>
   <div
@@ -37,13 +43,12 @@ const tableSize = computed(() => `tcard-${props.size}`);
 </script>
 
 <style scoped>
-.tcard { position: relative; display: inline-block; flex: none; border-radius: 0.5em; font-size: var(--tc, 1rem); width: 3.5em; height: 4.9em; }
+.tcard { box-sizing: border-box; position: relative; display: inline-block; flex: none; border-radius: 0.5em; font-size: var(--tc, 1rem); width: 3.5em; height: 4.9em; }
 .tcard-sm { --tc: 0.6rem; } .tcard-md { --tc: 0.86rem; } .tcard-lg { --tc: 1.12rem; } .tcard-xl { --tc: 1.4rem; }
 .tcard-face { background: linear-gradient(160deg, #ffffff 0%, #f4f2ec 60%, #e7e4db 100%); border: 1px solid rgba(0, 0, 0, 0.28); box-shadow: 0 0.12em 0 rgba(0, 0, 0, 0.35), 0 0.3em 0.7em rgba(0, 0, 0, 0.35); }
-.tcard-corner { position: absolute; top: 0.3em; left: 0.36em; display: flex; flex-direction: column; align-items: center; line-height: 0.95; }
-.tcard-corner b { font-size: 1.5em; font-weight: 800; letter-spacing: -0.04em; }
-.tcard-corner i { font-style: normal; font-size: 1.05em; margin-top: 0.05em; }
-.tcard-pip { position: absolute; right: 0.24em; bottom: 0.1em; font-size: 2.5em; line-height: 1; }
+.tcard-face { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.12em; }
+.tcard-rank { font-size: 2em; line-height: 1; font-weight: 800; letter-spacing: -0.04em; }
+.tcard-suit { width: 1.75em; height: 1.75em; fill: currentColor; display: block; }
 /* four colours, chosen to read on a light face */
 .tc-s { color: #14161b; } .tc-h { color: #cf2a27; } .tc-d { color: #1f67d2; } .tc-c { color: #177a3c; }
 html.cb .tc-h { color: #c25400; } html.cb .tc-d { color: #0072b2; } html.cb .tc-c { color: #008762; }
