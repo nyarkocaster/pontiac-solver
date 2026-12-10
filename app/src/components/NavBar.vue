@@ -6,7 +6,7 @@
     <div class="grid w-full h-full items-stretch" style="grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr)">
       <div class="flex items-center order-1">
         <div class="pr-3 whitespace-nowrap">
-          <span class="chrome-text text-lg font-display font-extrabold tracking-tight">Lockpick</span><span class="ml-1 text-xs font-bold tracking-wide" style="color: #c9a13d">GTO</span>
+          <img src="/favicon.png" alt="" class="w-6 h-6 mr-2 rounded-md ring-1 ring-white/15" /><span class="chrome-text text-lg font-display font-extrabold tracking-tight">Lockpick</span><span class="ml-1 text-xs font-bold tracking-wide" style="color: #c9a13d">GTO</span>
           <span class="pl-2 font-semibold text-gray-400">beta</span>
         </div>
         <!-- the slot is always there, so the page buttons do not move when a solve starts -->
