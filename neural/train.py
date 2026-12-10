@@ -1,7 +1,7 @@
 """Trains the heads-up turn value network on a packed set (neural/dataset.py) and reports its error.
 
     python3 -m neural.train SET --out RUN [--size small|medium|large] [--baseline none|equity] [--zero-sum]
-                                [--epochs 100] [--batch 256] [--lr 1e-3] [--limit N] [--seed 0] [--resume]
+                                [--epochs 100] [--batch 256] [--lr 1e-3] [--limit N] [--seed 0] [--resume] [--threads N]
 
 A run can be stopped and carried on: its state is saved to RUN/checkpoint.pt after every pass, and
 `--resume` (with the same settings) carries on from the last finished pass. An empty file RUN/STOP
@@ -184,7 +184,10 @@ if __name__ == "__main__":
     ap.add_argument("--epochs", type=int, default=100); ap.add_argument("--batch", type=int, default=256)
     ap.add_argument("--lr", type=float, default=1e-3); ap.add_argument("--limit", type=int); ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--delta", type=float, default=0.1); ap.add_argument("--device"); ap.add_argument("--resume", action="store_true")
+    ap.add_argument("--threads", type=int, help="processor threads to use (for sharing the machine with another job)")
     a = ap.parse_args()
+    if a.threads:
+        torch.set_num_threads(a.threads)
     r = train(a.set, a.out, a.size, a.baseline, a.zero_sum, a.epochs, a.batch, a.lr, a.limit, a.seed, a.delta, a.device, resume=a.resume)
     if r is None:
         raise SystemExit(0)
