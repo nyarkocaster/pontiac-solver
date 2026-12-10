@@ -6,7 +6,7 @@
     <div class="grid w-full h-full items-stretch" style="grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr)">
       <div class="flex items-center order-1">
         <div class="pr-3 whitespace-nowrap">
-          <span class="chrome-text grain-in text-lg font-display font-extrabold tracking-tight">Lockpick</span><span class="ml-1 text-xs font-bold tracking-wide" style="color: #c9a13d">GTO</span>
+          <span class="chrome-text text-lg font-display font-extrabold tracking-tight">Lockpick</span><span class="ml-1 text-xs font-bold tracking-wide" style="color: #c9a13d">GTO</span>
           <span class="pl-2 font-semibold text-gray-400">beta</span>
         </div>
         <!-- the slot is always there, so the page buttons do not move when a solve starts -->
@@ -128,5 +128,5 @@ watch(() => activity.busy || !!activity.solve, (on) => document.documentElement.
 /* a fixed width at each window size: the figures change inside it and nothing around it moves */
 .solve-slot { @apply w-[5.25rem] xl:w-[9.5rem] 2xl:w-[17rem] shrink-0; }
 .solve-pill { @apply flex items-center gap-2 px-2.5 h-7 w-full rounded-full text-sm font-semibold text-white bg-white/10 border border-white/20 hover:bg-white/20 whitespace-nowrap overflow-hidden; }
-.nav-on { box-shadow: inset 0 -3px 0 rgb(201 161 61); background: rgb(255 255 255 / 0.06); }
+.nav-on { background: rgb(255 255 255 / 0.06); }
 </style>

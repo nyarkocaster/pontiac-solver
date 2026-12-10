@@ -131,7 +131,7 @@ html.cb.dark { --suit-h: 240 130 40; --suit-d: 86 180 233; --suit-c: 40 190 150;
 .bg-paper .step-num.step-num { background: rgb(var(--felt)); color: rgb(var(--on-felt)); }
 /* the one press that matters on a page is gold */
 .bg-paper .btn-solve, .bg-paper .btn-go, .bg-paper .p-go, .bg-paper .cd-go, .bg-paper .q-go { background: rgb(var(--gold-hi)); color: rgb(var(--on-gold)); border-color: rgb(var(--gold)); box-shadow: inset 0 0 0 1px rgb(var(--gold-lo) / 0.55); }
-.bg-paper .btn-solve:hover:not(:disabled), .bg-paper .btn-go:hover:not(:disabled) { background: rgb(var(--gold)); opacity: 1; }
+.bg-paper .btn-solve:hover:not(:disabled), .bg-paper .btn-go:hover:not(:disabled) { background-color: rgb(var(--gold)); opacity: 1; }
 .bg-paper .p-go .key, .bg-paper .cd-go .cd-key, .bg-paper .q-go .q-key { color: rgb(var(--on-gold)); border-color: rgb(var(--on-gold) / 0.5); }
 
 /* the practice table: graphite printed in halftone, a dark rail and a gold line round it */
@@ -141,15 +141,9 @@ html.cb.dark { --suit-h: 240 130 40; --suit-d: 86 180 233; --suit-c: 40 190 150;
 .bg-paper .seat-on { border-color: rgb(var(--gold)); box-shadow: 0 0 0 2px rgb(var(--gold)), 0 0 14px rgb(var(--gold) / 0.45); }
 
 /* ---- ink in motion ---- */
-@property --grain { syntax: "<length>"; inherits: false; initial-value: 3px; }
-/* a heading arrives as grains that swell until the letters are whole */
-.bg-paper h1.font-display, .grain-in { -webkit-mask-image: radial-gradient(circle, #000 var(--grain), transparent calc(var(--grain) + 0.4px)); mask-image: radial-gradient(circle, #000 var(--grain), transparent calc(var(--grain) + 0.4px)); -webkit-mask-size: 3px 3px; mask-size: 3px 3px; animation: grain-in 0.55s steps(7, end) both; }
-.page-turn h1.font-display { animation-name: grain-in-again; }
-@keyframes grain-in { from { --grain: 0.2px; } to { --grain: 3px; } }
-@keyframes grain-in-again { from { --grain: 0.2px; } to { --grain: 3px; } }
-/* changing page: the old one lets go and the new one settles in three steps, the way a reader's screen refreshes */
-.page-turn > div { animation: page-turn 0.24s steps(1, end) both; }
-@keyframes page-turn { 0% { opacity: 0.2; filter: contrast(0.55); } 34% { opacity: 0.6; filter: contrast(0.8); } 67% { opacity: 0.88; filter: none; } 100% { opacity: 1; filter: none; } }
+/* changing page: the new page settles in softly, once, with nothing flashing */
+.page-turn > div { animation: page-turn 0.2s ease-out both; }
+@keyframes page-turn { from { opacity: 0.72; } to { opacity: 1; } }
 
 /* a picked board card: a tinted square with a clear edge; the rank and suit stay readable */
 .bg-paper .deck-btn.deck-on { background: rgb(var(--gold) / 0.22); border-color: rgb(var(--gold)); box-shadow: inset 0 0 0 1px rgb(var(--gold)); }
@@ -163,7 +157,7 @@ html.cb.dark { --suit-h: 240 130 40; --suit-d: 86 180 233; --suit-c: 40 190 150;
 
 /* ---- feedback: every press answers at once, and work in progress is always in sight ---- */
 button, [role="tab"], summary, select, a {
-  transition: background-color 0.12s, border-color 0.12s, color 0.12s, opacity 0.12s, box-shadow 0.12s, transform 0.05s, filter 0.05s;
+  transition: background-color 0.22s ease-out, border-color 0.22s ease-out, color 0.22s ease-out, opacity 0.22s ease-out, box-shadow 0.22s ease-out, background-size 0.32s cubic-bezier(0.2, 0.7, 0.2, 1), transform 0.08s, filter 0.08s;
 }
 button:not(:disabled):active, [role="tab"]:active { transform: translateY(1px); filter: brightness(0.9); }
 button:disabled { cursor: not-allowed; }
@@ -176,10 +170,8 @@ button:focus-visible, [role="tab"]:focus-visible, summary:focus-visible, a:focus
 @keyframes busy-slide { from { left: -22%; } to { left: 100%; } }
 html.is-busy, html.is-busy button:not(:disabled) { cursor: progress; }
 
-/* a progress bar laid down grain by grain: the filled part is a row of dots, and the newest grains keep setting */
-.bar-live { background-color: transparent !important; border-radius: 0 !important; background-image: radial-gradient(circle, rgb(var(--ink)) 1.5px, transparent 1.7px); background-size: 6px 6px; background-position: 0 50%; position: relative; transition: width 0.4s steps(4, end) !important; }
-.bar-live::after { content: ""; position: absolute; right: 0; top: 0; bottom: 0; width: 18px; background: radial-gradient(circle, rgb(var(--gold)) 1.6px, transparent 1.8px) 0 50% / 6px 6px; animation: grain-set 1.2s steps(3, end) infinite; }
-@keyframes grain-set { 0% { clip-path: inset(0 66% 0 0); } 33% { clip-path: inset(0 33% 0 0); } 66%, 100% { clip-path: inset(0 0 0 0); } }
+/* a progress bar: a solid line of ink that moves smoothly */
+.bar-live { transition: width 0.5s ease-out; }
 
 /* "thinking": three lock pins that lift one after another, set gold, and drop together */
 .thinking { display: inline-flex; align-items: flex-end; gap: 3px; height: 14px; vertical-align: middle; }
@@ -202,7 +194,17 @@ html.is-busy, html.is-busy button:not(:disabled) { cursor: progress; }
 
 @media (prefers-reduced-motion: reduce) {
   .busy-bar::before { animation-duration: 5s; }
-  .bar-live::after, .lockpins i.now, .page-turn > div, .bg-paper h1.font-display, .grain-in { animation: none; }
+  .lockpins i.now, .page-turn > div { animation: none; }
+  .bg-paper button, .metal-bar button::after { transition: none !important; }
   .thinking i { animation: none; transform: translateY(-4px); background: rgb(232 198 110); opacity: 1; }
   button:not(:disabled):active { transform: none; }
 }
+
+/* ---- things answer the pointer: ink soaks across a button from the left, and a gold line draws itself under a menu item ---- */
+.bg-paper button:not(:disabled), .bg-paper [role="tab"] { background-image: linear-gradient(rgb(var(--ink) / 0.09), rgb(var(--ink) / 0.09)); background-repeat: no-repeat; background-size: 0% 100%; }
+.bg-paper button:not(:disabled):hover, .bg-paper [role="tab"]:hover { background-size: 100% 100%; }
+.bg-paper button.bg-felt:not(:disabled), .bg-paper .btn-solve, .bg-paper .btn-go, .bg-paper .p-go, .bg-paper .cd-go, .bg-paper .q-go { background-image: linear-gradient(rgb(var(--gold-lo) / 0.3), rgb(var(--gold-lo) / 0.3)); }
+.bg-paper button.bg-felt:not(:disabled) { background-image: linear-gradient(rgb(var(--gold) / 0.35), rgb(var(--gold) / 0.35)); }
+.metal-bar button:not(.solve-pill) { position: relative; }
+.metal-bar button:not(.solve-pill)::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: rgb(201 161 61); transform: scaleX(0); transform-origin: left; transition: transform 0.3s cubic-bezier(0.2, 0.7, 0.2, 1); pointer-events: none; }
+.metal-bar button:not(.solve-pill):hover::after, .metal-bar button.nav-on::after { transform: scaleX(1); }
