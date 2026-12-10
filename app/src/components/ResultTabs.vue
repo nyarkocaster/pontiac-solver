@@ -16,7 +16,7 @@
       </div>
     </template>
     <span v-if="drag && drag.overWin === win && drag.before === 0" class="drop-mark" aria-hidden="true"></span>
-    <button v-if="split && win === 1 && onResults" class="ml-auto text-xs font-bold text-felt underline whitespace-nowrap" @click="$emit('beside', 0)">Back to one result</button>
+    <button v-if="split && win === 1 && onResults" class="ml-auto text-xs font-bold text-accent underline whitespace-nowrap" @click="$emit('beside', 0)">Back to one result</button>
     <span v-else-if="!split && mine.length > 1 && onResults && !store.proMode" class="ml-auto text-xs text-muted whitespace-nowrap">drag a tab to reorder · ◫ puts a result beside this one · double-click to rename</span>
     <!-- what is being dragged, following the pointer -->
     <Teleport to="body"><div v-if="drag && drag.moved" class="drag-ghost" :style="{ left: drag.x + 12 + 'px', top: drag.y + 8 + 'px' }">{{ drag.title }}</div></Teleport>
@@ -90,18 +90,18 @@ onBeforeUnmount(finish);
 
 <style scoped>
 .tabstrip { @apply flex items-end gap-1 h-8 px-3 pt-1 bg-paper text-ink font-body border-b border-rule overflow-x-auto select-none; }
-.strip-key { box-shadow: inset 0 3px 0 rgb(var(--felt)); }
+.strip-key { box-shadow: inset 0 3px 0 rgb(var(--gold)); }
 .strip-drop { @apply bg-felt-light; }
 .strip-name { @apply self-center mr-1 text-[11px] font-bold uppercase tracking-wide text-muted whitespace-nowrap; }
-.strip-key .strip-name { @apply text-felt; }
-.strip-keys { @apply ml-1 px-1 rounded bg-felt text-white normal-case tracking-normal text-[10px]; }
+.strip-key .strip-name { @apply text-accent; }
+.strip-keys { @apply ml-1 px-1 rounded bg-felt text-onfelt normal-case tracking-normal text-[10px]; }
 .rtab { @apply flex items-center max-w-[22rem] rounded-t-lg border border-transparent text-sm text-muted; }
 .rtab-on { @apply bg-surface border-rule border-b-transparent text-ink font-bold; }
 .rtab-name { @apply px-2.5 py-1 truncate hover:text-ink cursor-grab; touch-action: none; }
 .rtab-input { @apply w-40 h-6 px-1.5 py-0 text-sm rounded border-felt bg-surface text-ink focus:ring-felt focus:border-felt; }
 .rtab-new { @apply self-center mr-2 px-2.5 py-0.5 rounded-lg border border-rule bg-surface text-sm font-bold text-ink hover:border-felt whitespace-nowrap; }
-.rtab-3 { @apply inline-block mr-1.5 px-1 rounded bg-felt text-white text-[10px] font-bold align-middle; }
-.rtab-x { @apply px-1.5 py-1 text-muted hover:text-felt; }
+.rtab-3 { @apply inline-block mr-1.5 px-1 rounded bg-felt text-onfelt text-[10px] font-bold align-middle; }
+.rtab-x { @apply px-1.5 py-1 text-muted hover:text-accent; }
 .drop-mark { @apply self-stretch w-0.5 my-1 rounded bg-felt shrink-0; }
 button:focus-visible { @apply outline-none ring-2 ring-felt; }
 </style>

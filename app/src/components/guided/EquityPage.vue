@@ -13,7 +13,7 @@
             <span class="grid gap-px w-[104px] h-[104px]" style="grid-template-columns: repeat(13, 1fr)" aria-hidden="true">
               <span v-for="(w, k) in mini(s.range)" :key="k" :style="{ background: w > 0 ? `rgb(var(--felt) / ${0.3 + 0.7 * w})` : 'rgb(var(--rule) / 0.55)' }"></span>
             </span>
-            <span class="block text-[11px] font-bold text-felt mt-0.5">Edit on the grid</span>
+            <span class="block text-[11px] font-bold text-accent mt-0.5">Edit on the grid</span>
           </button>
           <div class="min-w-0 flex-1">
             <textarea v-model="s.range" rows="4" class="input w-full text-[11px] leading-snug font-body" :aria-label="`${s.name}'s range`" placeholder="TT+, AJs+, KQo"></textarea>
@@ -140,7 +140,7 @@ const share = (v: number) => (v < 0.01 ? "<1%" : Math.round(v * 100) + "%");
 <style scoped>
 .seg { @apply inline-flex rounded-lg border border-ink overflow-hidden; }
 .seg button { @apply px-2.5 py-1 text-xs font-bold bg-surface; }
-.seg .seg-on { @apply bg-felt text-white; }
+.seg .seg-on { @apply bg-felt text-onfelt; }
 .panel { @apply bg-surface rounded-xl border border-rule p-4; }
 .input { @apply rounded-md border-rule text-sm font-normal focus:border-felt focus:ring-felt; }
 .deck-btn { @apply h-8 rounded border border-rule bg-surface text-xs font-bold font-display hover:border-felt disabled:opacity-30 disabled:hover:border-rule; }

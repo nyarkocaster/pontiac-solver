@@ -47,12 +47,12 @@
                 <div class="flex gap-1"><PlayingCard look="table" size="lg" back /><PlayingCard look="table" size="lg" back /></div>
                 <div class="q-plate"><b>{{ names[q.foe] }}</b><span>the player in the read</span></div>
               </div>
-              <div class="q-felt">
+              <div class="q-felt ink-table">
                 <div class="flex gap-1.5 justify-center"><PlayingCard v-for="i in 5" :key="i" look="table" :size="narrow ? 'lg' : 'xl'" :card="q.here.board[i - 1] ?? ''" /></div>
                 <div class="mt-2.5 flex justify-center"><span class="q-pot tabular-nums">Pot {{ fmt(q.here.pot) }}</span></div>
               </div>
               <div class="q-row q-bottom">
-                <div class="q-plate q-plate-on"><b>{{ names[q.hero] }}</b><span>your whole range at this point</span></div>
+                <div class="q-plate q-plate-on seat-on"><b>{{ names[q.hero] }}</b><span>your whole range at this point</span></div>
               </div>
             </div>
             <ol class="q-story" data-line>
@@ -355,10 +355,10 @@ watch(() => props.lockedName, () => { asked.value = 0; right.value = 0; streak.v
 
 <style scoped>
 .q-btn { @apply px-3 py-1 rounded-md border border-rule bg-surface text-sm font-bold hover:border-felt; }
-.q-go { @apply bg-felt text-white border-felt; }
+.q-go { @apply bg-felt text-onfelt border-felt; }
 .q-panel { @apply rounded-xl border border-rule bg-surface p-3; }
 .q-title { @apply font-display font-extrabold text-base; }
-.q-stage { background: radial-gradient(ellipse 70% 60% at 50% 45%, rgb(var(--felt) / 0.10), transparent 75%); }
+.q-stage { background: radial-gradient(ellipse 70% 60% at 50% 45%, rgb(var(--gold) / 0.10), transparent 75%); }
 .q-read { @apply w-full max-w-[46rem] rounded-xl border border-mine bg-mine-light px-4 py-2.5 text-base leading-snug flex items-start gap-3; }
 .q-tag { @apply shrink-0 rounded-md bg-mine text-white text-xs font-bold px-2 py-1 uppercase tracking-wide; }
 .q-table { @apply relative w-full max-w-[44rem] flex flex-col items-center mt-1; }
@@ -369,9 +369,7 @@ watch(() => props.lockedName, () => { asked.value = 0; right.value = 0; streak.v
 .q-plate b { @apply text-[0.95rem]; }
 .q-plate span { @apply text-muted; }
 .q-plate-on { @apply border-felt; box-shadow: 0 0 0 2px rgb(var(--felt)), 0 0 18px rgb(var(--felt) / 0.55); }
-.q-felt { @apply w-full rounded-[999px] px-6 pt-11 pb-9; border: 10px solid #2b1d12;
-  background: radial-gradient(ellipse at 50% 40%, #2f8a5e 0%, #206644 55%, #154a31 100%);
-  box-shadow: inset 0 0 0 3px rgba(0, 0, 0, 0.35), inset 0 0 40px rgba(0, 0, 0, 0.45), 0 10px 28px rgba(0, 0, 0, 0.45), 0 0 0 2px #4a3523; }
+.q-felt { @apply w-full rounded-[999px] px-6 pt-11 pb-9; border: 10px solid; }
 .q-pot { @apply rounded-full px-4 py-1 text-white font-bold text-base; background: rgba(0, 0, 0, 0.38); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14); }
 .q-story { @apply mt-1 text-center text-base text-muted leading-snug min-h-[3rem]; }
 .q-now { @apply text-lg font-bold text-ink; }
@@ -390,7 +388,7 @@ watch(() => props.lockedName, () => { asked.value = 0; right.value = 0; streak.v
 .q-track > span { @apply block h-full; }
 .q-up { color: #2e9e6a; font-weight: 700; }
 .q-down { color: #d0523f; font-weight: 700; }
-.q-num { @apply inline-flex items-center justify-center shrink-0 w-5 h-5 rounded-full bg-felt text-white text-xs font-bold; }
+.q-num { @apply inline-flex items-center justify-center shrink-0 w-5 h-5 rounded-full bg-felt text-onfelt text-xs font-bold; }
 .q-way { @apply flex gap-2.5 rounded-lg border border-rule p-3 text-sm; }
 .q-way p { @apply mt-1 text-muted; }
 </style>

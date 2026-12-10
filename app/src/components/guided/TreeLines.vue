@@ -2,8 +2,8 @@
   <!-- the bet tree, one decision at a time: take an action out, or add a size, at this exact point -->
   <div>
     <div class="flex flex-wrap items-center gap-1 text-sm">
-      <button class="underline" :class="line.length ? 'text-felt font-bold' : 'font-bold'" @click="go(0)">Start</button>
-      <template v-for="(c, i) in line" :key="i"><span class="text-muted" aria-hidden="true">›</span><button class="underline" :class="i < line.length - 1 ? 'text-felt font-bold' : 'font-bold'" @click="go(i + 1)">{{ words(c) }}</button></template>
+      <button class="underline" :class="line.length ? 'text-accent font-bold' : 'font-bold'" @click="go(0)">Start</button>
+      <template v-for="(c, i) in line" :key="i"><span class="text-muted" aria-hidden="true">›</span><button class="underline" :class="i < line.length - 1 ? 'text-accent font-bold' : 'font-bold'" @click="go(i + 1)">{{ words(c) }}</button></template>
     </div>
     <p v-if="error" class="text-sm font-bold text-danger mt-2" role="alert">{{ error }}</p>
     <template v-if="look">
@@ -28,7 +28,7 @@
       <div class="flex items-center justify-between"><h4 class="text-sm font-bold">Your changes</h4><button class="text-xs underline text-muted" @click="emit('update:edits', []); go(0)">Undo all</button></div>
       <ul class="mt-1 space-y-0.5 text-sm">
         <li v-for="(e, i) in edits" :key="i" class="flex items-center gap-2">
-          <span :class="e[0] === '+' ? 'text-felt font-bold' : 'text-danger font-bold'">{{ e[0] === "+" ? "Added" : "Took out" }}</span>
+          <span :class="e[0] === '+' ? 'text-accent font-bold' : 'text-danger font-bold'">{{ e[0] === "+" ? "Added" : "Took out" }}</span>
           <span>{{ e.slice(1).split("-").map(words).join(" › ") }}</span>
           <button class="text-xs underline text-muted" @click="undo(i)">Undo</button>
         </li>

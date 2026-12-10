@@ -8,7 +8,7 @@
       <label class="flex items-center gap-1 text-sm" :title="`Any number from 1 to ${MOST}. The four buttons are sizes that keep the kinds of flop in proportion; time grows in step with the number.`">or <input v-model.number="typed" type="number" min="1" :max="MOST" class="input !py-1 !px-2 !w-24" :disabled="busy" aria-label="How many flops, any number" /></label>
       <button v-if="!busy" class="btn-quiet" :disabled="disabled" @click="run">{{ rows.length ? "Run again" : "Run the flop report" }}</button>
       <button v-else class="btn-quiet" @click="stop">Stop and keep these</button>
-      <button v-if="rows.length && !busy" class="text-xs text-felt font-bold underline" @click="download">Download as a spreadsheet file</button>
+      <button v-if="rows.length && !busy" class="text-xs text-accent font-bold underline" @click="download">Download as a spreadsheet file</button>
     </div>
     <p class="hint mt-1.5">
       Solves this same preflop spot on {{ count }} different flops, one after another, each to within about 1% of the pot,
@@ -70,7 +70,7 @@
         </div>
       </div>
       <ul class="mt-3 space-y-1 text-sm">
-        <li v-for="(t, i) in notes" :key="i" class="flex gap-2"><span class="text-felt font-bold">•</span><span>{{ t }}</span></li>
+        <li v-for="(t, i) in notes" :key="i" class="flex gap-2"><span class="text-accent font-bold">•</span><span>{{ t }}</span></li>
       </ul>
     </template>
   </div>
@@ -207,12 +207,12 @@ const notes = computed(() => {
 
 <style scoped>
 .chip { @apply px-2 py-0.5 rounded-full border border-rule bg-surface hover:border-felt; }
-.chip-on { @apply border-felt bg-felt text-white; }
+.chip-on { @apply border-felt bg-felt text-onfelt; }
 .hint { @apply text-xs text-muted; }
 .btn-quiet { @apply px-3 py-1.5 rounded-lg border border-rule bg-surface text-sm font-bold hover:border-felt disabled:opacity-50; }
 .seg { @apply inline-flex rounded-lg border border-rule overflow-hidden text-xs font-bold; }
 .seg button { @apply px-2.5 py-1.5 bg-surface; }
-.seg .seg-on { @apply bg-felt text-white; }
+.seg .seg-on { @apply bg-felt text-onfelt; }
 .cellbar { @apply inline-block align-middle w-16 h-2 rounded-sm bg-paper overflow-hidden mr-1.5; }
 .cellbar > span { @apply block h-full bg-felt; }
 .num { @apply inline-block w-9 text-right; }

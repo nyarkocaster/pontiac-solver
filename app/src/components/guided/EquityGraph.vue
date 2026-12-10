@@ -7,7 +7,7 @@
           <span class="font-bold">{{ l.name }}</span><span class="text-muted tabular-nums">wins {{ pc(l.avg) }} on average</span>
         </span>
       </div>
-      <button class="text-xs text-felt font-bold underline" @click="table = !table">{{ table ? "Show the graph" : "Show as a table" }}</button>
+      <button class="text-xs text-accent font-bold underline" @click="table = !table">{{ table ? "Show the graph" : "Show as a table" }}</button>
     </div>
 
     <div v-if="!table" class="relative mt-2">
@@ -48,7 +48,7 @@
     </table>
 
     <ul v-if="!brief" class="mt-2 space-y-1 text-sm">
-      <li v-for="(s, i) in summary" :key="i" class="flex gap-2"><span class="text-felt font-bold">•</span><span>{{ s }}</span></li>
+      <li v-for="(s, i) in summary" :key="i" class="flex gap-2"><span class="text-accent font-bold">•</span><span>{{ s }}</span></li>
     </ul>
     <p class="hint mt-1.5">Each line lines a player's hands up from best to worst and shows how often each wins at showdown. A line that sits higher on the left has more very strong hands; higher across the middle means a stronger range overall.</p>
   </div>

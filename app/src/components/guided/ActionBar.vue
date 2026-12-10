@@ -60,7 +60,7 @@
       <slot />
     </div>
     <!-- outside the scrolling line, so it is always there to click -->
-    <button v-if="steps.length" class="shrink-0 self-center text-sm text-felt underline font-bold whitespace-nowrap" title="Back one step (left arrow key)" @click="$emit('goto', steps.length - 1)"><span aria-hidden="true">‹</span><span :class="compact ? 'sr-only' : ''">&nbsp;Back<span class="hidden 2xl:inline"> one step</span></span></button>
+    <button v-if="steps.length" class="shrink-0 self-center text-sm text-accent underline font-bold whitespace-nowrap" title="Back one step (left arrow key)" @click="$emit('goto', steps.length - 1)"><span aria-hidden="true">‹</span><span :class="compact ? 'sr-only' : ''">&nbsp;Back<span class="hidden 2xl:inline"> one step</span></span></button>
     <!-- kept at the right edge whatever the length of the line: how good the solve is, saving, the notebook -->
     <div v-if="$slots.after" class="shrink-0 flex items-stretch gap-2 pl-2 pb-0.5 border-l border-rule"><slot name="after" /></div>
   </nav>

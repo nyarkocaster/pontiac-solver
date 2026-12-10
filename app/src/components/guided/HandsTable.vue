@@ -31,7 +31,7 @@
       </table>
     </div>
     <p v-if="rows.length > CAP" class="mt-2 text-sm">
-      <button class="text-felt font-bold underline" @click="setAll(!all)">{{ all ? `Show only the first ${CAP}` : `Show all ${rows.length}` }}</button>
+      <button class="text-accent font-bold underline" @click="setAll(!all)">{{ all ? `Show only the first ${CAP}` : `Show all ${rows.length}` }}</button>
       <span class="text-muted ml-2">{{ all ? "The whole list is redrawn at every step, which can slow moving through a big spot." : `Showing the first ${CAP} in this order; sort or filter to bring others up.` }}</span>
     </p>
     <p class="hint mt-2">

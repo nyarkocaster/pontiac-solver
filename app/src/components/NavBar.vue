@@ -6,7 +6,7 @@
     <div class="grid w-full h-full items-stretch" style="grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr)">
       <div class="flex items-center order-1">
         <div class="pr-3 whitespace-nowrap">
-          <span class="chrome-text text-lg font-display font-extrabold tracking-tight">Lockpick</span><span class="ml-1 text-xs font-bold tracking-wide" style="color: #c9a13d">GTO</span>
+          <span class="chrome-text grain-in text-lg font-display font-extrabold tracking-tight">Lockpick</span><span class="ml-1 text-xs font-bold tracking-wide" style="color: #c9a13d">GTO</span>
           <span class="pl-2 font-semibold text-gray-400">beta</span>
         </div>
         <!-- the slot is always there, so the page buttons do not move when a solve starts -->
@@ -21,7 +21,7 @@
 
       <div class="flex justify-end h-full items-center order-3">
         <button class="flex px-3 h-full items-center text-sm font-semibold transition-colors hover:bg-white/10" :class="store.proMode ? 'text-white' : 'text-gray-400'" :aria-pressed="store.proMode" :title="store.proMode ? 'Pro mode is on: explanations are hidden and panels are packed tighter. Click to bring the explanations back.' : 'Pro mode: hide the explanations and pack the panels tighter'" @click="togglePro">
-          Pro<span class="ml-1.5 inline-block w-7 h-3.5 rounded-full relative transition-colors" :class="store.proMode ? 'bg-felt' : 'bg-white/20'"><span class="absolute top-0.5 w-2.5 h-2.5 rounded-full bg-white transition-all" :class="store.proMode ? 'left-4' : 'left-0.5'"></span></span>
+          Pro<span class="ml-1.5 inline-block w-7 h-3.5 rounded-full relative transition-colors" :class="store.proMode ? 'bg-gold-hi' : 'bg-white/20'"><span class="absolute top-0.5 w-2.5 h-2.5 rounded-full bg-white transition-all" :class="store.proMode ? 'left-4' : 'left-0.5'"></span></span>
         </button>
         <button class="flex px-3 h-full items-center text-sm font-semibold transition-colors hover:bg-white/10" :class="store.soundKind === 'off' ? 'text-gray-400' : 'text-white'" :title="`The sound played when a long solve finishes: ${SOUND_NAME[store.soundKind]}. Click to change it; the new one is played once.`" :aria-label="`Finished-solve sound: ${SOUND_NAME[store.soundKind]}`" @click="nextSound">
           <component :is="store.soundKind === 'off' ? SpeakerXMarkIcon : SpeakerWaveIcon" class="w-5 h-5" />
@@ -110,12 +110,12 @@ const applyTheme = () => { document.documentElement.classList.toggle("dark", sto
 const toggleTheme = () => { store.theme = store.theme === "dark" ? "light" : "dark"; try { localStorage.setItem("pontiac-theme", store.theme); } catch { /* not remembered */ } applyTheme(); };
 const applyPro = () => { document.documentElement.classList.toggle("pro", store.proMode); };
 const togglePro = () => { store.proMode = !store.proMode; try { localStorage.setItem("pontiac-pro", store.proMode ? "on" : "off"); } catch { /* not remembered */ } applyPro(); };
-const SOUND_NAME: Record<SoundKind, string> = { chime: "a chime", engine: "an engine starting up", off: "nothing" };
-const SOUND_SHORT: Record<SoundKind, string> = { chime: "Chime", engine: "Engine", off: "Silent" };
+const SOUND_NAME: Record<SoundKind, string> = { chime: "a chime", off: "nothing" };
+const SOUND_SHORT: Record<SoundKind, string> = { chime: "Chime", off: "Silent" };
 function nextSound() {
-  const kind: SoundKind = store.soundKind === "chime" ? "engine" : store.soundKind === "engine" ? "off" : "chime";
+  const kind: SoundKind = store.soundKind === "chime" ? "off" : "chime";
   store.soundKind = kind; store.soundOn = kind !== "off";
-  try { localStorage.setItem("pontiac-sound", kind === "chime" ? "on" : kind); } catch { /* not remembered */ }
+  try { localStorage.setItem("pontiac-sound", kind === "chime" ? "on" : "off"); } catch { /* not remembered */ }
   playSound(kind);
 }
 applyTheme();
@@ -128,5 +128,5 @@ watch(() => activity.busy || !!activity.solve, (on) => document.documentElement.
 /* a fixed width at each window size: the figures change inside it and nothing around it moves */
 .solve-slot { @apply w-[5.25rem] xl:w-[9.5rem] 2xl:w-[17rem] shrink-0; }
 .solve-pill { @apply flex items-center gap-2 px-2.5 h-7 w-full rounded-full text-sm font-semibold text-white bg-white/10 border border-white/20 hover:bg-white/20 whitespace-nowrap overflow-hidden; }
-.nav-on { background: linear-gradient(180deg, rgb(var(--felt-hi)), rgb(var(--felt-dark))); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.2); }
+.nav-on { box-shadow: inset 0 -3px 0 rgb(201 161 61); background: rgb(255 255 255 / 0.06); }
 </style>

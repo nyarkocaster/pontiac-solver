@@ -39,7 +39,7 @@
         </div>
         <div
           class="absolute inset-0 flex items-center justify-center text-[10px] font-bold font-display"
-          :class="cell.weight <= 0 ? 'text-muted opacity-60' : valued ? (level(i) > 0.5 ? 'text-white flex-col leading-none gap-[1px]' : 'text-ink flex-col leading-none gap-[1px]') : share(i) >= 0.5 ? 'text-[#1B1417]' : 'text-ink'"
+          :class="cell.weight <= 0 ? 'text-muted opacity-60' : valued ? (level(i) > 0.5 ? 'text-onfelt flex-col leading-none gap-[1px]' : 'text-ink flex-col leading-none gap-[1px]') : share(i) >= 0.5 ? 'text-[#1B1417]' : 'text-ink'"
           :style="cell.weight > 0 && !valued && share(i) >= 0.5 ? 'text-shadow: 0 0 2px #fff, 0 0 2px #fff' : ''"
         >
           <span>{{ label(i) }}</span>

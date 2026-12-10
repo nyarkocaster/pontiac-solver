@@ -15,5 +15,5 @@ const MODES = [
 <style scoped>
 .seg { @apply inline-flex rounded-lg border border-rule overflow-hidden text-xs font-bold; }
 .seg button { @apply px-2.5 py-1 bg-surface; }
-.seg .seg-on { @apply bg-felt text-white; }
+.seg .seg-on { @apply bg-felt text-onfelt; }
 </style>

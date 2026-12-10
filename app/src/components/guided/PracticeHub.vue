@@ -56,9 +56,9 @@ const open = computed(() => store.tabs.filter((t) => t.ready));
 
 <style scoped>
 .pill { @apply px-3 py-1.5 rounded-full border border-rule bg-surface text-sm font-bold hover:border-felt; }
-.pill-on { @apply bg-felt text-white border-felt; }
+.pill-on { @apply bg-felt text-onfelt border-felt; }
 .panel { @apply bg-surface rounded-xl border border-rule p-4; }
 .hint { @apply mt-1 text-xs text-muted; }
-.btn-go { @apply px-3 py-1 rounded-md bg-felt text-white text-sm font-bold; }
+.btn-go { @apply px-3 py-1 rounded-md bg-felt text-onfelt text-sm font-bold; }
 .btn-plain { @apply px-3 py-1.5 rounded-md border border-rule bg-surface text-sm font-bold hover:border-felt; }
 </style>

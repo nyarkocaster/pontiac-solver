@@ -1,7 +1,7 @@
 <template>
   <!-- the spot drawn as a table: who sits where, what is in the middle, whose turn it is -->
   <div class="relative mx-auto w-full max-w-3xl h-64 select-none" role="img" :aria-label="label">
-    <div class="absolute inset-x-10 inset-y-10 rounded-[999px] border-[6px] border-[#3a2a1c] bg-[radial-gradient(ellipse_at_center,#2f7a56_0%,#1f5a3e_70%,#174631_100%)] shadow-[inset_0_0_30px_rgba(0,0,0,0.35)]"></div>
+    <div class="absolute inset-x-10 inset-y-10 rounded-[999px] border-[6px] ink-table"></div>
 
     <!-- middle: board and pot -->
     <div class="absolute inset-0 flex flex-col items-center justify-center gap-1.5">
@@ -24,7 +24,7 @@
         <div class="text-xs tabular-nums">{{ fmt(s.left) }} behind</div>
         <div class="text-[11px] text-muted tabular-nums leading-tight">wins {{ Math.round(s.equity * 100) }}% · worth {{ fmt(Math.round(s.ev * 10) / 10) }}</div>
       </div>
-      <span v-if="s.acting" class="text-xs font-bold text-felt whitespace-nowrap">to act</span>
+      <span v-if="s.acting" class="text-xs font-bold text-accent whitespace-nowrap">to act</span>
     </div>
   </div>
 </template>

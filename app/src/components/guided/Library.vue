@@ -18,7 +18,7 @@
               <template v-if="e.summary?.locked"> · includes the locked version</template>
             </div>
           </div>
-          <span v-if="busy === e.id" class="text-sm font-bold text-felt" role="status">{{ e.kind !== "three" || stored(e) ? "Opening…" : "Solving again…" }}</span>
+          <span v-if="busy === e.id" class="text-sm font-bold text-accent" role="status">{{ e.kind !== "three" || stored(e) ? "Opening…" : "Solving again…" }}</span>
           <template v-else>
             <button class="btn-quiet" :disabled="!!busy" @click="open(e)">Open</button>
             <button v-if="e.kind === 'flop'" class="btn-quiet" :disabled="!!busy" title="Saves this entry as one small file you can send to someone" @click="getFile(e)">Get the file</button>

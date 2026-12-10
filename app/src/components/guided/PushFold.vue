@@ -42,7 +42,7 @@
       <div v-if="res" class="panel mt-3 text-sm">
         <h3 class="font-bold">What this means</h3>
         <ul class="mt-2 space-y-1.5">
-          <li v-for="(t, i) in meaning" :key="i" class="flex gap-2"><span class="text-felt font-bold">•</span><span>{{ t }}</span></li>
+          <li v-for="(t, i) in meaning" :key="i" class="flex gap-2"><span class="text-accent font-bold">•</span><span>{{ t }}</span></li>
         </ul>
       </div>
       </div>
@@ -77,7 +77,7 @@
             <span v-else class="text-muted">Click a hand to see how close the decision is.</span>
           </p>
           <details class="mt-1 text-sm">
-            <summary class="cursor-pointer font-bold text-felt">Range as text</summary>
+            <summary class="cursor-pointer font-bold text-accent">Range as text</summary>
             <textarea readonly rows="4" class="input w-full mt-2 text-xs font-body" :value="side.text" @focus="($event.target as HTMLTextAreaElement).select()"></textarea>
           </details>
         </div>
@@ -142,7 +142,7 @@ onMounted(run);
 
 <style scoped>
 .pill { @apply px-3 py-1.5 rounded-full border border-rule bg-surface text-sm hover:border-felt transition-colors; }
-.pill-on { @apply border-felt bg-felt text-white hover:border-felt; }
+.pill-on { @apply border-felt bg-felt text-onfelt hover:border-felt; }
 .field { @apply flex flex-col text-sm gap-1 font-bold; }
 .input { @apply rounded-md border-rule text-sm font-normal focus:border-felt focus:ring-felt; }
 .hint { @apply text-sm text-muted; }

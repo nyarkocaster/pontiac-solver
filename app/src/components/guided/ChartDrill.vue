@@ -41,7 +41,7 @@
                 <div class="flex gap-1"><PlayingCard look="table" size="lg" back /><PlayingCard look="table" size="lg" back /></div>
                 <div class="cd-plate"><b>{{ q.node.player === "Small blind" ? "Big blind" : "Button (small blind)" }}</b><span class="tabular-nums">{{ chart?.chart?.stack_bb ?? charts[pick].stack }} bb</span></div>
               </div>
-              <div class="cd-felt">
+              <div class="cd-felt ink-table">
                 <div class="text-white/75 text-sm">{{ q.node.player === "Small blind" ? "You are the button (small blind)" : "You are the big blind" }}</div>
                 <div class="font-display font-extrabold text-2xl text-white mt-1" data-situation>{{ q.node.situation }}</div>
                 <div class="text-white/90 text-base mt-1">{{ q.node.path || "First to act" }}</div>
@@ -49,7 +49,7 @@
               </div>
               <div class="cd-row cd-bottom">
                 <div class="flex gap-1.5"><PlayingCard look="table" size="xl" :card="q.cards.slice(0, 2)" /><PlayingCard look="table" size="xl" :card="q.cards.slice(2)" /></div>
-                <div class="cd-plate cd-plate-on"><b>You: {{ q.name }}</b><span class="tabular-nums">{{ chart?.chart?.stack_bb ?? charts[pick].stack }} bb</span></div>
+                <div class="cd-plate cd-plate-on seat-on"><b>You: {{ q.name }}</b><span class="tabular-nums">{{ chart?.chart?.stack_bb ?? charts[pick].stack }} bb</span></div>
               </div>
             </div>
           </div>
@@ -239,20 +239,18 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
 
 <style scoped>
 .pill { @apply px-3 py-1.5 rounded-full border border-rule bg-surface text-sm font-bold hover:border-felt transition-colors; }
-.pill-on { @apply border-felt bg-felt text-white; }
+.pill-on { @apply border-felt bg-felt text-onfelt; }
 .cd-input { @apply rounded-md border border-rule bg-surface px-1.5 py-0.5 text-sm font-bold; }
 .cd-btn { @apply px-3 py-1 rounded-md border border-rule bg-surface text-sm font-bold hover:border-felt; }
-.cd-go { @apply bg-felt text-white border-felt; }
-.cd-stage { background: radial-gradient(ellipse 70% 60% at 50% 45%, rgb(var(--felt) / 0.10), transparent 75%); }
+.cd-go { @apply bg-felt text-onfelt border-felt; }
+.cd-stage { background: radial-gradient(ellipse 70% 60% at 50% 45%, rgb(var(--gold) / 0.10), transparent 75%); }
 .cd-table { @apply relative w-full max-w-[42rem] flex flex-col items-center; }
 .cd-row { @apply relative z-10 flex items-end justify-center gap-2.5; }
 .cd-top { margin-bottom: -1.9rem; }
 .cd-bottom { margin-top: -2.6rem; }
 .cd-plate { @apply rounded-xl border border-rule px-3.5 py-1.5 bg-surface flex flex-col text-sm leading-tight min-w-[9.5rem] text-center shadow-md; }
 .cd-plate-on { @apply border-felt; box-shadow: 0 0 0 2px rgb(var(--felt)), 0 0 18px rgb(var(--felt) / 0.55); }
-.cd-felt { @apply w-full rounded-[999px] px-8 pt-14 pb-16 text-center; border: 10px solid #2b1d12;
-  background: radial-gradient(ellipse at 50% 40%, #2f8a5e 0%, #206644 55%, #154a31 100%);
-  box-shadow: inset 0 0 0 3px rgba(0, 0, 0, 0.35), inset 0 0 40px rgba(0, 0, 0, 0.45), 0 10px 28px rgba(0, 0, 0, 0.45), 0 0 0 2px #4a3523; }
+.cd-felt { @apply w-full rounded-[999px] px-8 pt-14 pb-16 text-center; border: 10px solid; }
 .cd-dock { @apply border-t border-rule px-4 py-3 max-h-[50%] overflow-y-auto; background: rgb(var(--paper) / 0.5); }
 .cd-act { @apply relative flex flex-col items-center justify-center min-w-[9.5rem] min-h-[4rem] rounded-xl border-2 bg-surface px-5 py-2 transition-transform; border-color: var(--act); box-shadow: inset 0 -4px 0 var(--act), 0 2px 6px rgba(0, 0, 0, 0.25); }
 .cd-act:hover { transform: translateY(-2px); box-shadow: inset 0 -4px 0 var(--act), 0 6px 14px rgba(0, 0, 0, 0.35); }

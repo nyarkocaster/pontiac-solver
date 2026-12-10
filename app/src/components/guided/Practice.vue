@@ -73,7 +73,7 @@
             <div class="text-center leading-tight">
               <div v-if="rotate && spotName" class="text-sm font-bold" data-spot>{{ spotName }}</div>
               <div v-else-if="story" class="text-sm font-bold">{{ story }}</div>
-              <div v-if="again" class="text-sm font-bold text-felt" data-again>Back again: this hand cost something earlier</div>
+              <div v-if="again" class="text-sm font-bold text-accent" data-again>Back again: this hand cost something earlier</div>
             </div>
             <div class="ptable" :class="narrow ? 'ptable-narrow' : ''">
               <!-- the other players, on the far rail -->
@@ -86,7 +86,7 @@
                   <div class="plate"><b>{{ names[p] }}</b><span v-if="cur.folded[p]" class="text-muted">folded</span><span v-else class="tabular-nums">{{ fmt(Math.max(0, cur.stacks[p] - cur.bets[p])) }} behind</span></div>
                 </div>
               </div>
-              <div class="felt">
+              <div class="felt ink-table">
                 <div class="chips-row">
                   <span v-for="p in others" :key="p" class="chips" :class="streetIn(p) > 0 ? '' : 'invisible'" :title="`${names[p]} has put in ${fmt(streetIn(p))} on this street`"><i></i>{{ fmt(streetIn(p)) }}</span>
                 </div>
@@ -105,7 +105,7 @@
                     <PlayingCard look="table" :size="narrow ? 'lg' : 'xl'" :card="hands?.[hero]?.slice(0, 2) ?? ''" />
                     <PlayingCard look="table" :size="narrow ? 'lg' : 'xl'" :card="hands?.[hero]?.slice(2) ?? ''" />
                   </div>
-                  <div class="plate" :class="deciding ? 'plate-on' : ''"><b>{{ names[hero] }}<span v-if="!names[hero].startsWith('You')" class="font-normal text-muted"> you</span></b><span class="tabular-nums">{{ fmt(Math.max(0, cur.stacks[hero] - cur.bets[hero])) }} behind</span></div>
+                  <div class="plate" :class="deciding ? 'plate-on seat-on' : ''"><b>{{ names[hero] }}<span v-if="!names[hero].startsWith('You')" class="font-normal text-muted"> you</span></b><span class="tabular-nums">{{ fmt(Math.max(0, cur.stacks[hero] - cur.bets[hero])) }} behind</span></div>
                 </div>
               </div>
             </div>
@@ -587,9 +587,9 @@ onBeforeUnmount(() => { window.removeEventListener("keydown", onKey); stopClock(
 <style scoped>
 .p-input { @apply rounded-md border border-rule bg-surface px-1.5 py-0.5 text-sm font-bold disabled:opacity-50; }
 .p-btn { @apply px-3 py-1 rounded-md border border-rule bg-surface text-sm font-bold hover:border-felt disabled:opacity-40; }
-.p-go { @apply bg-felt text-white border-felt; }
+.p-go { @apply bg-felt text-onfelt border-felt; }
 /* the room around the table: lit from the middle, so the table sits in it and not on a blank panel */
-.stage { background: radial-gradient(ellipse 70% 60% at 50% 45%, rgb(var(--felt) / 0.10), transparent 75%); }
+.stage { background: radial-gradient(ellipse 70% 60% at 50% 45%, rgb(var(--gold) / 0.10), transparent 75%); }
 .ptable { @apply relative w-full max-w-[46rem] flex flex-col items-center; }
 .prow { @apply relative z-10 flex justify-center gap-10; }
 .prow-top { margin-bottom: -1.9rem; }
@@ -600,14 +600,12 @@ onBeforeUnmount(() => { window.removeEventListener("keydown", onKey); stopClock(
 .plate { @apply rounded-xl border border-rule px-3.5 py-1.5 bg-surface flex flex-col text-sm leading-tight min-w-[9.5rem] text-center shadow-md; }
 .plate b { @apply text-[0.95rem]; }
 .plate-on { @apply border-felt; box-shadow: 0 0 0 2px rgb(var(--felt)), 0 0 18px rgb(var(--felt) / 0.55); }
-.felt { @apply w-full rounded-[999px] px-6 pt-10 pb-12; border: 10px solid #2b1d12;
-  background: radial-gradient(ellipse at 50% 40%, #2f8a5e 0%, #206644 55%, #154a31 100%);
-  box-shadow: inset 0 0 0 3px rgba(0, 0, 0, 0.35), inset 0 0 40px rgba(0, 0, 0, 0.45), 0 10px 28px rgba(0, 0, 0, 0.45), 0 0 0 2px #4a3523; }
+.felt { @apply w-full rounded-[999px] px-6 pt-10 pb-12; border: 10px solid; }
 .ptable-narrow .felt { @apply px-4 pt-8 pb-10; border-width: 8px; }
 .pot { @apply rounded-full px-4 py-1 text-white font-bold text-base; background: rgba(0, 0, 0, 0.38); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14); }
 .chips-row { @apply flex justify-center gap-10 min-h-[1.5rem] mb-1.5; }
 .chips { @apply inline-flex items-center gap-1.5 rounded-full pl-1 pr-2.5 py-0.5 text-sm font-bold text-white tabular-nums; background: rgba(0, 0, 0, 0.38); }
-.chips i { @apply inline-block w-4 h-4 rounded-full; background: radial-gradient(circle, #f6d365 0 35%, #c8961c 36% 60%, #f6d365 61% 100%); box-shadow: 0 1px 0 rgba(0, 0, 0, 0.5); }
+.chips i { @apply inline-block w-4 h-4 rounded-full; background: radial-gradient(circle, #e8c66e 0 35%, #a67c1f 36% 60%, #e8c66e 61% 100%); box-shadow: 0 1px 0 rgba(0, 0, 0, 0.5); }
 .story { @apply mt-1.5 text-center text-base text-muted leading-snug min-h-[3rem]; }
 .story-now { @apply text-lg font-bold text-ink; }
 .dock { @apply border-t border-rule px-3 py-3 overflow-y-auto; background: rgb(var(--paper) / 0.5); }

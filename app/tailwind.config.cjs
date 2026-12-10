@@ -13,13 +13,16 @@ module.exports = {
         rule: "rgb(var(--rule) / <alpha-value>)",
         danger: "rgb(var(--danger) / <alpha-value>)",
         chrome: "rgb(var(--chrome) / <alpha-value>)",
-        // "felt" is the accent: deep burgundy
+        accent: "rgb(var(--accent) / <alpha-value>)",
+        onfelt: "rgb(var(--on-felt) / <alpha-value>)",
+        gold: { DEFAULT: "rgb(var(--gold) / <alpha-value>)", hi: "rgb(var(--gold-hi) / <alpha-value>)", lo: "rgb(var(--gold-lo) / <alpha-value>)" },
+        // "felt" is the accent: ink itself, soft black on the light page and pale on the night page
         felt: { DEFAULT: "rgb(var(--felt) / <alpha-value>)", dark: "rgb(var(--felt-dark) / <alpha-value>)", light: "rgb(var(--felt-light) / <alpha-value>)" },
         mine: { DEFAULT: "rgb(var(--mine) / <alpha-value>)", light: "rgb(var(--mine-light) / <alpha-value>)" },
       },
       fontFamily: {
         body: ['"Atkinson Hyperlegible"', "system-ui", "sans-serif"],
-        display: ['"Bricolage Grotesque"', "system-ui", "sans-serif"],
+        display: ['"Literata"', "Georgia", '"Times New Roman"', "serif"],
       },
     },
   },

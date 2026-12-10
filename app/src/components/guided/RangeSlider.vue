@@ -15,7 +15,7 @@
         <option value="open">raising range</option>
         <option value="call">calling range</option>
       </select>
-      <button v-if="changed" class="text-felt underline font-bold" title="Back to the range as it was before the slider moved" @click="reset">Undo</button>
+      <button v-if="changed" class="text-accent underline font-bold" title="Back to the range as it was before the slider moved" @click="reset">Undo</button>
       <span class="ml-auto tabular-nums whitespace-nowrap" :title="`${Math.round(pct * 13.26)} of 1,326 hands`"><b>{{ pct.toFixed(1) }}%</b></span>
     </div>
   </div>

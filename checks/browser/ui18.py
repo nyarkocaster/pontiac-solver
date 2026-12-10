@@ -37,7 +37,7 @@ async def main():
         await pg.wait_for_selector("button.action-row:visible", timeout=300000); await pg.wait_for_timeout(1200)
         tiles = await pg.locator("nav.action-bar .tile").all_inner_texts(); print("line starts at:", tiles[0].replace("\n", " "), "| board tiles:", await pg.locator("nav.action-bar .bcard:not(.bcard-empty)").count())
         await pg.locator("button.chip", has_text="all hands here").click(); await pg.wait_for_timeout(400)
-        clip = await pg.evaluate("navigator.clipboard.readText()"); print("copied all:", clip[:90], "| note:", await pg.locator("span[role=status].text-felt").first.inner_text())
+        clip = await pg.evaluate("navigator.clipboard.readText()"); print("copied all:", clip[:90], "| note:", await pg.locator("span[role=status].text-accent").first.inner_text())
         chips = pg.locator("button.chip"); n = await chips.count()
         await chips.nth(n - 1).click(); await pg.wait_for_timeout(400)
         print("copied last action:", (await pg.evaluate("navigator.clipboard.readText()"))[:90])

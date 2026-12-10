@@ -1,5 +1,5 @@
 <template>
-  <div class="min-w-[1080px]" :style="{ height: clientHeight + 'px' }">
+  <div ref="rootEl" class="min-w-[1080px]" :style="{ height: clientHeight + 'px' }">
     <NavBar />
 
     <div v-show="store.navView === 'builder'" style="height: calc(100% - 2.5rem)">
@@ -192,6 +192,13 @@ const updateClientHeight = () => {
 
 updateClientHeight();
 window.addEventListener("resize", updateClientHeight);
+// changing page: the screen refreshes the way an e-reader's does (see .page-turn in style.css)
+const rootEl = ref<HTMLElement | null>(null);
+watch(() => store.navView, () => {
+  const el = rootEl.value; if (!el) return;
+  el.classList.remove("page-turn"); void el.offsetWidth; el.classList.add("page-turn");
+  window.setTimeout(() => el.classList.remove("page-turn"), 700);
+});
 // the Practice page asks for Practice on one of the open results
 watch(() => store.askPractice, async (id) => {
   if (!id) return;
@@ -201,5 +208,5 @@ watch(() => store.askPractice, async (id) => {
 </script>
 
 <style scoped>
-.pane-key { box-shadow: inset 0 3px 0 rgb(var(--felt)); }
+.pane-key { box-shadow: inset 0 3px 0 rgb(var(--gold)); }
 </style>

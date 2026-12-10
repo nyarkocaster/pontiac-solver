@@ -34,7 +34,7 @@ async def main():
         await pg.wait_for_selector("text=of the pot left (was", timeout=300000); await pg.wait_for_timeout(800)
         print("after solving further:", " ".join((await how.locator("p[role=status]").last.inner_text()).split()))
         await pg.locator("button.chip:visible", has_text="all hands here").click(); await pg.wait_for_timeout(400)
-        print("copied range:", (await pg.evaluate("navigator.clipboard.readText()"))[:70], "|", await pg.locator("span[role=status].text-felt:visible").first.inner_text())
+        print("copied range:", (await pg.evaluate("navigator.clipboard.readText()"))[:70], "|", await pg.locator("span[role=status].text-accent:visible").first.inner_text())
         await pg.locator("[role=tab]:visible", has_text="Simplify").first.click(); await pg.wait_for_timeout(300)
         await pg.get_by_role("button", name="Solve it and show the cost").click()
         await pg.wait_for_selector("div[role=status]:visible >> text=/It costs/", timeout=300000); await pg.wait_for_timeout(800)

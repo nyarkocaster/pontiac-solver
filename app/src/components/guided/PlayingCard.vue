@@ -53,6 +53,6 @@ const tableSize = computed(() => `tcard-${props.size}`);
 .tc-s { color: #14161b; } .tc-h { color: #cf2a27; } .tc-d { color: #1f67d2; } .tc-c { color: #177a3c; }
 html.cb .tc-h { color: #c25400; } html.cb .tc-d { color: #0072b2; } html.cb .tc-c { color: #008762; }
 .tcard-back { border: 0.22em solid #f4f2ec; box-shadow: 0 0.12em 0 rgba(0, 0, 0, 0.35), 0 0.3em 0.7em rgba(0, 0, 0, 0.35);
-  background: repeating-linear-gradient(45deg, rgb(var(--felt)) 0 0.28em, rgba(0, 0, 0, 0.25) 0.28em 0.56em), rgb(var(--felt)); background-blend-mode: multiply; }
+  background: repeating-linear-gradient(45deg, rgb(166 124 31 / 0.55) 0 0.08em, transparent 0.08em 0.5em), repeating-linear-gradient(-45deg, rgb(166 124 31 / 0.55) 0 0.08em, transparent 0.08em 0.5em), rgb(34 33 30); background-blend-mode: multiply; }
 .tcard-slot { border: 0.1em dashed rgba(255, 255, 255, 0.28); background: rgba(0, 0, 0, 0.12); }
 </style>

@@ -81,7 +81,7 @@ function clearAll() { undo.value = [...undo.value.slice(-30), [...w.value]]; w.v
 
 const cellStyle = (i: number) => {
   const x = w.value[i];
-  return x > 0 ? { background: `rgb(var(--felt) / ${0.28 + 0.72 * x})`, color: x >= 0.5 ? "#fff" : "" } : {};
+  return x > 0 ? { background: `rgb(var(--felt) / ${0.28 + 0.72 * x})`, color: x >= 0.5 ? "rgb(var(--on-felt))" : "" } : {};
 };
 const box = ref<HTMLElement | null>(null);
 onMounted(() => { window.addEventListener("mouseup", stop); nextTick(() => box.value?.focus()); });
@@ -93,9 +93,9 @@ onBeforeUnmount(() => window.removeEventListener("mouseup", stop));
 .cell-pair { @apply bg-paper; }
 .seg { @apply inline-flex rounded-lg border border-rule overflow-hidden; }
 .seg > button { @apply px-2.5 py-1 text-sm font-bold bg-surface hover:bg-paper; }
-.seg > .seg-on { @apply bg-felt text-white hover:bg-felt; }
+.seg > .seg-on { @apply bg-felt text-onfelt hover:bg-felt; }
 .btn-quiet { @apply px-3 py-1 rounded-lg border border-rule bg-surface text-sm font-bold hover:border-felt disabled:opacity-50; }
-.btn-solve { @apply rounded-lg bg-felt text-white font-bold hover:opacity-90; }
+.btn-solve { @apply rounded-lg bg-felt text-onfelt font-bold hover:opacity-90; }
 .hint { @apply text-sm text-muted; }
 button:focus-visible { @apply outline-none ring-2 ring-felt ring-offset-1; }
 </style>

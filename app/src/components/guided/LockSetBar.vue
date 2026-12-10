@@ -18,7 +18,7 @@ defineEmits<{ normal: []; pick: [id: number]; add: [] }>();
 .set-chip:hover:not(:disabled) { border-color: currentColor; }
 .set-chip:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .set-chip:disabled { opacity: .6; }
-.set-on { background: #a8243d; border-color: #a8243d; color: #fff; }
+.set-on { background: rgb(var(--felt)); border-color: rgb(var(--felt)); color: rgb(var(--on-felt)); }
 .set-edit { border-style: dashed; border-color: currentColor; }
 .set-add { border-style: dashed; font-weight: 600; opacity: .85; }
 .set-dot { width: .5rem; height: .5rem; border-radius: 999px; flex: none; }

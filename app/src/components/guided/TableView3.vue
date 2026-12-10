@@ -1,7 +1,7 @@
 <template>
   <!-- a three-player spot drawn as a table: you at the bottom, the other two across the top in the order they act after you -->
   <div class="relative mx-auto w-full max-w-3xl h-64 select-none" role="img" :aria-label="label">
-    <div class="absolute inset-x-10 inset-y-10 rounded-[999px] border-[6px] border-[#3a2a1c] bg-[radial-gradient(ellipse_at_center,#2f7a56_0%,#1f5a3e_70%,#174631_100%)] shadow-[inset_0_0_30px_rgba(0,0,0,0.35)]"></div>
+    <div class="absolute inset-x-10 inset-y-10 rounded-[999px] border-[6px] ink-table"></div>
 
     <!-- middle: board and pot -->
     <div class="absolute inset-0 flex flex-col items-center justify-center gap-1">
@@ -27,7 +27,7 @@
           <div class="text-[11px] text-muted tabular-nums leading-tight">wins {{ Math.round(s.equity * 100) }}%<template v-if="hasEv"> · worth {{ fmtEv(s.ev) }}</template></div>
         </template>
       </div>
-      <span v-if="s.acting" class="text-xs font-bold text-felt whitespace-nowrap">to act</span>
+      <span v-if="s.acting" class="text-xs font-bold text-accent whitespace-nowrap">to act</span>
     </div>
   </div>
 </template>

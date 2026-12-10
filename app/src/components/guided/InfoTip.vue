@@ -28,7 +28,7 @@ watch(open, async (on) => {
 
 <style scoped>
 .info-mark { @apply inline-flex items-center justify-center w-4 h-4 ml-1 rounded-full border border-rule text-[10px] font-bold text-muted cursor-pointer align-middle leading-none; }
-.info-mark:hover, .info-on { @apply border-felt text-felt; }
+.info-mark:hover, .info-on { @apply border-felt text-accent; }
 .info-mark:focus-visible { @apply outline-none ring-2 ring-felt; }
 </style>
 <style>

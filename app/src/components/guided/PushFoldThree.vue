@@ -75,10 +75,10 @@
       <div class="panel mt-3 text-sm">
         <h3 class="font-bold">Reading this</h3>
         <ul class="mt-2 space-y-1.5">
-          <li class="flex gap-2"><span class="text-felt font-bold">•</span><span>No player can gain more than {{ gainText }} by changing only their own ranges, so this is as close to balanced play as the model gets.</span></li>
-          <li v-if="res.playing_for !== 'chips'" class="flex gap-2"><span class="text-felt font-bold">•</span><span>Prize values use the Independent Chip Model: your chance of each finishing place follows from chip counts alone. It ignores skill, position and rising blinds, and it tends to make very short stacks a little too tight.</span></li>
-          <li class="flex gap-2"><span class="text-felt font-bold">•</span><span>All-in results are exact: every board was counted for every pair and trio of hands, with split pots handled as split pots.</span></li>
-          <li class="flex gap-2"><span class="text-felt font-bold">•</span><span>A call is treated as all-in for the caller's whole stack. Limps and small raises are not part of this calculation.</span></li>
+          <li class="flex gap-2"><span class="text-accent font-bold">•</span><span>No player can gain more than {{ gainText }} by changing only their own ranges, so this is as close to balanced play as the model gets.</span></li>
+          <li v-if="res.playing_for !== 'chips'" class="flex gap-2"><span class="text-accent font-bold">•</span><span>Prize values use the Independent Chip Model: your chance of each finishing place follows from chip counts alone. It ignores skill, position and rising blinds, and it tends to make very short stacks a little too tight.</span></li>
+          <li class="flex gap-2"><span class="text-accent font-bold">•</span><span>All-in results are exact: every board was counted for every pair and trio of hands, with split pots handled as split pots.</span></li>
+          <li class="flex gap-2"><span class="text-accent font-bold">•</span><span>A call is treated as all-in for the caller's whole stack. Limps and small raises are not part of this calculation.</span></li>
         </ul>
       </div>
     </template>
@@ -116,7 +116,7 @@
             <span v-else class="text-muted">Click a hand to see how close the decision is.</span>
           </p>
           <details class="mt-1 text-sm">
-            <summary class="cursor-pointer font-bold text-felt">Range as text</summary>
+            <summary class="cursor-pointer font-bold text-accent">Range as text</summary>
             <textarea readonly rows="3" class="input w-full mt-2 text-xs font-body" :value="d.range" @focus="($event.target as HTMLTextAreaElement).select()"></textarea>
           </details>
         </div>
@@ -145,7 +145,7 @@ const res = ref<PushFold3 | null>(null);
 const busy = ref(false);
 const error = ref("");
 const picked = ref<{ d: number; i: number } | null>(null);
-const COLORS = ["rgb(var(--felt))", "#2F5FB3", "rgb(var(--felt))", "#2F5FB3", "#2F5FB3", "#7A4FB5"];
+const COLORS = ["#B4232F", "#2F5FB3", "#B4232F", "#2F5FB3", "#2F5FB3", "#7A4FB5"];
 
 const nums = (t: string) => t.split(/[,\s]+/).map((x) => x.trim()).filter(Boolean).map(Number);
 const stackBb = computed(() => stacks.map((x) => x / bb.value));
@@ -191,6 +191,6 @@ async function run() {
 .input { @apply rounded-md border-rule text-sm font-normal focus:border-felt focus:ring-felt; }
 .hint { @apply text-sm text-muted; }
 .panel { @apply bg-surface rounded-xl border border-rule p-4; }
-.btn-go { @apply px-5 py-2 rounded-lg bg-felt text-white font-bold hover:opacity-90 disabled:opacity-50; }
+.btn-go { @apply px-5 py-2 rounded-lg bg-felt text-onfelt font-bold hover:opacity-90 disabled:opacity-50; }
 button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible { @apply outline-none ring-2 ring-felt ring-offset-1; }
 </style>

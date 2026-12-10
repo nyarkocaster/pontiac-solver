@@ -4,7 +4,7 @@
       <button class="btn-quiet" @click="run">Compare every {{ street }} card</button>
       <p class="hint mt-1.5">Shows which cards help which player, and how often the next player bets on each. Takes a few seconds.</p>
     </div>
-    <p v-else-if="busy" class="text-sm font-bold text-felt" role="status">Looking at each card… {{ done }} of {{ cards.length }}</p>
+    <p v-else-if="busy" class="text-sm font-bold text-accent" role="status">Looking at each card… {{ done }} of {{ cards.length }}</p>
     <template v-else>
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="seg" role="group" aria-label="What the cards show">
@@ -12,7 +12,7 @@
           <button :class="metric === 'eq' ? 'seg-on' : ''" @click="metric = 'eq'">{{ names[hero] }}'s chance to win</button>
           <button v-if="hasEv" :class="metric === 'ev' ? 'seg-on' : ''" data-card-value :title="`What the whole of ${names[hero]}'s range is worth on average once the card falls, with the play that follows`" @click="metric = 'ev'">Worth to {{ names[hero] }}</button>
         </div>
-        <button class="text-xs text-felt font-bold underline" @click="table = !table">{{ table ? "Show the cards" : "Show as a table" }}</button>
+        <button class="text-xs text-accent font-bold underline" @click="table = !table">{{ table ? "Show the cards" : "Show as a table" }}</button>
       </div>
       <div v-if="!table" class="mt-3 grid gap-[3px]" style="grid-template-columns: repeat(13, minmax(0, 1fr))">
         <template v-for="s in [3, 2, 1, 0]" :key="s">
@@ -55,7 +55,7 @@
         <p class="hint mt-1">Each card counts once, under the first kind it fits, in the order shown. Hover a row for its cards.</p>
       </div>
       <ul class="mt-3 space-y-1 text-sm">
-        <li v-for="(t, i) in notes" :key="i" class="flex gap-2"><span class="text-felt font-bold">•</span><span>{{ t }}</span></li>
+        <li v-for="(t, i) in notes" :key="i" class="flex gap-2"><span class="text-accent font-bold">•</span><span>{{ t }}</span></li>
       </ul>
       <p class="hint mt-1.5">{{ metric === "ev" ? `The number on each card is what ${names[hero]}'s range is worth on it; the bar runs from the worst card to the best.` : "The number and bar on each card are percentages." }} Click a card to deal it.</p>
     </template>
@@ -156,5 +156,5 @@ const notes = computed(() => {
 .btn-quiet { @apply px-3 py-1.5 rounded-lg border border-rule bg-surface text-sm font-bold hover:border-felt; }
 .seg { @apply inline-flex rounded-lg border border-rule overflow-hidden text-xs font-bold; }
 .seg button { @apply px-2.5 py-1 bg-surface; }
-.seg .seg-on { @apply bg-felt text-white; }
+.seg .seg-on { @apply bg-felt text-onfelt; }
 </style>

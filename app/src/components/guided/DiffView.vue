@@ -319,7 +319,7 @@ onMounted(() => { pick.value = choices.value[0]?.key ?? ""; });
 .d-title { @apply font-display font-extrabold text-lg leading-tight; }
 .seg { @apply inline-flex rounded-lg border border-ink overflow-hidden; }
 .seg button { @apply px-2.5 py-1 text-sm font-bold bg-surface; }
-.seg .seg-on { @apply bg-felt text-white; }
+.seg .seg-on { @apply bg-felt text-onfelt; }
 .d-cell { @apply aspect-square flex items-center justify-center leading-none rounded-[3px] font-bold; font-size: clamp(9px, 0.85vw, 13px); }
 .d-cell:hover { outline: 2px solid rgb(var(--ink) / 0.6); outline-offset: -2px; }
 .d-cell-on { outline: 3px solid rgb(var(--mine)); outline-offset: -3px; }
@@ -327,7 +327,7 @@ onMounted(() => { pick.value = choices.value[0]?.key ?? ""; });
 .d-seg { @apply h-full flex items-center justify-center overflow-hidden whitespace-nowrap text-xs font-bold; color: #111; }
 .d-up { color: #2e9e6a; font-weight: 700; }
 .d-down { color: #d0523f; font-weight: 700; }
-.d-num { @apply inline-flex items-center justify-center shrink-0 w-5 h-5 rounded-full bg-felt text-white text-xs font-bold; }
+.d-num { @apply inline-flex items-center justify-center shrink-0 w-5 h-5 rounded-full bg-felt text-onfelt text-xs font-bold; }
 .d-step { @apply flex gap-2; }
 .d-way { @apply flex gap-2.5 rounded-lg border border-rule p-3 text-sm; }
 .d-way p { @apply mt-1 text-muted; }

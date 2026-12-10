@@ -16,7 +16,7 @@ async def main():
             await pg.locator("button.chip:visible", has_text="save").click()
         dl = await d.value; await dl.save_as("/tmp/chart.png"); print("saved file:", dl.suggested_filename)
         await pg.locator("button.chip:visible", has_text="copy").last.click(); await pg.wait_for_timeout(600)
-        print("copy note:", await pg.locator("span[role=status].text-felt:visible").first.inner_text())
+        print("copy note:", await pg.locator("span[role=status].text-accent:visible").first.inner_text())
         kinds = await pg.evaluate("async () => (await navigator.clipboard.read()).flatMap(i => i.types)"); print("clipboard holds:", kinds)
         print(errs[:3]); await b.close()
 asyncio.run(main())

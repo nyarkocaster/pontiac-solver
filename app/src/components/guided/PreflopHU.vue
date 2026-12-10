@@ -36,14 +36,14 @@
           <form class="flex items-center gap-1" title="Any other opening size, in big blinds. Each size added makes the solve longer." @submit.prevent="addOpen"><input v-model.number="otherOpen" type="number" min="2" :max="stack" step="0.1" class="input !py-1 !w-20" placeholder="other" aria-label="Another opening size in big blinds" /><button class="pill" :disabled="!(Number(otherOpen) >= 2)">Add</button></form>
         </div>
       </div>
-      <label class="flex items-center gap-2 text-sm"><input v-model="limp" type="checkbox" class="rounded text-felt" />Button may limp</label>
+      <label class="flex items-center gap-2 text-sm"><input v-model="limp" type="checkbox" class="rounded text-accent" />Button may limp</label>
       <label class="block"><span class="lbl">Re-raise size</span>
         <span class="flex items-center gap-2"><input v-model.number="reraise" type="number" min="2" max="10" step="0.1" class="input w-24" list="reraise-usual" aria-label="Re-raise size as a multiple of the raise" /> × the raise</span><datalist id="reraise-usual"><option value="2.5"></option><option value="3"></option><option value="3.5"></option><option value="4"></option></datalist>
       </label>
       <button class="btn-solve w-full" :disabled="busy || !opens.length && !limp" @click="run">{{ busy ? "Solving…" : res && !res.chart ? "Estimate again" : "Estimate" }}</button>
     </div>
     <div v-if="!embedded" class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
-      <label class="text-felt font-bold underline cursor-pointer">Open a result file<input type="file" accept=".json,application/json" class="hidden" @change="openFile" /></label>
+      <label class="text-accent font-bold underline cursor-pointer">Open a result file<input type="file" accept=".json,application/json" class="hidden" @change="openFile" /></label>
     </div>
     <p v-if="error" class="mt-3 text-sm font-bold text-danger" role="alert">{{ error }}</p>
 
@@ -116,7 +116,7 @@
             </component>
           </div>
           <ul class="mt-3 space-y-1 text-sm">
-            <li v-for="(t, i) in notes" :key="i" class="flex gap-2"><span class="text-felt font-bold">•</span><span>{{ t }}</span></li>
+            <li v-for="(t, i) in notes" :key="i" class="flex gap-2"><span class="text-accent font-bold">•</span><span>{{ t }}</span></li>
           </ul>
         </section>
 
@@ -126,14 +126,14 @@
         <ul class="mt-2 text-sm">
           <li v-for="l in res.lines" :key="l.path" class="border-t border-rule py-1.5">
             <div class="flex items-baseline justify-between gap-2">
-              <span class="font-bold">{{ plain(l.path) }} <span v-if="res.accurate" class="text-xs font-normal" :class="l.solved ? 'text-felt font-bold' : 'text-muted'">{{ l.solved ? "solved" : "estimated" }}</span></span>
+              <span class="font-bold">{{ plain(l.path) }} <span v-if="res.accurate" class="text-xs font-normal" :class="l.solved ? 'text-accent font-bold' : 'text-muted'">{{ l.solved ? "solved" : "estimated" }}</span></span>
               <span class="tabular-nums shrink-0">{{ pc(l.freq) }} of hands</span>
             </div>
             <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 mt-0.5">
               <span class="text-xs text-muted tabular-nums">pot {{ l.pot_bb }} bb · {{ l.behind_bb }} bb behind · <span title="The model's estimate of the button's share of the pot">button's share {{ pc(l.button_share) }}</span></span>
               <span class="whitespace-nowrap">
                 <button class="btn-quiet" @click="study(l)">{{ embedded ? "Pick the flop" : "Study on a flop" }}</button>
-                <button class="text-xs text-felt font-bold underline ml-2" @click="copy(l)">{{ copied === l.path ? "Copied" : "Copy ranges" }}</button>
+                <button class="text-xs text-accent font-bold underline ml-2" @click="copy(l)">{{ copied === l.path ? "Copied" : "Copy ranges" }}</button>
               </span>
             </div>
           </li>
@@ -277,11 +277,11 @@ if (props.embedded) watch(() => [props.startStack, props.startAnte, props.startR
 .input { @apply rounded-lg border border-rule bg-surface px-3 py-2 text-sm; }
 .hint { @apply text-xs text-muted; }
 .pill { @apply px-3 py-1.5 rounded-full border border-rule bg-surface text-sm hover:border-felt transition-colors; }
-.pill-on { @apply border-felt bg-felt text-white hover:border-felt; }
-.btn-solve { @apply px-6 py-2 rounded-lg bg-felt text-white font-bold disabled:opacity-50; }
+.pill-on { @apply border-felt bg-felt text-onfelt hover:border-felt; }
+.btn-solve { @apply px-6 py-2 rounded-lg bg-felt text-onfelt font-bold disabled:opacity-50; }
 .btn-quiet { @apply px-3 py-1 rounded-lg border border-rule bg-surface text-sm font-bold hover:border-felt; }
 .crumb { @apply px-2 py-0.5 rounded border border-rule; }
-.crumb-on { @apply border-felt bg-felt text-white; }
+.crumb-on { @apply border-felt bg-felt text-onfelt; }
 .action-row { @apply w-full flex items-center gap-3 px-3 py-2 rounded-lg border border-rule bg-surface text-sm; }
 .action-go { @apply hover:border-felt cursor-pointer; }
 </style>

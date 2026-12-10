@@ -13,7 +13,7 @@
       </span>
       <span class="tabular-nums whitespace-nowrap text-right">
         {{ fmt(after[i]) }}
-        <b v-if="Math.abs(after[i] - before[i]) >= tiny" :class="after[i] > before[i] ? 'text-felt' : 'text-danger'">{{ after[i] > before[i] ? "▲" : "▼" }} {{ fmt(Math.abs(after[i] - before[i])) }}</b>
+        <b v-if="Math.abs(after[i] - before[i]) >= tiny" :class="after[i] > before[i] ? 'text-accent' : 'text-danger'">{{ after[i] > before[i] ? "▲" : "▼" }} {{ fmt(Math.abs(after[i] - before[i])) }}</b>
         <span v-else class="text-muted">same</span>
       </span>
     </div>

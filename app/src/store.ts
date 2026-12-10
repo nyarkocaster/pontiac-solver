@@ -214,7 +214,7 @@ export const useStore = defineStore("app", {
     /** A chime when a long solve finishes. */
     soundOn: ((() => { try { return localStorage.getItem("pontiac-sound") !== "off"; } catch { return true; } })()) as boolean,
     /** the sound a finished long solve makes; "on" from earlier versions means the chime */
-    soundKind: ((() => { try { const v = localStorage.getItem("pontiac-sound"); return v === "off" ? "off" : v === "engine" ? "engine" : "chime"; } catch { return "chime"; } })()) as "chime" | "engine" | "off",
+    soundKind: ((() => { try { const v = localStorage.getItem("pontiac-sound"); return v === "off" ? "off" : "chime"; } catch { return "chime"; } })()) as "chime" | "off",
     /** Pro mode: explanations hidden and panels packed tighter, for people who know the screens. */
     proMode: ((() => { try { return localStorage.getItem("pontiac-pro") === "on"; } catch { return false; } })()) as boolean,
     theme: ((() => { try { return localStorage.getItem("pontiac-theme") || "dark"; } catch { return "dark"; } })()) as "dark" | "light",

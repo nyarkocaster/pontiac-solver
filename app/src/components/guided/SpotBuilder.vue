@@ -39,7 +39,7 @@
         <p class="hint mt-1">Each spot is solved in turn and saved to the library under its name, so the queue can run while you are away. The page shows each spot while it is solved and comes back to the one you had when the queue ends.</p>
         <ol class="mt-2 space-y-1 max-h-56 overflow-y-auto pr-1">
           <li v-for="(q, i) in user.queue" :key="i" class="flex items-start gap-2 text-sm border-t border-rule pt-1">
-            <span class="w-16 shrink-0 text-xs font-bold" :class="q.state === 'saved' ? 'text-felt' : q.state === 'failed' || q.state === 'skipped' ? 'text-danger' : 'text-muted'">{{ q.state === "solving" ? "Solving…" : q.state.charAt(0).toUpperCase() + q.state.slice(1) }}</span>
+            <span class="w-16 shrink-0 text-xs font-bold" :class="q.state === 'saved' ? 'text-accent' : q.state === 'failed' || q.state === 'skipped' ? 'text-danger' : 'text-muted'">{{ q.state === "solving" ? "Solving…" : q.state.charAt(0).toUpperCase() + q.state.slice(1) }}</span>
             <span class="flex-1 min-w-0"><span class="block truncate" :title="q.name">{{ q.name }}</span><span v-if="q.note" class="block text-xs text-muted">{{ q.note }}</span></span>
             <button v-if="q.state !== 'solving'" class="text-xs underline text-muted shrink-0" :disabled="queueRunning" @click="user.queue = user.queue.filter((_x, j) => j !== i)">Remove</button>
           </li>
@@ -60,7 +60,7 @@
             <p v-if="!user.setups.length" class="text-sm text-muted mt-1">None yet.</p>
             <ul class="mt-1 space-y-1 max-h-56 overflow-y-auto pr-1">
               <li v-for="x in user.setups" :key="x.name" class="flex items-center gap-2 text-sm border-t border-rule pt-1">
-                <button class="flex-1 min-w-0 text-left truncate font-bold hover:text-felt" :title="`Load “${x.name}”`" @click="useSetup(x)">{{ x.name }}</button>
+                <button class="flex-1 min-w-0 text-left truncate font-bold hover:text-accent" :title="`Load “${x.name}”`" @click="useSetup(x)">{{ x.name }}</button>
                 <button class="text-xs text-danger underline shrink-0" @click="removeSetup(x.name)">Delete</button>
               </li>
             </ul>
@@ -70,7 +70,7 @@
             <p v-if="!user.recent.length" class="text-sm text-muted mt-1">Spots you solve are listed here.</p>
             <ul class="mt-1 space-y-1 max-h-56 overflow-y-auto pr-1">
               <li v-for="x in user.recent" :key="x.at" class="flex items-center gap-2 text-sm border-t border-rule pt-1">
-                <button class="flex-1 min-w-0 text-left truncate hover:text-felt" :title="`Load this spot: ${x.name}`" @click="useSetup(x)">{{ x.name }}</button>
+                <button class="flex-1 min-w-0 text-left truncate hover:text-accent" :title="`Load this spot: ${x.name}`" @click="useSetup(x)">{{ x.name }}</button>
                 <span class="text-xs text-muted shrink-0">{{ new Date(x.at).toLocaleDateString() }}</span>
               </li>
             </ul>
@@ -85,7 +85,7 @@
           <button class="btn-quiet" :disabled="!hhSource.trim()" @click="loadPasted">Load</button>
           <label class="btn-quiet cursor-pointer">Open a file<input type="file" accept=".txt,.xml,.csv,.log,text/plain" class="hidden" @change="openFile" /></label>
           <span v-if="hhFile" class="text-sm">{{ hhFile }}</span>
-          <span v-if="hhDone" class="text-sm font-bold text-felt">Loaded{{ hhSite ? ` (${hhSite} hand)` : "" }}. Check steps 1 to 4 below{{ heroHand ? `; your hand ${heroHand} will be tracked on the result` : "" }}.</span>
+          <span v-if="hhDone" class="text-sm font-bold text-accent">Loaded{{ hhSite ? ` (${hhSite} hand)` : "" }}. Check steps 1 to 4 below{{ heroHand ? `; your hand ${heroHand} will be tracked on the result` : "" }}.</span>
         </div>
         <p v-if="hhError" class="mt-2 text-sm font-bold text-danger">{{ hhError }}</p>
         <div v-if="asPlayer" class="mt-2 flex flex-wrap items-center gap-2 text-sm">
@@ -121,7 +121,7 @@
               <span>biggest hands{{ leakCount ? "" : " (0: all " + session.hands.length + ")" }},</span>
               <label for="leak-size">leaving out solves over</label>
               <span class="inline-flex items-center gap-1"><input id="leak-size" v-model.number="leakMaxMb" type="number" min="0" step="250" class="input !py-1 !px-2 !w-28" :disabled="leaksRunning" list="leak-sizes" title="A solve's size is the best guide to how long it takes; the big ones are deep-stacked pots with wide ranges. Any number; 0 means no limit, and a solve bigger than the free memory still asks first." /> MB{{ leakMaxMb ? "" : " (0: no limit)" }}</span><datalist id="leak-sizes"><option value="250"></option><option value="1000"></option><option value="3000"></option><option value="8000"></option></datalist>
-              <label class="flex items-center gap-1" title="One bet size on each street. Deep pots then fit in memory and each hand takes far less time; the price of a mistake moves a little."><input id="leak-simple" v-model="leakSimple" type="checkbox" class="rounded border-rule text-felt focus:ring-felt" :disabled="leaksRunning" /> one bet size a street</label>
+              <label class="flex items-center gap-1" title="One bet size on each street. Deep pots then fit in memory and each hand takes far less time; the price of a mistake moves a little."><input id="leak-simple" v-model="leakSimple" type="checkbox" class="rounded border-rule text-accent focus:ring-felt" :disabled="leaksRunning" /> one bet size a street</label>
               <button v-if="!leaksRunning" class="btn-quiet" :disabled="!!solving || queueRunning || leaksLeft === 0" @click="runLeaks">{{ leaks.length ? (leaksLeft ? `Go on (${leaksLeft} to do)` : "All done") : "Start" }}</button>
               <button v-else class="btn-quiet" @click="stopLeaks">Stop</button>
               <button v-if="leaks.length && !leaksRunning" class="text-xs underline text-muted" @click="clearLeaks">Clear the results</button>
@@ -213,7 +213,7 @@
           </details>
         </div>
         <ul v-if="hhNotes.length" class="mt-2 space-y-1 text-sm">
-          <li v-for="(n, i) in hhNotes" :key="i" class="flex gap-2"><span class="text-felt font-bold">•</span><span>{{ n }}</span></li>
+          <li v-for="(n, i) in hhNotes" :key="i" class="flex gap-2"><span class="text-accent font-bold">•</span><span>{{ n }}</span></li>
         </ul>
       </section>
 
@@ -266,7 +266,7 @@
             <div class="flex flex-wrap items-baseline justify-between gap-2">
               <h2 class="step-title"><span class="step-num">2</span>{{ headsUpFlow ? "Before the flop: follow the line" : "Before the flop, seat by seat" }}</h2>
               <span v-if="!headsUpFlow" class="text-sm text-muted">Seats are in the order they act. “This is me” is optional: it marks one seat as yours for hand review and labels.</span>
-              <button v-if="table.size === 2" class="text-sm font-bold text-felt underline" @click="byHand = !byHand">{{ byHand ? "Follow the preflop line instead" : "Set the actions and ranges by hand instead" }}</button>
+              <button v-if="table.size === 2" class="text-sm font-bold text-accent underline" @click="byHand = !byHand">{{ byHand ? "Follow the preflop line instead" : "Set the actions and ranges by hand instead" }}</button>
             </div>
             <!-- heads-up: the play before the flop is walked through action by action, and the line's ranges go on to the flop -->
             <div v-if="headsUpFlow" class="mt-3">
@@ -323,10 +323,10 @@
                 <div class="text-sm font-bold">Opponents to keep (pick two for a three-way solve, or one for an exact two-player solve)</div>
                 <div class="grid gap-2 mt-2 md:grid-cols-2">
                   <label v-for="p in opponents" :key="p.seat" class="keep" :class="keep.includes(p.seat) ? 'keep-on' : ''">
-                    <input type="checkbox" class="mt-0.5 rounded text-felt focus:ring-felt" :checked="keep.includes(p.seat)" :disabled="!keep.includes(p.seat) && keep.length >= 2" @change="toggleKeep(p.seat)" />
+                    <input type="checkbox" class="mt-0.5 rounded text-accent focus:ring-felt" :checked="keep.includes(p.seat)" :disabled="!keep.includes(p.seat) && keep.length >= 2" @change="toggleKeep(p.seat)" />
                     <span>
                       <b>{{ p.name }}</b> <span class="text-muted">· {{ p.role }}</span>
-                      <span v-if="route.keep.includes(p.seat)" class="ml-1 text-xs font-bold text-felt">suggested</span>
+                      <span v-if="route.keep.includes(p.seat)" class="ml-1 text-xs font-bold text-accent">suggested</span>
                       <span class="block text-xs text-muted">{{ p.why ? cap(p.why) + "." : "Average influence on the hand." }}</span>
                     </span>
                   </label>
@@ -354,7 +354,7 @@
                     <span class="grid gap-px w-[104px] h-[104px]" style="grid-template-columns: repeat(13, 1fr)" aria-hidden="true">
                       <span v-for="(w, i) in miniGrid(p.seat)" :key="i" :style="{ background: w > 0 ? `rgb(var(--felt) / ${0.3 + 0.7 * w})` : 'rgb(var(--rule) / 0.55)' }"></span>
                     </span>
-                    <span class="block text-[11px] font-bold text-felt mt-0.5">Edit on the grid</span>
+                    <span class="block text-[11px] font-bold text-accent mt-0.5">Edit on the grid</span>
                   </button>
                   <div class="min-w-0 flex-1">
                     <textarea v-model="edits[p.seat]" rows="5" class="input w-full text-[11px] leading-snug font-body" :aria-label="`${p.name} range`"></textarea>
@@ -377,13 +377,13 @@
                     <button type="button" class="text-xs underline text-muted" @click="saveAs.seat = ''">Cancel</button>
                   </form>
                   <div v-else class="flex items-center gap-3 mt-1 text-xs">
-                    <button class="text-felt underline font-bold" title="Keep this range under a name, to load into any seat later" @click="saveAs.seat = p.seat; saveAs.name = ''">Save this range</button>
+                    <button class="text-accent underline font-bold" title="Keep this range under a name, to load into any seat later" @click="saveAs.seat = p.seat; saveAs.name = ''">Save this range</button>
                     <span v-if="savedNote.seat === p.seat" class="text-muted" role="status">{{ savedNote.text }}</span>
                     <button v-if="user.ranges.length" class="underline text-muted ml-auto" @click="rangesOpen = true">Manage saved ranges</button>
                   </div>
                 </div>
                 <details class="mt-1.5 text-xs" :open="imp.seat === p.seat" @toggle="($event.target as HTMLDetailsElement).open ? (imp.seat = p.seat) : imp.seat === p.seat && (imp.seat = '')">
-                  <summary class="cursor-pointer text-felt font-bold">Bring in a range from another program</summary>
+                  <summary class="cursor-pointer text-accent font-bold">Bring in a range from another program</summary>
                   <div v-if="imp.seat === p.seat" class="mt-1">
                     <p class="text-muted">Paste the range text, or choose a text file. Lists like “TT+, AJs+, KQo”, weights like “AKs:0.5” or “[50]AQo[/50]”, and card-by-card lists like “AhKh:0.25, …” are read.</p>
                     <textarea v-model="imp.text" rows="3" class="input w-full text-[11px] leading-snug font-body mt-1" :aria-label="`Range text from another program for ${p.name}`"></textarea>
@@ -394,7 +394,7 @@
                     <p v-if="imp.note" class="mt-1" :class="imp.bad ? 'text-danger font-bold' : ''" role="status">{{ imp.note }}</p>
                   </div>
                 </details>
-                <button v-if="edits[p.seat] !== p.range" class="text-xs text-felt underline font-bold mt-1" @click="edits[p.seat] = p.range">Back to the suggested range</button>
+                <button v-if="edits[p.seat] !== p.range" class="text-xs text-accent underline font-bold mt-1" @click="edits[p.seat] = p.range">Back to the suggested range</button>
               </div>
             </div>
             <p v-if="spot.players.length" class="hint mt-2">
@@ -617,7 +617,7 @@
           </div>
           <div v-if="solving" class="mt-2 rounded-lg border border-felt bg-felt-light p-3" role="status" aria-live="polite">
             <div class="flex items-center gap-2">
-              <span class="thinking" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="lockpins" aria-hidden="true"><i v-for="k in 5" :key="k" :class="solvePct >= k * 20 ? 'set' : solvePct >= (k - 1) * 20 ? 'now' : ''"></i></span>
               <b class="flex-1 min-w-0">{{ phaseText }}</b>
               <span class="text-sm tabular-nums font-bold">{{ elapsedText }}</span>
             </div>
@@ -634,7 +634,7 @@
           </div>
           <p v-if="problem || estimate.problem || runError" class="mt-2 text-sm font-bold text-danger">{{ problem || estimate.problem || runError }}</p>
           <p v-if="spot.players.length && board.length >= 3 && !solving" class="mt-1.5 text-xs">
-            <button class="underline text-muted hover:text-felt" title="Ranges, board, pot, stacks and bet sizes as plain text, to paste into another solver or a note" @click="copySetup">{{ setupCopied || "Copy this setup as text" }}</button>
+            <button class="underline text-muted hover:text-accent" title="Ranges, board, pot, stacks and bet sizes as plain text, to paste into another solver or a note" @click="copySetup">{{ setupCopied || "Copy this setup as text" }}</button>
           </p>
           <div v-if="!problem && !solving && (estimate.problem || estimate.slow) && canShrink" class="mt-2 text-sm">
             <button class="btn-quiet" @click="shrink">Make it smaller: one bet size per street</button>
@@ -1435,7 +1435,7 @@ async function practiceLeak(no: number) {
 <style scoped>
 .btn-quiet { @apply px-3 py-1.5 rounded-lg border border-rule bg-surface text-sm font-bold hover:border-felt disabled:opacity-50; }
 .pill { @apply px-3 py-1.5 rounded-full border border-rule bg-surface text-sm hover:border-felt transition-colors whitespace-nowrap; }
-.pill-on { @apply border-felt bg-felt text-white hover:border-felt; }
+.pill-on { @apply border-felt bg-felt text-onfelt hover:border-felt; }
 .field { @apply flex flex-col text-sm gap-1 font-bold; }
 .lbl { @apply text-sm font-bold mb-1; }
 .input { @apply rounded-md border-rule text-sm font-normal focus:border-felt focus:ring-felt; }
@@ -1449,7 +1449,7 @@ async function practiceLeak(no: number) {
 .seat-out select:first-of-type { @apply text-muted font-normal; }
 .seat-me { @apply border-felt bg-felt-light ring-1 ring-felt; }
 .me-btn { @apply shrink-0 px-2 py-0.5 rounded-full border border-rule bg-surface text-[11px] font-bold hover:border-felt whitespace-nowrap; }
-.me-on { @apply bg-felt border-felt text-white; }
+.me-on { @apply bg-felt border-felt text-onfelt; }
 .route { @apply rounded-lg border p-3; }
 .route-ok { @apply border-felt bg-felt-light; }
 .route-warn { @apply border-mine bg-mine-light; }
@@ -1461,6 +1461,6 @@ async function practiceLeak(no: number) {
 .stat { @apply rounded-lg bg-paper px-2 py-1.5 text-center; }
 .stat dt { @apply text-[11px] text-muted; }
 .stat dd { @apply font-display font-extrabold tabular-nums; }
-.btn-solve { @apply w-full py-3 rounded-lg bg-felt text-white text-lg font-bold hover:opacity-90 disabled:opacity-40; }
+.btn-solve { @apply w-full py-3 rounded-lg bg-felt text-onfelt text-lg font-bold hover:opacity-90 disabled:opacity-40; }
 button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { @apply outline-none ring-2 ring-felt ring-offset-1; }
 </style>
