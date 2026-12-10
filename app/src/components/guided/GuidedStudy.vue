@@ -1747,7 +1747,7 @@ async function suggestTakeaway(): Promise<string> {
     const lv = view.value === "locked" ? hv : await sapi.studyNode("locked", path);
     if (lv.kind === "player") text += ` Against ${leakSummary.value.toLowerCase()}: ${words(lv)}, worth about ${evGain.value >= 0 ? "+" : ""}${fmt(evGain.value)} a hand if the habit is that strong.`;
   }
-  return text + " [Pontiac Solver solve]";
+  return text + " [Lockpick GTO solve]";
 }
 const copyText = async (t: string) => {
   try { await navigator.clipboard.writeText(t); copied.value = true; setTimeout(() => (copied.value = false), 1500); } catch { /* ignore */ }

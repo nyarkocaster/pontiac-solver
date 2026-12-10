@@ -1537,7 +1537,7 @@ function suggestTakeaway(): string {
     text += v.result === "fold" ? `${players[v.winner].name} wins the ${money(v.pot)} pot.` : `${stillIn.value} go to showdown for ${money(v.pot)}.`;
   }
   if (v.has_ev) text += ` Average result: ${evLine(v.ev)}.`;
-  return text + " [Pontiac Solver solve]";
+  return text + " [Lockpick GTO solve]";
 }
 function saveTakeaway() { if (!addNote(takeaway.value)) return; noteSaved.value = true; setTimeout(() => (noteSaved.value = false), 1800); }
 async function copyTakeaway() { try { await navigator.clipboard.writeText(takeaway.value); noteCopied.value = true; setTimeout(() => (noteCopied.value = false), 1500); } catch { /* clipboard refused: nothing copied */ } }

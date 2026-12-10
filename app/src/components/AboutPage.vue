@@ -9,7 +9,7 @@
           </li>
         </ul>
         <div class="mt-5 text-xs text-muted leading-relaxed">
-          <p>Pontiac Solver v0.15.0</p>
+          <p>Lockpick GTO v0.15.0</p>
           <p>Free and open source under the AGPL-3.0-or-later licence.</p>
           <p class="mt-1"><a target="_blank" class="link" href="https://github.com/nyarkocaster/pontiac-solver">github.com/nyarkocaster/pontiac-solver</a></p>
           <p class="mt-2">Built on Desktop Postflop and postflop-solver, Copyright (C) 2022 Wataru Inariba.</p>
@@ -19,8 +19,8 @@
 
       <article ref="page" class="guide h-full overflow-y-auto pr-3 pb-10" @scroll="onScroll">
         <section id="what">
-          <h1>What Pontiac Solver does</h1>
-          <p>Pontiac works out how no-limit hold'em hands should be played after the flop, and how the answer changes against a player with a known habit. You describe a spot, it plays that spot against itself until neither player can gain by changing strategy, and then it shows the result hand by hand.</p>
+          <h1>What Lockpick does</h1>
+          <p>Lockpick works out how no-limit hold'em hands should be played after the flop, and how the answer changes against a player with a known habit. You describe a spot, it plays that spot against itself until neither player can gain by changing strategy, and then it shows the result hand by hand.</p>
           <p>Everything runs on this computer. Nothing is sent anywhere, and there is no account.</p>
           <ul>
             <li><b>Two players after the flop</b>: exact solves from the flop, the turn or the river, with every later card.</li>

@@ -199,7 +199,7 @@ async function openChart(s: number, a = SET_ANTE, rake = false) {
 function openFile(ev: Event) {
   const f = (ev.target as HTMLInputElement).files?.[0]; if (!f) return;
   f.text().then((t) => { const r = JSON.parse(t) as Preflop; if (!r.nodes?.length || !r.classes) throw new Error(); res.value = r; stack.value = r.stack_bb; trail.value = []; error.value = ""; })
-    .catch(() => { error.value = "That file is not a preflop result from Pontiac."; });
+    .catch(() => { error.value = "That file is not a preflop result from Lockpick."; });
   (ev.target as HTMLInputElement).value = "";
 }
 async function run() {

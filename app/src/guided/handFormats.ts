@@ -408,7 +408,7 @@ export function toStarsLayout(raw: string): Normalised {
   if (!lines.length) throw new Error("Paste a hand history first.");
   const top = text.slice(0, 700);
   if (/omaha|\bPLO\d*\b|stud\b|razz|draw\b|short ?deck|6\+ hold/i.test(top) && !/<gametype>\s*Holdem/i.test(top) && !/Hold'?em No Limit|No Limit Hold'?em|NL Texas Hold'?em|Holdem no limit|\(Hold'em\)|HOLDEM/i.test(top))
-    throw new Error("This hand is not no-limit hold'em. Pontiac studies no-limit hold'em only.");
+    throw new Error("This hand is not no-limit hold'em. Lockpick studies no-limit hold'em only.");
   let res: Normalised, more = false;
   if (/<game\b/i.test(text) && /<round\b/i.test(text)) {
     more = (text.match(/<game\b/gi) ?? []).length > 1;

@@ -84,7 +84,7 @@ input.input-error {
   }
 }
 
-/* ---- Pontiac theme: charcoal, deep burgundy and brushed metal ---- */
+/* ---- the first theme: charcoal, deep burgundy and brushed metal (to be replaced by ink and gold) ---- */
 :root {
   --ink: 27 20 23; --muted: 104 94 99; --paper: 244 242 243; --surface: 255 255 255; --surface2: 255 255 255; --rule: 224 217 220; --chrome: 120 124 133;
   --felt: 123 30 46; --felt-dark: 94 21 34; --felt-hi: 150 44 62; --felt-light: 247 234 237; --mine: 242 183 5; --mine-light: 255 246 214;

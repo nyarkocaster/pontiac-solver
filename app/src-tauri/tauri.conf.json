@@ -7,7 +7,7 @@
     "distDir": "../dist"
   },
   "package": {
-    "productName": "Pontiac Solver",
+    "productName": "Lockpick GTO",
     "version": "0.15.0"
   },
   "tauri": {
@@ -20,7 +20,7 @@
     "bundle": {
       "active": true,
       "category": "Utility",
-      "copyright": "Copyright (C) 2022 Wataru Inariba (desktop-postflop, postflop-solver); 2026 Pontiac Solver contributors. AGPL-3.0-or-later",
+      "copyright": "Copyright (C) 2022 Wataru Inariba (desktop-postflop, postflop-solver); 2026 Lockpick GTO contributors. AGPL-3.0-or-later",
       "deb": {
         "depends": []
       },
@@ -59,7 +59,7 @@
     },
     "windows": [
       {
-        "title": "Pontiac Solver",
+        "title": "Lockpick GTO",
         "width": 1350,
         "height": 810,
         "minWidth": 1080,

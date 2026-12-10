@@ -1,4 +1,6 @@
-# Pontiac Solver
+# Lockpick GTO
+
+Formerly Pontiac Solver. The command-line program, the Python package and this repository keep the name `pontiac` for now, so existing scripts go on working.
 
 A free, open-source no-limit hold'em postflop solver with node locking, built for study.
 

@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lockpick ink motif</title>
+<meta name="claude:search" content="A motion and colour study for the Lockpick GTO poker solver: an e-ink look with soft black ink on grey paper and gold accents. Buttons replay each animation: a wordmark that forms from ink grains, a full page refresh, a lock whose pins set one by one as a loading animation, and a range chart drawn in halftone dots.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600;7..72,800&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* One visual world, by choice: an e-ink page. Grey paper, soft black ink, gold only where something is chosen or done.
+   Layout: a single reading column of "screens", each one a demo with its replay button. */
+:root{
+  --paper:#dcd9d0; --paper-hi:#e7e4dc; --paper-lo:#cfccc3;
+  --ink:#262522; --ink-soft:#5d5a54; --ghost:#b9b6ad;
+  --gold:#a67c1f; --gold-hi:#c9a13d; --gold-lo:#7c5a10;
+  --display:"Literata",Georgia,"Times New Roman",serif; --body:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  color-scheme:light;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--body);font-size:16px;line-height:1.5}
+body{padding:28px 16px 64px}
+main{max-width:760px;margin:0 auto;display:flex;flex-direction:column;gap:28px}
+h1,h2{font-family:var(--display);text-wrap:balance;margin:0;font-weight:800;letter-spacing:-0.01em}
+h2{font-size:1.35rem} p{margin:0;max-width:65ch}
+.lede{font-size:1.05rem;color:var(--ink)} .note{color:var(--ink-soft);font-size:.92rem}
+.screen{position:relative;background:var(--paper-hi);border:1px solid var(--ghost);border-radius:6px;padding:18px;overflow:hidden;
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.35), 0 1px 0 var(--paper-lo)}
+.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.head{display:flex;gap:12px;align-items:baseline;justify-content:space-between;flex-wrap:wrap}
+button.ink{font:600 .95rem var(--body);color:var(--ink);background:var(--paper-hi);border:1.5px solid var(--ink);border-radius:4px;padding:7px 14px;cursor:pointer}
+button.ink:hover{background:var(--ink);color:var(--paper-hi)} button.ink:focus-visible,.cell:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+button.gold{border-color:var(--gold-lo);background:linear-gradient(180deg,var(--gold-hi),var(--gold));color:#1d1605}
+button.gold:hover{background:var(--gold-lo);color:#fff5d8}
+canvas{display:block;width:100%;height:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+
+<header>
+  <style>
+    .mark{padding:22px 18px 14px}
+    .mark small{display:block;font:500 .8rem var(--body);letter-spacing:.14em;text-transform:uppercase;color:var(--ink-soft);margin-top:4px}
+    .rule{height:2px;background:linear-gradient(90deg,var(--gold),var(--gold-hi) 40%,transparent);margin-top:12px;width:42%}
+  </style>
+  <div class="screen mark">
+    <canvas id="wordmark" width="1400" height="300" role="img" aria-label="Lockpick GTO, forming from grains of ink"></canvas>
+    <div class="rule"></div>
+    <small>An ink and gold direction for the app · study, 10 December</small>
+  </div>
+</header>
+
+<section>
+  <p class="lede">This is my reading of what you described. An e-ink screen does not slide or fade. It <b>settles</b>: grains of soft black gather into letters, the old page leaves a faint ghost for a moment, and now and then the whole screen blinks dark and light to clean itself. Nothing glows. The black is never quite black and the white is really a warm grey. Gold is the one thing that is allowed to shine, and only where something is chosen or finished.</p>
+</section>
+
+<section>
+  <style>
+    .sw{display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,1fr));gap:10px;margin-top:12px}
+    .sw div{border:1px solid var(--ghost);border-radius:4px;padding:34px 8px 8px;font-size:.78rem;line-height:1.25}
+    .sw b{display:block;font-weight:600}
+  </style>
+  <div class="head"><h2>The palette</h2></div>
+  <div class="sw">
+    <div style="background:var(--paper-hi)"><b>Paper</b>warm grey, never white</div>
+    <div style="background:var(--paper-lo)"><b>Paper, pressed</b>panels and wells</div>
+    <div style="background:var(--ghost)"><b>Ghost</b>rules, what was there</div>
+    <div style="background:var(--ink-soft);color:var(--paper-hi)"><b>Graphite</b>second voice</div>
+    <div style="background:var(--ink);color:var(--paper-hi)"><b>Ink</b>soft black</div>
+    <div style="background:linear-gradient(135deg,var(--gold-hi),var(--gold) 55%,var(--gold-lo));color:#1d1605"><b>Gold</b>chosen, done, yours</div>
+  </div>
+</section>
+
+<section>
+  <style>
+    .flash::after{content:"";position:absolute;inset:0;pointer-events:none;animation:refresh .62s steps(1,end) both}
+    @keyframes refresh{0%{background:var(--ink);opacity:.92}26%{background:#f1efe8;opacity:.95}48%{background:var(--ink);opacity:.35}66%{background:transparent;opacity:0}100%{opacity:0}}
+    #page{min-height:150px;display:flex;flex-direction:column;gap:8px}
+    #page h3{font:800 1.5rem var(--display);margin:0}
+    #page .big{font:800 2.4rem var(--display);font-variant-numeric:tabular-nums}
+    .ghosted{position:absolute;inset:18px;color:var(--ghost);opacity:0;pointer-events:none;animation:ghost 1.5s ease-out both}
+    @keyframes ghost{0%{opacity:.55}100%{opacity:0}}
+    .pill{display:inline-block;border:1.5px solid var(--ink);border-radius:999px;padding:1px 10px;font-size:.85rem;font-weight:600}
+    .pill.g{border-color:var(--gold-lo);background:var(--gold-hi);color:#1d1605}
+  </style>
+  <div class="head"><h2>Turning the page</h2><button class="ink" id="turn">Turn the page</button></div>
+  <p class="note">Moving between big views (Study a spot, Result, Practice) gets the full refresh: one dark blink, one light, then the new page with the old one fading as a ghost. Small changes inside a page never blink.</p>
+  <div class="screen" id="pagewrap" style="margin-top:12px"><div id="page"></div></div>
+</section>
+
+<section>
+  <style>
+    .lock{display:flex;align-items:flex-end;gap:10px;height:120px;padding:0 6px;position:relative}
+    .lock::before{content:"";position:absolute;left:0;right:0;top:46px;border-top:2px dashed var(--ink-soft)}
+    .pin{width:26px;position:relative;height:100%}
+    .pin i{position:absolute;left:0;right:0;bottom:0;height:52px;background:var(--ink);border-radius:3px 3px 6px 6px;transition:transform .5s cubic-bezier(.3,1.5,.5,1),background .2s}
+    .pin u{position:absolute;left:0;right:0;bottom:56px;height:30px;border-radius:3px;border:2px solid var(--ink);background:repeating-linear-gradient(0deg,var(--ink) 0 1px,transparent 1px 4px);transition:transform .5s cubic-bezier(.3,1.5,.5,1),border-color .2s,background .2s}
+    .pin.set i{transform:translateY(-20px);background:linear-gradient(180deg,var(--gold-hi),var(--gold-lo))}
+    .pin.set u{transform:translateY(-20px);border-color:var(--gold-lo);background:var(--gold-hi)}
+    .pin.try i,.pin.try u{animation:feel .5s ease-in-out infinite alternate}
+    @keyframes feel{from{transform:translateY(0)}to{transform:translateY(-9px)}}
+    .lockrow{display:grid;grid-template-columns:auto 1fr;gap:22px;align-items:center}
+    @media (max-width:520px){.lockrow{grid-template-columns:1fr}}
+    #lockmsg{font:600 1.05rem var(--display)} #lockpct{font-variant-numeric:tabular-nums;color:var(--ink-soft)}
+    .dots{display:grid;grid-template-columns:repeat(40,1fr);gap:3px;margin-top:12px}
+    .dots b{aspect-ratio:1;border-radius:50%;background:var(--ghost);transform:scale(.45);transition:transform .25s,background .25s}
+    .dots b.on{background:var(--ink);transform:scale(1)} .dots b.done{background:var(--gold)}
+  </style>
+  <div class="head"><h2>Solving: the pins set one by one</h2><button class="ink" id="solve">Solve again</button></div>
+  <p class="note">The loading animation is the name. A solve is a lock being picked: each pin feels for its place, then sets and turns gold. Five pins for the five stages of a solve. Under it, progress fills grain by grain and not as a sliding bar.</p>
+  <div class="screen" style="margin-top:12px">
+    <div class="lockrow">
+      <div class="lock" id="lock" aria-hidden="true"><div class="pin"><u></u><i></i></div><div class="pin"><u></u><i></i></div><div class="pin"><u></u><i></i></div><div class="pin"><u></u><i></i></div><div class="pin"><u></u><i></i></div></div>
+      <div><div id="lockmsg" role="status">Building the tree</div><div id="lockpct">0%</div></div>
+    </div>
+    <div class="dots" id="dots" aria-hidden="true"></div>
+  </div>
+</section>
+
+<section>
+  <style>
+    .chartrow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,15rem);gap:16px;align-items:start}
+    @media (max-width:620px){.chartrow{grid-template-columns:1fr}}
+    .grid{display:grid;grid-template-columns:repeat(13,1fr);gap:2px}
+    .cell{aspect-ratio:1;border:0;padding:0;cursor:pointer;position:relative;background-color:var(--paper);
+      font:600 clamp(7px,1.55vw,11px) var(--body);color:var(--ink);display:flex;align-items:center;justify-content:center;
+      background-image:radial-gradient(circle,var(--ink) calc(var(--f)*62%),transparent calc(var(--f)*62% + .6px));background-size:4px 4px}
+    .cell span{background:var(--paper-hi);padding:0 2px;border-radius:2px;line-height:1.2}
+    .cell.sel{outline:2px solid var(--gold);outline-offset:-2px;background-image:radial-gradient(circle,var(--gold-lo) calc(var(--f)*62%),transparent calc(var(--f)*62% + .6px))}
+    .cell.sel span{background:var(--gold-hi);color:#1d1605}
+    .cell.settle{animation:settle .45s steps(4,end)}
+    @keyframes settle{0%{filter:contrast(.4) brightness(1.15)}50%{filter:contrast(1.6)}100%{filter:none}}
+    .side h3{font:800 1.6rem var(--display);margin:0 0 4px}
+    .bar{height:14px;border:1.5px solid var(--ink);border-radius:2px;margin:3px 0 9px;background-image:radial-gradient(circle,var(--ink) 55%,transparent 58%);background-size:4px 4px;background-repeat:repeat-y;background-repeat:repeat;width:0;transition:width .5s steps(8,end)}
+    .side .lab{display:flex;justify-content:space-between;font-size:.9rem;font-variant-numeric:tabular-nums}
+    .acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+  </style>
+  <div class="head"><h2>A range chart in ink</h2><span class="note">sample numbers, for the look only</span></div>
+  <p class="note">How often a hand bets is how dense its ink is, as a newspaper photograph is made. The hand you pick is the only gold on the page. Tap a square: it settles in a few steps, the way a part of an e-ink screen redraws.</p>
+  <div class="screen" style="margin-top:12px">
+    <div class="chartrow">
+      <div class="grid" id="grid" role="group" aria-label="Sample range chart: darker squares bet more often"></div>
+      <div class="side">
+        <h3 id="hand">A5s</h3>
+        <div class="lab"><span>Bet</span><span id="pb">0%</span></div><div class="bar" id="bb"></div>
+        <div class="lab"><span>Check</span><span id="pc">0%</span></div><div class="bar" id="bc" style="background-image:radial-gradient(circle,var(--ink-soft) 30%,transparent 33%)"></div>
+        <div class="acts"><button class="ink">Check</button><button class="ink gold">Bet 75%</button></div>
+        <p class="note" style="margin-top:10px">Gold marks the play the solve prefers with this hand.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2>What would change in the app</h2>
+  <p class="note" style="margin-top:6px">The brushed-metal bar, the chrome lettering, the burgundy paint and the engine sound all go. In their place: paper and ink in two tones (a light page, and a dark "night" page that is charcoal with pale ink), gold for the chosen hand, the best play and a finished solve, and these four motions. Action colours on the charts stay as colours where they carry meaning; the ink density idea is for single-measure views.</p>
+</section>
+
+</main>
+<script>
+(function(){
+  var reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var css = getComputedStyle(document.documentElement);
+  var INK = css.getPropertyValue("--ink").trim(), GOLD = css.getPropertyValue("--gold").trim(), GHOST = css.getPropertyValue("--ghost").trim();
+
+  // ---- 1. the wordmark: grains of ink gathering into letters
+  var cv = document.getElementById("wordmark"), cx = cv.getContext("2d");
+  var W = cv.width, H = cv.height, C = 4, cols = Math.floor(W / C), rows = Math.floor(H / C);
+  var dark = new Float32Array(cols * rows), gold = new Uint8Array(cols * rows), thr = new Float32Array(cols * rows), run = 0;
+  for (var i = 0; i < thr.length; i++) thr[i] = Math.random();
+  function target(){
+    var off = document.createElement("canvas"); off.width = W; off.height = H; var o = off.getContext("2d");
+    o.fillStyle = "#000"; o.textBaseline = "alphabetic";
+    o.font = "800 190px Literata, Georgia, serif"; o.fillText("Lockpick", 8, 205);
+    var w = o.measureText("Lockpick").width;
+    o.font = "600 84px Literata, Georgia, serif"; o.fillStyle = "#f00"; o.fillText("GTO", 8 + w + 34, 205);
+    var d = o.getImageData(0, 0, W, H).data;
+    for (var y = 0; y < rows; y++) for (var x = 0; x < cols; x++){
+      var a = 0, r = 0;
+      for (var dy = 0; dy < C; dy += 2) for (var dx = 0; dx < C; dx += 2){ var k = ((y * C + dy) * W + x * C + dx) * 4; a += d[k + 3]; r += d[k]; }
+      dark[y * cols + x] = a / (4 * 255); gold[y * cols + x] = r > 300 ? 1 : 0;
+    }
+  }
+  function draw(t){
+    cx.clearRect(0, 0, W, H);
+    var e = t < 1 ? 1 - Math.pow(1 - t, 3) : 1;
+    for (var y = 0; y < rows; y++) for (var x = 0; x < cols; x++){
+      var k = y * cols + x, d = dark[k];
+      // stray grains early on, as a screen shows before it settles
+      if (d < 0.05){ if (t < 0.8 && thr[k] > 0.992 + t * 0.008){ cx.fillStyle = GHOST; cx.fillRect(x * C, y * C, C - 1, C - 1); } continue; }
+      if (thr[k] < d * e * 1.25){ cx.fillStyle = gold[k] ? GOLD : INK; cx.globalAlpha = 0.55 + 0.45 * Math.min(1, d * e * 1.4); cx.fillRect(x * C, y * C, C - 0.6, C - 0.6); }
+    }
+    cx.globalAlpha = 1;
+  }
+  function form(){
+    var mine = ++run, t0 = performance.now(), dur = 1500;
+    if (reduce){ draw(1); return; }
+    (function step(now){ if (mine !== run) return; var t = Math.min(1, (now - t0) / dur); draw(t); if (t < 1) requestAnimationFrame(step); })(t0);
+  }
+  target(); draw(1);
+  (document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve()).then(function(){ target(); form(); });
+  cv.addEventListener("click", form); cv.style.cursor = "pointer"; cv.title = "Click to watch it form again";
+
+  // ---- 2. turning the page
+  var pages = [
+    { h: "Study a spot", big: "K♥ 9♠ 6♦", pills: ["Button raises", "Big blind calls", "20 bb"], g: "" },
+    { h: "Result", big: "Bet 42% · Check 58%", pills: ["Pot 4.3 bb", "±0.3%"], g: "Solved" },
+    { h: "Practice", big: "A♠ 5♠", pills: ["Your play", "Turn: 4♣"], g: "Best" }
+  ], at = 0, wrap = document.getElementById("pagewrap"), page = document.getElementById("page");
+  function render(p){ return "<h3>" + p.h + "</h3><div class='big'>" + p.big + "</div><div class='row'>" + p.pills.map(function(x){ return "<span class='pill'>" + x + "</span>"; }).join("") + (p.g ? "<span class='pill g'>" + p.g + "</span>" : "") + "</div>"; }
+  page.innerHTML = render(pages[0]);
+  document.getElementById("turn").addEventListener("click", function(){
+    var old = page.innerHTML; at = (at + 1) % pages.length;
+    wrap.querySelectorAll(".ghosted").forEach(function(n){ n.remove(); });
+    page.innerHTML = render(pages[at]);
+    if (reduce) return;
+    var g = document.createElement("div"); g.className = "ghosted"; g.setAttribute("aria-hidden", "true"); g.innerHTML = old; wrap.appendChild(g);
+    wrap.classList.remove("flash"); void wrap.offsetWidth; wrap.classList.add("flash");
+  });
+
+  // ---- 3. the lock
+  var pins = [].slice.call(document.querySelectorAll("#lock .pin")), dots = document.getElementById("dots"), msg = document.getElementById("lockmsg"), pct = document.getElementById("lockpct");
+  var STAGES = ["Building the tree", "Reading the ranges", "Solving the flop", "Solving turns and rivers", "Checking how exact it is"], N = 80, timer = 0;
+  for (var q = 0; q < N; q++) dots.appendChild(document.createElement("b"));
+  var order = Array.from({ length: N }, function(_x, j){ return j; }).sort(function(){ return Math.random() - 0.5; });
+  function solve(){
+    clearInterval(timer); var p = 0;
+    pins.forEach(function(x){ x.className = "pin"; }); [].forEach.call(dots.children, function(b){ b.className = ""; });
+    function show(){
+      var s = Math.min(4, Math.floor(p / 20));
+      pins.forEach(function(x, j){ x.className = "pin" + (j < s || p >= 100 ? " set" : j === s ? " try" : ""); });
+      for (var j = 0; j < N; j++) dots.children[order[j]].className = j < p / 100 * N ? (p >= 100 ? "on done" : "on") : "";
+      msg.textContent = p >= 100 ? "Solved" : STAGES[s]; pct.textContent = Math.min(100, p) + "%";
+    }
+    if (reduce){ p = 100; show(); return; }
+    show(); timer = setInterval(function(){ p += 1; show(); if (p >= 100) clearInterval(timer); }, 55);
+  }
+  document.getElementById("solve").addEventListener("click", solve); solve();
+
+  // ---- 4. the chart (made-up frequencies with a believable shape)
+  var R = "AKQJT98765432", grid = document.getElementById("grid"), sel = null;
+  function freq(r, c){ var hi = Math.min(r, c), lo = Math.max(r, c), suited = c > r, pair = r === c;
+    var v = pair ? 0.85 - hi * 0.045 : (suited ? 0.62 : 0.4) - hi * 0.035 - (lo - hi) * 0.03 + (hi === 0 && lo > 8 ? 0.3 : 0);
+    return Math.max(0.04, Math.min(1, v + Math.sin(r * 7.3 + c * 3.1) * 0.08)); }
+  function pick(b){
+    if (sel) sel.classList.remove("sel"); sel = b; b.classList.add("sel");
+    if (!reduce){ b.classList.remove("settle"); void b.offsetWidth; b.classList.add("settle"); }
+    var f = Number(b.dataset.f); document.getElementById("hand").textContent = b.dataset.n;
+    document.getElementById("pb").textContent = Math.round(f * 100) + "%"; document.getElementById("pc").textContent = Math.round((1 - f) * 100) + "%";
+    document.getElementById("bb").style.width = Math.max(2, f * 100) + "%"; document.getElementById("bc").style.width = Math.max(2, (1 - f) * 100) + "%";
+  }
+  for (var r = 0; r < 13; r++) for (var c = 0; c < 13; c++){
+    var n = r === c ? R[r] + R[r] : r < c ? R[r] + R[c] + "s" : R[c] + R[r] + "o", f = freq(r, c);
+    var b = document.createElement("button"); b.className = "cell"; b.style.setProperty("--f", f.toFixed(2)); b.dataset.f = f.toFixed(2); b.dataset.n = n;
+    b.setAttribute("aria-label", n + ", bets " + Math.round(f * 100) + "%"); b.innerHTML = "<span>" + n + "</span>";
+    b.addEventListener("click", function(){ pick(this); }); grid.appendChild(b);
+    if (n === "A5s") pick(b);
+  }
+})();
+</script>
+</body>
+</html>
