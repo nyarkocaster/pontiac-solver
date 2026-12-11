@@ -432,7 +432,7 @@ watch(() => [props.lockedName, src.value, (props.others ?? []).map((o) => o.id).
 .q-go { @apply bg-felt text-onfelt border-felt; }
 .q-panel { @apply rounded-xl border border-rule bg-surface p-3; }
 .q-title { @apply font-display font-extrabold text-base; }
-.q-stage { background: radial-gradient(ellipse 70% 60% at 50% 45%, rgb(var(--gold) / 0.10), transparent 75%); }
+.q-stage { }
 .q-read { @apply w-full max-w-[46rem] rounded-xl border border-mine bg-mine-light px-4 py-2.5 text-base leading-snug flex items-start gap-3; }
 .q-tag { @apply shrink-0 rounded-md bg-mine text-[rgb(var(--on-gold))] text-xs font-bold px-2 py-1 uppercase tracking-wide; }
 .q-table { @apply relative w-full max-w-[44rem] flex flex-col items-center mt-1; }

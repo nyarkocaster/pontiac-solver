@@ -15,8 +15,22 @@
   --ink:#262522; --ink-soft:#5d5a54; --ghost:#b9b6ad;
   --gold:#a67c1f; --gold-hi:#c9a13d; --gold-lo:#7c5a10;
   --display:"Literata",Georgia,"Times New Roman",serif; --body:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --flash-a:#262522; --flash-b:#cfccc3; --tone:#a9a69d; --on-gold:#1d1605;
   color-scheme:light;
 }
+/* the night page: the same roles, charcoal paper and pale ink */
+html.night{
+  --paper:#1b1a18; --paper-hi:#252421; --paper-lo:#141312;
+  --ink:#e2ded3; --ink-soft:#a09c92; --ghost:#46443e;
+  --gold:#d6ae48; --gold-hi:#d6ae48; --gold-lo:#a67c1f;
+  --flash-a:#0b0a09; --flash-b:#141312; --tone:#5d5a54;
+  color-scheme:dark;
+}
+.seg{display:inline-flex;border:1.5px solid var(--ink);border-radius:4px;overflow:hidden}
+.seg button{font:600 .85rem var(--body);color:var(--ink);background:var(--paper-hi);border:0;border-right:1.5px solid var(--ink);padding:5px 10px;cursor:pointer}
+.seg button:last-child{border-right:0} .seg button[aria-pressed="true"]{background:var(--ink);color:var(--paper-hi)}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.chg{border-left:3px solid var(--gold);padding-left:10px;margin-top:8px}
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--body);font-size:16px;line-height:1.5}
 body{padding:28px 16px 64px}
@@ -24,14 +38,13 @@ main{max-width:760px;margin:0 auto;display:flex;flex-direction:column;gap:28px}
 h1,h2{font-family:var(--display);text-wrap:balance;margin:0;font-weight:800;letter-spacing:-0.01em}
 h2{font-size:1.35rem} p{margin:0;max-width:65ch}
 .lede{font-size:1.05rem;color:var(--ink)} .note{color:var(--ink-soft);font-size:.92rem}
-.screen{position:relative;background:var(--paper-hi);border:1px solid var(--ghost);border-radius:6px;padding:18px;overflow:hidden;
-  box-shadow:inset 0 0 0 1px rgba(255,255,255,.35), 0 1px 0 var(--paper-lo)}
+.screen{position:relative;background:var(--paper-hi);border:1px solid var(--ghost);border-radius:6px;padding:18px;overflow:hidden}
 .row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
 .head{display:flex;gap:12px;align-items:baseline;justify-content:space-between;flex-wrap:wrap}
 button.ink{font:600 .95rem var(--body);color:var(--ink);background:var(--paper-hi);border:1.5px solid var(--ink);border-radius:4px;padding:7px 14px;cursor:pointer}
 button.ink:hover{background:var(--ink);color:var(--paper-hi)} button.ink:focus-visible,.cell:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
-button.gold{border-color:var(--gold-lo);background:linear-gradient(180deg,var(--gold-hi),var(--gold));color:#1d1605}
-button.gold:hover{background:var(--gold-lo);color:#fff5d8}
+button.gold{border-color:var(--gold-hi);background:var(--gold-hi);color:var(--on-gold)}
+button.gold:hover{background:var(--gold);border-color:var(--gold);color:var(--on-gold)}
 canvas{display:block;width:100%;height:auto}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
@@ -39,21 +52,31 @@ canvas{display:block;width:100%;height:auto}
 <body>
 <main>
 
+<div class="top">
+  <span class="note">Third pass, 11 December: your picks are now the defaults, and the chart is in colour. Each section says what changed; where there is a choice, the buttons switch between versions.</span>
+  <div class="seg" role="group" aria-label="Page"><button id="thLight" aria-pressed="true">Light page</button><button id="thNight" aria-pressed="false">Night page</button></div>
+</div>
+
 <header>
   <style>
     .mark{padding:22px 18px 14px}
     .mark small{display:block;font:500 .8rem var(--body);letter-spacing:.14em;text-transform:uppercase;color:var(--ink-soft);margin-top:4px}
-    .rule{height:2px;background:linear-gradient(90deg,var(--gold),var(--gold-hi) 40%,transparent);margin-top:12px;width:42%}
+    .rule{height:2px;background:var(--gold);margin-top:12px;width:42%}
   </style>
   <div class="screen mark">
     <canvas id="wordmark" width="1400" height="300" role="img" aria-label="Lockpick GTO, forming from grains of ink"></canvas>
     <div class="rule"></div>
-    <small>An ink and gold direction for the app · study, 10 December</small>
+    <small>An ink and gold direction for the app · study, second pass</small>
   </div>
+  <div class="row" style="margin-top:10px">
+    <div class="seg" role="group" aria-label="Letter edges"><button data-edge="0" aria-pressed="false">Edges as before</button><button data-edge="1" aria-pressed="true">In between (chosen)</button><button data-edge="2" aria-pressed="false">Firmer</button></div>
+    <span class="note">Click the name to watch it form again.</span>
+  </div>
+  <p class="note chg"><b>Chosen:</b> in between. The outline grains are always laid, a little under full strength, and the inside is exactly as it was at first.</p>
 </header>
 
 <section>
-  <p class="lede">This is my reading of what you described. An e-ink screen does not slide or fade. It <b>settles</b>: grains of soft black gather into letters, the old page leaves a faint ghost for a moment, and now and then the whole screen blinks dark and light to clean itself. Nothing glows. The black is never quite black and the white is really a warm grey. Gold is the one thing that is allowed to shine, and only where something is chosen or finished.</p>
+  <p class="lede">An e-ink screen does not slide or fade. It <b>settles</b>: grains of soft black gather into letters, and the screen blinks once to clean itself. Nothing glows. The black is never quite black and the white is really a warm grey. Every colour is flat: no gradients and no shadows. Gold is kept for what is chosen or finished.</p>
 </section>
 
 <section>
@@ -69,14 +92,20 @@ canvas{display:block;width:100%;height:auto}
     <div style="background:var(--ghost)"><b>Ghost</b>rules, what was there</div>
     <div style="background:var(--ink-soft);color:var(--paper-hi)"><b>Graphite</b>second voice</div>
     <div style="background:var(--ink);color:var(--paper-hi)"><b>Ink</b>soft black</div>
-    <div style="background:linear-gradient(135deg,var(--gold-hi),var(--gold) 55%,var(--gold-lo));color:#1d1605"><b>Gold</b>chosen, done, yours</div>
+    <div style="background:var(--gold-hi);color:var(--on-gold)"><b>Gold</b>chosen, done, yours</div>
   </div>
+  <p class="note chg"><b>Changed:</b> gold is one flat colour everywhere (the swatch, the rule under the name, buttons, pins). The inner highlight and the shadow on panels are gone too.</p>
 </section>
 
 <section>
   <style>
-    .flash::after{content:"";position:absolute;inset:0;pointer-events:none;animation:refresh .62s steps(1,end) both}
-    @keyframes refresh{0%{background:var(--ink);opacity:.92}26%{background:#f1efe8;opacity:.95}48%{background:var(--ink);opacity:.35}66%{background:transparent;opacity:0}100%{opacity:0}}
+    /* the blink never goes brighter than the page it is on: dark, then the page's own pressed tone, then clear */
+    .flash::after{content:"";position:absolute;inset:0;pointer-events:none;animation:refresh .34s steps(1,end) both}
+    @keyframes refresh{0%{background:var(--flash-a);opacity:.9}45%{background:var(--flash-b);opacity:.85}80%{background:transparent;opacity:0}100%{opacity:0}}
+    .flash.soft::after{animation-name:refresh-soft}
+    @keyframes refresh-soft{0%{background:var(--flash-b);opacity:.9}55%{background:transparent;opacity:0}100%{opacity:0}}
+    .flash.old::after{animation:refresh-old .62s steps(1,end) both}
+    @keyframes refresh-old{0%{background:#262522;opacity:.92}26%{background:#f1efe8;opacity:.95}48%{background:#262522;opacity:.35}66%{background:transparent;opacity:0}100%{opacity:0}}
     #page{min-height:150px;display:flex;flex-direction:column;gap:8px}
     #page h3{font:800 1.5rem var(--display);margin:0}
     #page .big{font:800 2.4rem var(--display);font-variant-numeric:tabular-nums}
@@ -86,7 +115,9 @@ canvas{display:block;width:100%;height:auto}
     .pill.g{border-color:var(--gold-lo);background:var(--gold-hi);color:#1d1605}
   </style>
   <div class="head"><h2>Turning the page</h2><button class="ink" id="turn">Turn the page</button></div>
-  <p class="note">Moving between big views (Study a spot, Result, Practice) gets the full refresh: one dark blink, one light, then the new page with the old one fading as a ghost. Small changes inside a page never blink.</p>
+  <div class="row" style="margin:8px 0"><div class="seg" role="group" aria-label="Kind of blink"><button data-turn="auto" aria-pressed="true">Chosen: dark by day, softest by night</button><button data-turn="new" aria-pressed="false">Dark blink</button><button data-turn="soft" aria-pressed="false">Softest</button></div></div>
+  <p class="note">Moving between big views gets one blink, then the new page. Small changes inside a page never blink.</p>
+  <p class="note chg"><b>Chosen:</b> the dark blink on the light page, and on the night page only the soft press, with no dark or light step at all. No afterimage on either.</p>
   <div class="screen" id="pagewrap" style="margin-top:12px"><div id="page"></div></div>
 </section>
 
@@ -95,10 +126,10 @@ canvas{display:block;width:100%;height:auto}
     .lock{display:flex;align-items:flex-end;gap:10px;height:120px;padding:0 6px;position:relative}
     .lock::before{content:"";position:absolute;left:0;right:0;top:46px;border-top:2px dashed var(--ink-soft)}
     .pin{width:26px;position:relative;height:100%}
+    /* one pin, two parts, drawn the same way: flat ink while it is being felt for, flat gold once set */
     .pin i{position:absolute;left:0;right:0;bottom:0;height:52px;background:var(--ink);border-radius:3px 3px 6px 6px;transition:transform .5s cubic-bezier(.3,1.5,.5,1),background .2s}
-    .pin u{position:absolute;left:0;right:0;bottom:56px;height:30px;border-radius:3px;border:2px solid var(--ink);background:repeating-linear-gradient(0deg,var(--ink) 0 1px,transparent 1px 4px);transition:transform .5s cubic-bezier(.3,1.5,.5,1),border-color .2s,background .2s}
-    .pin.set i{transform:translateY(-20px);background:linear-gradient(180deg,var(--gold-hi),var(--gold-lo))}
-    .pin.set u{transform:translateY(-20px);border-color:var(--gold-lo);background:var(--gold-hi)}
+    .pin u{position:absolute;left:0;right:0;bottom:56px;height:30px;border-radius:3px;background:var(--ink-soft);transition:transform .5s cubic-bezier(.3,1.5,.5,1),background .2s}
+    .pin.set i,.pin.set u{transform:translateY(-20px);background:var(--gold-hi)}
     .pin.try i,.pin.try u{animation:feel .5s ease-in-out infinite alternate}
     @keyframes feel{from{transform:translateY(0)}to{transform:translateY(-9px)}}
     .lockrow{display:grid;grid-template-columns:auto 1fr;gap:22px;align-items:center}
@@ -106,17 +137,36 @@ canvas{display:block;width:100%;height:auto}
     #lockmsg{font:600 1.05rem var(--display)} #lockpct{font-variant-numeric:tabular-nums;color:var(--ink-soft)}
     .dots{display:grid;grid-template-columns:repeat(40,1fr);gap:3px;margin-top:12px}
     .dots b{aspect-ratio:1;border-radius:50%;background:var(--ghost);transform:scale(.45);transition:transform .25s,background .25s}
-    .dots b.on{background:var(--ink);transform:scale(1)} .dots b.done{background:var(--gold)}
+    .dots b.on{background:var(--ink);transform:scale(1)} .dots b.done{background:var(--gold-hi)}
+    /* the bar at the size it has in the app (a narrow panel), three ways */
+    .mini{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px;margin-top:16px}
+    .mini h4{font:600 .85rem var(--body);margin:0 0 6px}
+    .track{height:12px;background:var(--paper-lo);border-radius:2px;overflow:hidden;position:relative}
+    .fillA{height:100%;width:0;background:var(--ink)} .fillA.done{background:var(--gold-hi)}
+    .fillB{height:100%;width:0;background:var(--ink);position:relative} .fillB.done{background:var(--gold-hi)}
+    .fillB::after{content:"";position:absolute;right:-12px;top:0;bottom:0;width:12px;background:radial-gradient(circle,var(--ink) 1.3px,transparent 1.6px) 0 0/4px 4px}
+    .fillB.done::after{display:none}
+    .ticks{display:grid;grid-template-columns:repeat(32,1fr);gap:2px;height:12px}
+    .ticks b{background:var(--paper-lo);border-radius:1px} .ticks b.on{background:var(--ink)} .ticks b.done{background:var(--gold-hi)}
+    .tall{height:22px;margin-top:0} .tall.dots{grid-template-columns:repeat(40,1fr)}
   </style>
   <div class="head"><h2>Solving: the pins set one by one</h2><button class="ink" id="solve">Solve again</button></div>
-  <p class="note">The loading animation is the name. A solve is a lock being picked: each pin feels for its place, then sets and turns gold. Five pins for the five stages of a solve. Under it, progress fills grain by grain and not as a sliding bar.</p>
+  <p class="note">A solve is a lock being picked: each pin feels for its place, then sets and turns gold. Five pins for the five stages of a solve.</p>
+  <p class="note chg"><b>Changed:</b> both halves of a pin are drawn the same way now. Flat ink before, the same flat gold after, with no border on one and gradient on the other.</p>
   <div class="screen" style="margin-top:12px">
     <div class="lockrow">
       <div class="lock" id="lock" aria-hidden="true"><div class="pin"><u></u><i></i></div><div class="pin"><u></u><i></i></div><div class="pin"><u></u><i></i></div><div class="pin"><u></u><i></i></div><div class="pin"><u></u><i></i></div></div>
       <div><div id="lockmsg" role="status">Building the tree</div><div id="lockpct">0%</div></div>
     </div>
     <div class="dots" id="dots" aria-hidden="true"></div>
+    <p class="note" style="margin-top:14px"><b>The progress bar at the size it has in the app.</b> Grains need room: two rows of 40 work at this width, but not in a 12-pixel bar. Three ways to keep it readable when small:</p>
+    <div class="mini" aria-hidden="true">
+      <div><h4>1 · Solid</h4><div class="track"><div class="fillA" id="fa"></div></div></div>
+      <div><h4>2 · Solid, grains at the front</h4><div class="track"><div class="fillB" id="fb"></div></div></div>
+      <div><h4>3 · One row of blocks</h4><div class="ticks" id="ft"></div></div>
+    </div>
   </div>
+  <p class="note chg"><b>Chosen:</b> one row of blocks wherever the bar is small. The two rows of round grains stay for wide places.</p>
 </section>
 
 <section>
@@ -126,28 +176,29 @@ canvas{display:block;width:100%;height:auto}
     .grid{display:grid;grid-template-columns:repeat(13,1fr);gap:2px}
     .cell{aspect-ratio:1;border:0;padding:0;cursor:pointer;position:relative;background-color:var(--paper);
       font:600 clamp(7px,1.55vw,11px) var(--body);color:var(--ink);display:flex;align-items:center;justify-content:center;
-      background-image:radial-gradient(circle,var(--ink) calc(var(--f)*62%),transparent calc(var(--f)*62% + .6px));background-size:4px 4px}
-    .cell span{background:var(--paper-hi);padding:0 2px;border-radius:2px;line-height:1.2}
-    .cell.sel{outline:2px solid var(--gold);outline-offset:-2px;background-image:radial-gradient(circle,var(--gold-lo) calc(var(--f)*62%),transparent calc(var(--f)*62% + .6px))}
-    .cell.sel span{background:var(--gold-hi);color:#1d1605}
-    .cell.settle{animation:settle .45s steps(4,end)}
-    @keyframes settle{0%{filter:contrast(.4) brightness(1.15)}50%{filter:contrast(1.6)}100%{filter:none}}
+    }
+    .cell span{padding:0 2px;border-radius:2px;line-height:1.2}
+    .cell.sel{outline:3px solid var(--ink);outline-offset:-3px}
+    .cell.dk{color:#f1ede4}
+    .cell{color:#1d1b18}
+    .key{display:flex;gap:12px;flex-wrap:wrap;font-size:.85rem;margin-top:10px}
+    .key i{display:inline-block;width:14px;height:14px;border-radius:2px;vertical-align:-2px;margin-right:5px}
     .side h3{font:800 1.6rem var(--display);margin:0 0 4px}
-    .bar{height:14px;border:1.5px solid var(--ink);border-radius:2px;margin:3px 0 9px;background-image:radial-gradient(circle,var(--ink) 55%,transparent 58%);background-size:4px 4px;background-repeat:repeat-y;background-repeat:repeat;width:0;transition:width .5s steps(8,end)}
+    .bar{height:14px;border-radius:2px;margin:3px 0 9px;width:0;transition:width .3s ease-out}
     .side .lab{display:flex;justify-content:space-between;font-size:.9rem;font-variant-numeric:tabular-nums}
     .acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
   </style>
-  <div class="head"><h2>A range chart in ink</h2><span class="note">sample numbers, for the look only</span></div>
-  <p class="note">How often a hand bets is how dense its ink is, as a newspaper photograph is made. The hand you pick is the only gold on the page. Tap a square: it settles in a few steps, the way a part of an e-ink screen redraws.</p>
+  <div class="head"><h2>The strategy chart, in warm colour</h2><span class="note">sample numbers, for the look only</span></div>
+  <div class="row" style="margin:8px 0"><div class="seg" role="group" aria-label="Palette"><button data-pal="brick" aria-pressed="true">Sand and brick</button><button data-pal="moss" aria-pressed="false">Moss and clay</button><button data-pal="wine" aria-pressed="false">Straw and wine</button><button data-pal="now" aria-pressed="false">In the app now</button></div></div>
+  <p class="note">Ink density is dropped. Each play has a flat colour, and all of them are warm so they sit on the paper and beside the gold. Bets run light to dark as they grow. Gold itself is never a chart colour, so it still only means "chosen".</p>
+  <p class="note chg"><b>Three warm sets to choose from.</b> <b>Sand and brick:</b> check is pale sand, fold is pewter grey, bets go salmon to brick. <b>Moss and clay:</b> check stays green (a mossy one), for players used to green meaning check. <b>Straw and wine:</b> the most muted, bets in dusty rose to wine. Try each on the night page too.</p>
   <div class="screen" style="margin-top:12px">
     <div class="chartrow">
-      <div class="grid" id="grid" role="group" aria-label="Sample range chart: darker squares bet more often"></div>
+      <div><div class="grid" id="grid" role="group" aria-label="Sample strategy chart"></div><div class="key" id="key"></div></div>
       <div class="side">
         <h3 id="hand">A5s</h3>
-        <div class="lab"><span>Bet</span><span id="pb">0%</span></div><div class="bar" id="bb"></div>
-        <div class="lab"><span>Check</span><span id="pc">0%</span></div><div class="bar" id="bc" style="background-image:radial-gradient(circle,var(--ink-soft) 30%,transparent 33%)"></div>
-        <div class="acts"><button class="ink">Check</button><button class="ink gold">Bet 75%</button></div>
-        <p class="note" style="margin-top:10px">Gold marks the play the solve prefers with this hand.</p>
+        <div id="bars"></div>
+        <p class="note" style="margin-top:10px">The picked hand is ringed in ink. Gold is left for the play the program recommends and for buttons.</p>
       </div>
     </div>
   </div>
@@ -155,7 +206,7 @@ canvas{display:block;width:100%;height:auto}
 
 <section>
   <h2>What would change in the app</h2>
-  <p class="note" style="margin-top:6px">The brushed-metal bar, the chrome lettering, the burgundy paint and the engine sound all go. In their place: paper and ink in two tones (a light page, and a dark "night" page that is charcoal with pale ink), gold for the chosen hand, the best play and a finished solve, and these four motions. Action colours on the charts stay as colours where they carry meaning; the ink density idea is for single-measure views.</p>
+  <p class="note" style="margin-top:6px">Once you have picked: the name in the menu bar forms with the firmer edge on start-up; every gold and every panel goes flat; the page blink replaces the fade that is in the build now; the pins in the solve panel are redrawn as here with the bar you choose; and single-measure charts (range weights, range painting) use the chart style you choose. Action colours on strategy charts are a separate question, still open.</p>
 </section>
 
 </main>
@@ -163,12 +214,15 @@ canvas{display:block;width:100%;height:auto}
 (function(){
   var reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
   var css = getComputedStyle(document.documentElement);
-  var INK = css.getPropertyValue("--ink").trim(), GOLD = css.getPropertyValue("--gold").trim(), GHOST = css.getPropertyValue("--ghost").trim();
+  var INK, GOLD, GHOST, edgeMode = 1;
+  function readInk(){ css = getComputedStyle(document.documentElement); INK = css.getPropertyValue("--ink").trim(); GOLD = css.getPropertyValue("--gold-hi").trim(); GHOST = css.getPropertyValue("--ghost").trim(); }
+  readInk();
+  function seg(attr, fn){ [].forEach.call(document.querySelectorAll("[" + attr + "]"), function(b){ b.addEventListener("click", function(){ [].forEach.call(b.parentNode.children, function(x){ x.setAttribute("aria-pressed", x === b ? "true" : "false"); }); fn(b.getAttribute(attr)); }); }); }
 
   // ---- 1. the wordmark: grains of ink gathering into letters
   var cv = document.getElementById("wordmark"), cx = cv.getContext("2d");
   var W = cv.width, H = cv.height, C = 4, cols = Math.floor(W / C), rows = Math.floor(H / C);
-  var dark = new Float32Array(cols * rows), gold = new Uint8Array(cols * rows), thr = new Float32Array(cols * rows), run = 0;
+  var dark = new Float32Array(cols * rows), gold = new Uint8Array(cols * rows), thr = new Float32Array(cols * rows), edge = new Uint8Array(cols * rows), run = 0;
   for (var i = 0; i < thr.length; i++) thr[i] = Math.random();
   function target(){
     var off = document.createElement("canvas"); off.width = W; off.height = H; var o = off.getContext("2d");
@@ -182,6 +236,17 @@ canvas{display:block;width:100%;height:auto}
       for (var dy = 0; dy < C; dy += 2) for (var dx = 0; dx < C; dx += 2){ var k = ((y * C + dy) * W + x * C + dx) * 4; a += d[k + 3]; r += d[k]; }
       dark[y * cols + x] = a / (4 * 255); gold[y * cols + x] = r > 300 ? 1 : 0;
     }
+    // the outline of each letter: 1 = a grain of the letter that touches the paper, 2 = the grain just inside that
+    var IN = 0.45, at = function(x, y){ return x < 0 || y < 0 || x >= cols || y >= rows ? 0 : dark[y * cols + x]; };
+    for (var y2 = 0; y2 < rows; y2++) for (var x2 = 0; x2 < cols; x2++){
+      var k2 = y2 * cols + x2; edge[k2] = 0;
+      if (dark[k2] >= IN && (at(x2 - 1, y2) < IN || at(x2 + 1, y2) < IN || at(x2, y2 - 1) < IN || at(x2, y2 + 1) < IN)) edge[k2] = 1;
+    }
+    for (var y3 = 0; y3 < rows; y3++) for (var x3 = 0; x3 < cols; x3++){
+      var k3 = y3 * cols + x3; if (dark[k3] < IN || edge[k3]) continue;
+      var e1 = function(x, y){ return x >= 0 && y >= 0 && x < cols && y < rows && edge[y * cols + x] === 1; };
+      if (e1(x3 - 1, y3) || e1(x3 + 1, y3) || e1(x3, y3 - 1) || e1(x3, y3 + 1)) edge[k3] = 2;
+    }
   }
   function draw(t){
     cx.clearRect(0, 0, W, H);
@@ -190,7 +255,11 @@ canvas{display:block;width:100%;height:auto}
       var k = y * cols + x, d = dark[k];
       // stray grains early on, as a screen shows before it settles
       if (d < 0.05){ if (t < 0.8 && thr[k] > 0.992 + t * 0.008){ cx.fillStyle = GHOST; cx.fillRect(x * C, y * C, C - 1, C - 1); } continue; }
-      if (thr[k] < d * e * 1.25){ cx.fillStyle = gold[k] ? GOLD : INK; cx.globalAlpha = 0.55 + 0.45 * Math.min(1, d * e * 1.4); cx.fillRect(x * C, y * C, C - 0.6, C - 0.6); }
+      // the outline is laid early and at full strength; the inside keeps its grain (a few gaps, slightly lighter)
+      var firm = edgeMode >= 1 && edge[k] === 1;
+      if (firm){ if (thr[k] < e * 1.6){ cx.fillStyle = gold[k] ? GOLD : INK; cx.globalAlpha = edgeMode === 1 ? 0.86 : 1; cx.fillRect(x * C, y * C, C - (edgeMode === 1 ? 0.6 : 0), C - (edgeMode === 1 ? 0.6 : 0)); } continue; }
+      var inside = edgeMode >= 2 && d > 0.9 ? 0.96 : 1.25;
+      if (thr[k] < d * e * inside){ cx.fillStyle = gold[k] ? GOLD : INK; cx.globalAlpha = edgeMode >= 2 ? 0.64 + 0.3 * Math.min(1, d * e * 1.4) : 0.55 + 0.45 * Math.min(1, d * e * 1.4); cx.fillRect(x * C, y * C, C - 0.6, C - 0.6); }
     }
     cx.globalAlpha = 1;
   }
@@ -202,6 +271,10 @@ canvas{display:block;width:100%;height:auto}
   target(); draw(1);
   (document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve()).then(function(){ target(); form(); });
   cv.addEventListener("click", form); cv.style.cursor = "pointer"; cv.title = "Click to watch it form again";
+  seg("data-edge", function(v){ edgeMode = Number(v); form(); });
+  function theme(night){ document.documentElement.classList.toggle("night", night); document.getElementById("thLight").setAttribute("aria-pressed", String(!night)); document.getElementById("thNight").setAttribute("aria-pressed", String(night)); readInk(); draw(1); }
+  document.getElementById("thLight").addEventListener("click", function(){ theme(false); });
+  document.getElementById("thNight").addEventListener("click", function(){ theme(true); });
 
   // ---- 2. turning the page
   var pages = [
@@ -211,19 +284,23 @@ canvas{display:block;width:100%;height:auto}
   ], at = 0, wrap = document.getElementById("pagewrap"), page = document.getElementById("page");
   function render(p){ return "<h3>" + p.h + "</h3><div class='big'>" + p.big + "</div><div class='row'>" + p.pills.map(function(x){ return "<span class='pill'>" + x + "</span>"; }).join("") + (p.g ? "<span class='pill g'>" + p.g + "</span>" : "") + "</div>"; }
   page.innerHTML = render(pages[0]);
+  var turnKind = "auto";
+  seg("data-turn", function(v){ turnKind = v; });
   document.getElementById("turn").addEventListener("click", function(){
     var old = page.innerHTML; at = (at + 1) % pages.length;
     wrap.querySelectorAll(".ghosted").forEach(function(n){ n.remove(); });
     page.innerHTML = render(pages[at]);
     if (reduce) return;
-    var g = document.createElement("div"); g.className = "ghosted"; g.setAttribute("aria-hidden", "true"); g.innerHTML = old; wrap.appendChild(g);
-    wrap.classList.remove("flash"); void wrap.offsetWidth; wrap.classList.add("flash");
+    wrap.classList.remove("flash", "soft", "old"); void wrap.offsetWidth; var kind = turnKind === "auto" ? (document.documentElement.classList.contains("night") ? "soft" : "new") : turnKind;
+    wrap.classList.add("flash"); if (kind !== "new") wrap.classList.add(kind);
   });
 
   // ---- 3. the lock
   var pins = [].slice.call(document.querySelectorAll("#lock .pin")), dots = document.getElementById("dots"), msg = document.getElementById("lockmsg"), pct = document.getElementById("lockpct");
   var STAGES = ["Building the tree", "Reading the ranges", "Solving the flop", "Solving turns and rivers", "Checking how exact it is"], N = 80, timer = 0;
   for (var q = 0; q < N; q++) dots.appendChild(document.createElement("b"));
+  var fa = document.getElementById("fa"), fb = document.getElementById("fb"), ft = document.getElementById("ft"), T = 32;
+  for (var q2 = 0; q2 < T; q2++) ft.appendChild(document.createElement("b"));
   var order = Array.from({ length: N }, function(_x, j){ return j; }).sort(function(){ return Math.random() - 0.5; });
   function solve(){
     clearInterval(timer); var p = 0;
@@ -233,31 +310,51 @@ canvas{display:block;width:100%;height:auto}
       pins.forEach(function(x, j){ x.className = "pin" + (j < s || p >= 100 ? " set" : j === s ? " try" : ""); });
       for (var j = 0; j < N; j++) dots.children[order[j]].className = j < p / 100 * N ? (p >= 100 ? "on done" : "on") : "";
       msg.textContent = p >= 100 ? "Solved" : STAGES[s]; pct.textContent = Math.min(100, p) + "%";
+      fa.style.width = p + "%"; fa.className = "fillA" + (p >= 100 ? " done" : ""); fb.style.width = p + "%"; fb.className = "fillB" + (p >= 100 ? " done" : "");
+      for (var j2 = 0; j2 < T; j2++) ft.children[j2].className = j2 < Math.round(p / 100 * T) ? (p >= 100 ? "done" : "on") : "";
     }
     if (reduce){ p = 100; show(); return; }
     show(); timer = setInterval(function(){ p += 1; show(); if (p >= 100) clearInterval(timer); }, 55);
   }
   document.getElementById("solve").addEventListener("click", solve); solve();
 
-  // ---- 4. the chart (made-up frequencies with a believable shape)
-  var R = "AKQJT98765432", grid = document.getElementById("grid"), sel = null;
+  // ---- 4. the strategy chart in flat warm colours (made-up frequencies with a believable shape)
+  var R = "AKQJT98765432", grid = document.getElementById("grid"), sel = null, pal = "brick";
+  var NAMES = ["Check", "Bet 33%", "Bet 75%", "All-in", "Fold"];
+  // each: check, small bet, big bet, all-in, fold; and which of them need pale lettering
+  var PALS = {
+    brick: { c: ["#d8cfa6", "#e5a585", "#c0553d", "#6e2020", "#a3a5a0"], dark: [0, 0, 1, 1, 0] },
+    moss:  { c: ["#93a67f", "#dfa67c", "#b04a32", "#5c1b1d", "#c5bdae"], dark: [0, 0, 1, 1, 0] },
+    wine:  { c: ["#d9cc9c", "#d9a39a", "#a8505a", "#5b2233", "#b0aca4"], dark: [0, 0, 1, 1, 0] },
+    now:   { c: ["#6ee7b7", "#fca5a5", "#ef4444", "#7f1d1d", "#93c5fd"], dark: [0, 0, 1, 1, 0] }
+  };
   function freq(r, c){ var hi = Math.min(r, c), lo = Math.max(r, c), suited = c > r, pair = r === c;
     var v = pair ? 0.85 - hi * 0.045 : (suited ? 0.62 : 0.4) - hi * 0.035 - (lo - hi) * 0.03 + (hi === 0 && lo > 8 ? 0.3 : 0);
     return Math.max(0.04, Math.min(1, v + Math.sin(r * 7.3 + c * 3.1) * 0.08)); }
+  function mixOf(r, c){ var s2 = freq(r, c), w = (Math.sin(r * 5.1 + c * 9.7) + 1) / 2, m;
+    if (s2 > 0.72) m = [0.15, 0.2, 0.45 + 0.2 * w, 0.2 - 0.2 * w, 0];
+    else if (s2 > 0.5) m = [0.45 + 0.3 * w, 0.35 - 0.2 * w, 0.2 - 0.1 * w, 0, 0];
+    else if (s2 > 0.3) m = [0.75 - 0.3 * w, 0.1 + 0.15 * w, 0, 0, 0.15 + 0.15 * w];
+    else m = [0.2 * w, 0.05, 0.25 * (1 - w), 0, 0.5 + 0.25 * w];
+    var t = m.reduce(function(a, b){ return a + b; }, 0); return m.map(function(x){ return x / t; }); }
+  function paint(b){ var m = JSON.parse(b.dataset.m), P = PALS[pal], x = 0, stops = [], darkShare = 0;
+    m.forEach(function(v, i){ if (v <= 0) return; stops.push(P.c[i] + " " + (x * 100).toFixed(1) + "% " + ((x + v) * 100).toFixed(1) + "%"); x += v; if (P.dark[i]) darkShare += v; });
+    b.style.backgroundImage = "linear-gradient(90deg," + stops.join(",") + ")"; b.classList.toggle("dk", darkShare > 0.55); }
   function pick(b){
     if (sel) sel.classList.remove("sel"); sel = b; b.classList.add("sel");
-    if (!reduce){ b.classList.remove("settle"); void b.offsetWidth; b.classList.add("settle"); }
-    var f = Number(b.dataset.f); document.getElementById("hand").textContent = b.dataset.n;
-    document.getElementById("pb").textContent = Math.round(f * 100) + "%"; document.getElementById("pc").textContent = Math.round((1 - f) * 100) + "%";
-    document.getElementById("bb").style.width = Math.max(2, f * 100) + "%"; document.getElementById("bc").style.width = Math.max(2, (1 - f) * 100) + "%";
+    var m = JSON.parse(b.dataset.m), P = PALS[pal]; document.getElementById("hand").textContent = b.dataset.n;
+    document.getElementById("bars").innerHTML = m.map(function(v, i){ return v > 0.004 ? "<div class='lab'><span>" + NAMES[i] + "</span><span>" + Math.round(v * 100) + "%</span></div><div class='bar' style='background:" + P.c[i] + ";width:" + Math.max(2, v * 100) + "%'></div>" : ""; }).join("");
   }
+  function key(){ var P = PALS[pal]; document.getElementById("key").innerHTML = NAMES.map(function(n, i){ return "<span><i style='background:" + P.c[i] + "'></i>" + n + "</span>"; }).join(""); }
   for (var r = 0; r < 13; r++) for (var c = 0; c < 13; c++){
-    var n = r === c ? R[r] + R[r] : r < c ? R[r] + R[c] + "s" : R[c] + R[r] + "o", f = freq(r, c);
-    var b = document.createElement("button"); b.className = "cell"; b.style.setProperty("--f", f.toFixed(2)); b.dataset.f = f.toFixed(2); b.dataset.n = n;
-    b.setAttribute("aria-label", n + ", bets " + Math.round(f * 100) + "%"); b.innerHTML = "<span>" + n + "</span>";
-    b.addEventListener("click", function(){ pick(this); }); grid.appendChild(b);
+    var n = r === c ? R[r] + R[r] : r < c ? R[r] + R[c] + "s" : R[c] + R[r] + "o", m = mixOf(r, c);
+    var b = document.createElement("button"); b.className = "cell"; b.dataset.m = JSON.stringify(m.map(function(x){ return Math.round(x * 1000) / 1000; })); b.dataset.n = n;
+    b.setAttribute("aria-label", n); b.innerHTML = "<span>" + n + "</span>";
+    b.addEventListener("click", function(){ pick(this); }); grid.appendChild(b); paint(b);
     if (n === "A5s") pick(b);
   }
+  key();
+  seg("data-pal", function(v){ pal = v; [].forEach.call(grid.children, paint); key(); if (sel) pick(sel); });
 })();
 </script>
 </body>

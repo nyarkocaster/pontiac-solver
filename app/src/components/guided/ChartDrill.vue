@@ -243,7 +243,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
 .cd-input { @apply rounded-md border border-rule bg-surface px-1.5 py-0.5 text-sm font-bold; }
 .cd-btn { @apply px-3 py-1 rounded-md border border-rule bg-surface text-sm font-bold hover:border-felt; }
 .cd-go { @apply bg-felt text-onfelt border-felt; }
-.cd-stage { background: radial-gradient(ellipse 70% 60% at 50% 45%, rgb(var(--gold) / 0.10), transparent 75%); }
+.cd-stage { }
 .cd-table { @apply relative w-full max-w-[42rem] flex flex-col items-center; }
 .cd-row { @apply relative z-10 flex items-end justify-center gap-2.5; }
 .cd-top { margin-bottom: -1.9rem; }

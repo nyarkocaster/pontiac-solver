@@ -589,7 +589,7 @@ onBeforeUnmount(() => { window.removeEventListener("keydown", onKey); stopClock(
 .p-btn { @apply px-3 py-1 rounded-md border border-rule bg-surface text-sm font-bold hover:border-felt disabled:opacity-40; }
 .p-go { @apply bg-felt text-onfelt border-felt; }
 /* the room around the table: lit from the middle, so the table sits in it and not on a blank panel */
-.stage { background: radial-gradient(ellipse 70% 60% at 50% 45%, rgb(var(--gold) / 0.10), transparent 75%); }
+.stage { }
 .ptable { @apply relative w-full max-w-[46rem] flex flex-col items-center; }
 .prow { @apply relative z-10 flex justify-center gap-10; }
 .prow-top { margin-bottom: -1.9rem; }

@@ -18,6 +18,7 @@
       </nav>
 
       <article ref="page" class="guide h-full overflow-y-auto pr-3 pb-10" @scroll="onScroll">
+        <Wordmark class="max-w-2xl mb-2" />
         <section id="what">
           <h1>What Lockpick does</h1>
           <p>Lockpick works out how no-limit hold'em hands should be played after the flop, and how the answer changes against a player with a known habit. You describe a spot, it plays that spot against itself until neither player can gain by changing strategy, and then it shows the result hand by hand.</p>
@@ -157,6 +158,7 @@
 
 <script setup lang="ts">
 import { ref } from "vue";
+import Wordmark from "./Wordmark.vue";
 
 const SECTIONS = [
   { id: "what", title: "What it does" }, { id: "first", title: "Your first solve" }, { id: "result", title: "Reading the result" },

@@ -621,7 +621,7 @@
               <b class="flex-1 min-w-0">{{ phaseText }}</b>
               <span class="text-sm tabular-nums font-bold">{{ elapsedText }}</span>
             </div>
-            <div class="h-3 bg-paper rounded-full mt-2 overflow-hidden" role="progressbar" aria-valuemin="0" aria-valuemax="100" :aria-valuenow="Math.round(solvePct)">
+            <div class="h-3 bg-paper rounded-sm mt-2 overflow-hidden" role="progressbar" aria-valuemin="0" aria-valuemax="100" :aria-valuenow="Math.round(solvePct)">
               <div class="h-full bg-felt bar-live rounded-full" style="transition: width 0.5s" :style="{ width: Math.max(3, solvePct) + '%' }"></div>
             </div>
             <p class="text-sm mt-1.5 fact">{{ stageText }}</p>
