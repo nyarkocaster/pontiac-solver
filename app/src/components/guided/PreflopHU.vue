@@ -170,7 +170,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { charts, chartFor, chartsAt, chartName, SET_ANTE } from "../../guided/preflopCharts";
-import { actionPalette, colourSafe } from "../../guided/palette";
+import { actionPalette } from "../../guided/palette";
 import { preflopSolve, type Preflop, type FlopLine } from "../../guided/api3";
 import { useStore } from "../../store";
 
@@ -211,8 +211,8 @@ async function run() {
 const node = computed(() => res.value!.nodes[trail.value.length ? trail.value[trail.value.length - 1].id : 0]);
 const colors = computed(() => {
   const p = actionPalette(); let k = 0;
-  const fixed: Record<string, string> = { Fold: p.fold, Check: p.passive, Call: p.passive, Limp: p.limp, "All-in": colourSafe.value ? p.bets[3] : "#B4232F" };
-  return node.value.actions.map((a) => fixed[a] ?? (colourSafe.value ? [p.bets[0], p.bets[1]] : ["#F2A65A", "#E8743B"])[k++ % 2]);
+  const fixed: Record<string, string> = { Fold: p.fold, Check: p.passive, Call: p.passive, Limp: p.limp, "All-in": p.bets[3] };
+  return node.value.actions.map((a) => fixed[a] ?? [p.bets[0], p.bets[1]][k++ % 2]);
 });
 // a decision the strategy all but never gets to: its replies were not settled by the solve
 const NEVER = 0.0005;

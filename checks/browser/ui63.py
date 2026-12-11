@@ -76,10 +76,11 @@ async def main():
         if "Button" not in h2: bad.append("the difference did not follow the result beside it")
         await pg.screenshot(path="/tmp/shots/new_diff_beside.png")
         await D.locator("[data-beside]").click(); await pg.wait_for_timeout(400)
-        await pg.locator("nav.metal-bar button", has_text="Pro").first.click(); await pg.wait_for_timeout(400)
+        setb = pg.locator("[data-settings-open]")
+        await setb.click(); await pg.locator("[data-pro]").click(); await setb.click(); await pg.wait_for_timeout(400)
         print("walk-through in Pro mode:", await D.locator("[data-walk]:visible").count())
         if await D.locator("[data-walk]:visible").count(): bad.append("Pro mode does not hide the walk-through")
-        await pg.locator("nav.metal-bar button", has_text="Pro").first.click(); await pg.keyboard.press("Escape"); await pg.wait_for_timeout(400)
+        await setb.click(); await pg.locator("[data-pro]").click(); await setb.click(); await pg.keyboard.press("Escape"); await pg.wait_for_timeout(400)
         # --- 4. the solve in the menu bar
         await nav("Study a spot").click(); await pg.wait_for_timeout(500)
         await pg.get_by_role("button", name="Clear", exact=True).click()

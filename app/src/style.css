@@ -197,7 +197,7 @@ html.is-busy, html.is-busy button:not(:disabled) { cursor: progress; }
   .busy-bar::before { animation-duration: 5s; }
   .lockpins i.now { animation: none; }
   .page-turn::after { display: none; }
-  .bg-paper button, .metal-bar button::after { transition: none !important; }
+  .bg-paper button, .metal-bar > .grid button::after { transition: none !important; }
   .thinking i { animation: none; transform: translateY(-4px); background: rgb(232 198 110); opacity: 1; }
   button:not(:disabled):active { transform: none; }
 }
@@ -207,6 +207,6 @@ html.is-busy, html.is-busy button:not(:disabled) { cursor: progress; }
 .bg-paper button:not(:disabled):hover, .bg-paper [role="tab"]:hover { background-size: 100% 100%; }
 .bg-paper button.bg-felt:not(:disabled), .bg-paper .btn-solve, .bg-paper .btn-go, .bg-paper .p-go, .bg-paper .cd-go, .bg-paper .q-go { background-image: linear-gradient(rgb(var(--gold-lo) / 0.3), rgb(var(--gold-lo) / 0.3)); }
 .bg-paper button.bg-felt:not(:disabled) { background-image: linear-gradient(rgb(var(--gold) / 0.35), rgb(var(--gold) / 0.35)); }
-.metal-bar button:not(.solve-pill) { position: relative; }
-.metal-bar button:not(.solve-pill)::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: rgb(201 161 61); transform: scaleX(0); transform-origin: left; transition: transform 0.3s cubic-bezier(0.2, 0.7, 0.2, 1); pointer-events: none; }
-.metal-bar button:not(.solve-pill):hover::after, .metal-bar button.nav-on::after { transform: scaleX(1); }
+.metal-bar > .grid button:not(.solve-pill) { position: relative; }
+.metal-bar > .grid button:not(.solve-pill)::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: rgb(201 161 61); transform: scaleX(0); transform-origin: left; transition: transform 0.3s cubic-bezier(0.2, 0.7, 0.2, 1); pointer-events: none; }
+.metal-bar > .grid button:not(.solve-pill):hover::after, .metal-bar > .grid button.nav-on::after { transform: scaleX(1); }
