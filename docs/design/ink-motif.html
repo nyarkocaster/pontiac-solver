@@ -127,11 +127,13 @@ canvas{display:block;width:100%;height:auto}
     .lock::before{content:"";position:absolute;left:0;right:0;top:46px;border-top:2px dashed var(--ink-soft)}
     .pin{width:26px;position:relative;height:100%}
     /* one pin, two parts, drawn the same way: flat ink while it is being felt for, flat gold once set */
-    .pin i{position:absolute;left:0;right:0;bottom:0;height:52px;background:var(--ink);border-radius:3px 3px 6px 6px;transition:transform .5s cubic-bezier(.3,1.5,.5,1),background .2s}
-    .pin u{position:absolute;left:0;right:0;bottom:56px;height:30px;border-radius:3px;background:var(--ink-soft);transition:transform .5s cubic-bezier(.3,1.5,.5,1),background .2s}
+    .pin i{position:absolute;left:0;right:0;bottom:0;height:52px;background:var(--ink);border-radius:3px 3px 6px 6px;transition:background .6s ease}
+    .pin u{position:absolute;left:0;right:0;bottom:56px;height:30px;border-radius:3px;background:var(--ink-soft);transition:background .6s ease}
+    /* setting: the pin glides up from wherever it was in its feeling motion and eases to rest, with no bounce;
+       the gold comes in over the same time (the glide itself is started by the script, from the pin's place at that moment) */
     .pin.set i,.pin.set u{transform:translateY(-20px);background:var(--gold-hi)}
-    .pin.try i,.pin.try u{animation:feel .5s ease-in-out infinite alternate}
-    @keyframes feel{from{transform:translateY(0)}to{transform:translateY(-9px)}}
+    .pin.try i,.pin.try u{animation:feel .7s ease-in-out infinite alternate}
+    @keyframes feel{from{transform:translateY(0)}to{transform:translateY(-8px)}}
     .lockrow{display:grid;grid-template-columns:auto 1fr;gap:22px;align-items:center}
     @media (max-width:520px){.lockrow{grid-template-columns:1fr}}
     #lockmsg{font:600 1.05rem var(--display)} #lockpct{font-variant-numeric:tabular-nums;color:var(--ink-soft)}
@@ -152,6 +154,7 @@ canvas{display:block;width:100%;height:auto}
   </style>
   <div class="head"><h2>Solving: the pins set one by one</h2><button class="ink" id="solve">Solve again</button></div>
   <p class="note">A solve is a lock being picked: each pin feels for its place, then sets and turns gold. Five pins for the five stages of a solve.</p>
+  <p class="note chg"><b>Smoothed (fourth pass):</b> a pin no longer snaps when it sets. It glides up from wherever it was, slows to a stop without bouncing, and the gold comes in over the same six tenths of a second. The feeling motion before it is a little slower too.</p>
   <p class="note chg"><b>Changed:</b> both halves of a pin are drawn the same way now. Flat ink before, the same flat gold after, with no border on one and gradient on the other.</p>
   <div class="screen" style="margin-top:12px">
     <div class="lockrow">
@@ -307,7 +310,17 @@ canvas{display:block;width:100%;height:auto}
     pins.forEach(function(x){ x.className = "pin"; }); [].forEach.call(dots.children, function(b){ b.className = ""; });
     function show(){
       var s = Math.min(4, Math.floor(p / 20));
-      pins.forEach(function(x, j){ x.className = "pin" + (j < s || p >= 100 ? " set" : j === s ? " try" : ""); });
+      pins.forEach(function(x, j){
+        var next = "pin" + (j < s || p >= 100 ? " set" : j === s ? " try" : ""); if (x.className === next) return;
+        if (/set/.test(next) && !reduce && x.animate){
+          // start the glide from where each part is right now
+          [].forEach.call(x.children, function(part){
+            var m = getComputedStyle(part).transform, y = m && m !== "none" ? parseFloat(m.split(",")[5]) || 0 : 0;
+            part.animate([{ transform: "translateY(" + y + "px)" }, { transform: "translateY(-20px)" }], { duration: 620, easing: "cubic-bezier(.22,1,.36,1)" });
+          });
+        }
+        x.className = next;
+      });
       for (var j = 0; j < N; j++) dots.children[order[j]].className = j < p / 100 * N ? (p >= 100 ? "on done" : "on") : "";
       msg.textContent = p >= 100 ? "Solved" : STAGES[s]; pct.textContent = Math.min(100, p) + "%";
       fa.style.width = p + "%"; fa.className = "fillA" + (p >= 100 ? " done" : ""); fb.style.width = p + "%"; fb.className = "fillB" + (p >= 100 ? " done" : "");
